@@ -1,0 +1,111 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Battle/BattleEventPacing.h"
+#include "Battle/BattleFlow.h"
+#include "BattleDirector.generated.h"
+
+class UBattleEncounterDefinition;
+class ABattleArena;
+class ABattleCombatantActor;
+class ABattleCameraRig;
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBattlePresentEvent, const FBattleEvent& /*Event*/, bool /*bLive*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnBattleFlowStateChanged, EBattleFlowState);
+
+UCLASS()
+class ASCENDANTGAME_API ABattleDirector : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ABattleDirector();
+
+	UPROPERTY(EditAnywhere, Category="Battle")
+	TObjectPtr<UBattleEncounterDefinition> Encounter;
+
+	UPROPERTY(EditAnywhere, Category="Battle")
+	FBattleEventPacing Pacing;
+
+	/** Picks commands automatically (Ascend when ready, else Attack first living enemy) and forces Auto-Strike. */
+	UPROPERTY(EditAnywhere, Category="Battle")
+	bool bAutoPlay = false;
+
+	/** >= 0 overrides the encounter seed. */
+	UPROPERTY(EditAnywhere, Category="Battle")
+	int32 SeedOverride = INDEX_NONE;
+
+	UPROPERTY(EditAnywhere, Category="Feel")
+	float HitStopPerfect = 0.08f;
+
+	UPROPERTY(EditAnywhere, Category="Feel")
+	float HitStopGood = 0.05f;
+
+	UPROPERTY(EditAnywhere, Category="Feel")
+	float ShakeLight = 4.0f;
+
+	UPROPERTY(EditAnywhere, Category="Feel")
+	float ShakeHeavy = 10.0f;
+
+	/** Builds the setup (user settings + seed), spawns arena (reuses one in level), combatants and camera rig, begins the flow. Logs errors and returns false on failure. */
+	bool StartBattle();
+	void RestartBattle();
+	ECommandResult SubmitCommand(EBattleCommand Command, int32 TargetIndex = INDEX_NONE);
+	void StrikePressed();
+	void StrikePressedAt(double PressSeconds);
+	/** Saves nothing; forwards to the flow (core validates). */
+	ECommandResult ApplyAccessibility(float LatencyOffsetMs, bool bTimingAssist, bool bAutoStrike);
+	double GetNow() const;
+	void SetTimeSource(TFunction<double()> InTimeSource);
+	EBattleFlowState GetFlowState() const;
+	const FBattleFlow& GetFlow() const;
+	const FBattleSimulation& GetSimulation() const;
+	ABattleCombatantActor* GetCombatantActor(int32 CombatantIndex) const;
+	ABattleCameraRig* GetCameraRig() const;
+	FText GetCombatantName(int32 CombatantIndex) const;
+	int32 AcquirePresentationHold();
+	void ReleasePresentationHold(int32 HoldId);
+
+	FOnBattlePresentEvent OnPresentEvent;
+	FOnBattleFlowStateChanged OnFlowStateChanged;
+
+protected:
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	struct FPendingHold
+	{
+		int32 HoldId = INDEX_NONE;
+		float RemainingSeconds = 0.0f;
+	};
+
+	bool StartBattleInternal(bool bForceFreshSeed);
+	void EnsureFlowBound();
+	void SpawnOrReuseStage();
+	void SpawnCombatantActors();
+	void HandleFlowEvent(const FBattleEvent& Event, bool bLive);
+	void HandleFlowStateChanged(EBattleFlowState NewState);
+	void RunAutoPlayStep();
+	FVector GetArenaCenterLocation() const;
+	FVector GetSideCenterLocation(EBattleSide Side) const;
+	FVector GetOpposingSideCenterLocation(EBattleSide Side) const;
+
+	FBattleFlow Flow;
+	bool bFlowBound = false;
+	int32 LastSeed = 0;
+	TFunction<double()> TimeSource;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ABattleArena> Arena;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ABattleCameraRig> CameraRig;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ABattleCombatantActor>> CombatantActors;
+
+	TArray<FText> CombatantNames;
+	TArray<FPendingHold> PendingHolds;
+};
