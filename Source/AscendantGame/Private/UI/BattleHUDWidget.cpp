@@ -1,23 +1,30 @@
 #include "UI/BattleHUDWidget.h"
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateColorBrush.h"
+#include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "HAL/PlatformTime.h"
 #include "Widgets/Layout/Anchors.h"
 #include "Arena/BattleCombatantActor.h"
 #include "Battle/BattleDirector.h"
+#include "UI/BattleCalibrationWidget.h"
 #include "UI/BattleChainRingWidget.h"
 #include "UI/BattleCombatantStatusWidget.h"
 #include "UI/BattleCommandMenuWidget.h"
 #include "UI/BattleDialWidget.h"
 #include "UI/BattleHudViewModel.h"
+#include "UI/BattleOptionsWidget.h"
 #include "UI/BattlePopupLayerWidget.h"
 #include "UI/BattlePopupQueue.h"
+#include "UI/BattleResultsWidget.h"
 #include "UI/BattleText.h"
 #include "UI/BattleTurnOrderWidget.h"
+#include "UI/BattleUIStyle.h"
 
 namespace
 {
@@ -28,6 +35,15 @@ namespace
 			CanvasSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
 			CanvasSlot->SetOffsets(FMargin(0.0f));
 			CanvasSlot->SetZOrder(LayerZOrder);
+		}
+	}
+
+	void CenterInModalOverlay(UOverlay& ModalOverlay, UWidget* Child)
+	{
+		if (UOverlaySlot* ModalSlot = ModalOverlay.AddChildToOverlay(Child))
+		{
+			ModalSlot->SetHorizontalAlignment(HAlign_Center);
+			ModalSlot->SetVerticalAlignment(VAlign_Center);
 		}
 	}
 }
@@ -163,16 +179,44 @@ void UBattleHUDWidget::NativeOnInitialized()
 		DialSlot->SetPadding(FMargin(0.0f, 120.0f, 0.0f, 0.0f));
 	}
 
-	// Topmost modal layer (Task 14)
+	// Topmost modal layer (results / options / calibration)
 	ModalLayer = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("ModalLayer"));
 	ModalLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	FillCanvasLayer(*RootCanvas, ModalLayer, 50);
+
+	ModalBackdrop = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ModalBackdrop"));
+	ModalBackdrop->SetBrush(FSlateColorBrush(BattleUIStyle::ModalBackdropColor()));
+	ModalBackdrop->SetVisibility(ESlateVisibility::Collapsed);
+	if (UOverlaySlot* BackdropSlot = ModalLayer->AddChildToOverlay(ModalBackdrop))
+	{
+		BackdropSlot->SetHorizontalAlignment(HAlign_Fill);
+		BackdropSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+
+	OptionsWidget = WidgetTree->ConstructWidget<UBattleOptionsWidget>(UBattleOptionsWidget::StaticClass(), TEXT("OptionsWidget"));
+	OptionsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	CenterInModalOverlay(*ModalLayer, OptionsWidget);
+
+	CalibrationWidget = WidgetTree->ConstructWidget<UBattleCalibrationWidget>(UBattleCalibrationWidget::StaticClass(), TEXT("CalibrationWidget"));
+	CalibrationWidget->SetVisibility(ESlateVisibility::Collapsed);
+	CenterInModalOverlay(*ModalLayer, CalibrationWidget);
+
+	ResultsWidget = WidgetTree->ConstructWidget<UBattleResultsWidget>(UBattleResultsWidget::StaticClass(), TEXT("ResultsWidget"));
+	ResultsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	CenterInModalOverlay(*ModalLayer, ResultsWidget);
 }
 
 void UBattleHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	UpdateStrikePrompts();
+
+	if (CalibrationWidget && CalibrationWidget->GetVisibility() != ESlateVisibility::Collapsed)
+	{
+		const ABattleDirector* ActiveDirector = BoundDirector.Get();
+		const double NowSeconds = ActiveDirector ? ActiveDirector->GetNow() : FPlatformTime::Seconds();
+		CalibrationWidget->SetClock(NowSeconds);
+	}
 }
 
 void UBattleHUDWidget::NativeDestruct()
@@ -444,6 +488,96 @@ void UBattleHUDWidget::HideCommandMenu()
 	if (CommandMenu)
 	{
 		CommandMenu->SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
+void UBattleHUDWidget::ShowResults(bool bVictory, int32 TotalXP)
+{
+	if (ModalBackdrop)
+	{
+		ModalBackdrop->SetVisibility(ESlateVisibility::Visible);
+	}
+	if (OptionsWidget)
+	{
+		OptionsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (CalibrationWidget)
+	{
+		CalibrationWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (ResultsWidget)
+	{
+		ResultsWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		if (bVictory)
+		{
+			ResultsWidget->ShowVictory(TotalXP);
+		}
+		else
+		{
+			ResultsWidget->ShowDefeat();
+		}
+	}
+}
+
+void UBattleHUDWidget::ShowOptions(const FBattleOptionsModel& Model)
+{
+	if (ModalBackdrop)
+	{
+		ModalBackdrop->SetVisibility(ESlateVisibility::Visible);
+	}
+	if (ResultsWidget)
+	{
+		ResultsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (CalibrationWidget)
+	{
+		CalibrationWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (OptionsWidget)
+	{
+		OptionsWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		OptionsWidget->ShowModel(Model);
+	}
+}
+
+void UBattleHUDWidget::ShowCalibration(double NowSeconds)
+{
+	if (ModalBackdrop)
+	{
+		ModalBackdrop->SetVisibility(ESlateVisibility::Visible);
+	}
+	if (ResultsWidget)
+	{
+		ResultsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (OptionsWidget)
+	{
+		OptionsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (CalibrationWidget)
+	{
+		CalibrationWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		CalibrationWidget->StartCalibration(NowSeconds);
+	}
+}
+
+void UBattleHUDWidget::CloseModal()
+{
+	if (ModalBackdrop)
+	{
+		ModalBackdrop->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (OptionsWidget)
+	{
+		OptionsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (CalibrationWidget)
+	{
+		CalibrationWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (ResultsWidget)
+	{
+		ResultsWidget->SetVisibility(ESlateVisibility::Collapsed);
 	}
 }
 

@@ -5,21 +5,26 @@
 #include "BattleEvents.h"
 #include "Battle/BattleFlow.h"
 #include "UI/BattleCommandMenuModel.h"
+#include "UI/BattleOptionsModel.h"
 #include "BattleHUDWidget.generated.h"
 
 class ABattleDirector;
+class UBattleCalibrationWidget;
 class UBattleChainRingWidget;
 class UBattleCombatantStatusWidget;
 class UBattleCommandMenuWidget;
 class UBattleDialWidget;
+class UBattleOptionsWidget;
 class UBattlePopupLayerWidget;
+class UBattleResultsWidget;
 class UBattleTurnOrderWidget;
+class UBorder;
 class UOverlay;
 class UVerticalBox;
 
 /**
  * Root C++-constructed UMG HUD for battles.
- * Hosts status panels, turn-order strip, command menu, strike ring/dial prompts, popups, and modal slot.
+ * Hosts status panels, turn-order strip, command menu, strike ring/dial prompts, popups, and modal dialogs.
  */
 UCLASS()
 class ASCENDANTGAME_API UBattleHUDWidget : public UUserWidget
@@ -33,9 +38,16 @@ public:
 	void HideCommandMenu();
 	void RefreshAll();
 
-	UBattleCommandMenuWidget* GetCommandMenu() const { return CommandMenu; }
+	void ShowResults(bool bVictory, int32 TotalXP);
+	void ShowOptions(const FBattleOptionsModel& Model);
+	void ShowCalibration(double NowSeconds);
+	void CloseModal();
 
-	/** Named slots filled by tasks. */
+	UBattleCommandMenuWidget* GetCommandMenu() const { return CommandMenu; }
+	UBattleOptionsWidget* GetOptionsWidget() const { return OptionsWidget; }
+	UBattleCalibrationWidget* GetCalibrationWidget() const { return CalibrationWidget; }
+	UBattleResultsWidget* GetResultsWidget() const { return ResultsWidget; }
+
 	UOverlay* GetPromptLayer() const { return PromptLayer; }
 	UOverlay* GetPopupLayer() const { return PopupLayer; }
 	UOverlay* GetModalLayer() const { return ModalLayer; }
@@ -97,4 +109,16 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UOverlay> ModalLayer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> ModalBackdrop;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBattleOptionsWidget> OptionsWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBattleCalibrationWidget> CalibrationWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBattleResultsWidget> ResultsWidget;
 };

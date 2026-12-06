@@ -2,8 +2,10 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "BattleEvents.h"
 #include "Battle/BattleFlow.h"
 #include "UI/BattleCommandMenuModel.h"
+#include "UI/BattleOptionsModel.h"
 #include "BattlePlayerController.generated.h"
 
 class ABattleDirector;
@@ -12,7 +14,7 @@ class UBattleInputConfig;
 
 /**
  * Gamepad-first Enhanced Input battle controller.
- * Keeps Slate widget focus unset so keyboard/gamepad actions always route deterministically through Enhanced Input.
+ * Routes input across battle strikes, command/target menus, accessibility options, latency calibration, and battle results.
  */
 UCLASS()
 class ASCENDANTGAME_API ABattlePlayerController : public APlayerController
@@ -39,10 +41,27 @@ protected:
 	virtual void OnMenuChanged();
 
 private:
+	enum class EActiveModal : uint8
+	{
+		None,
+		Options,
+		Calibration,
+		Results
+	};
+
 	void EnsureInputConfig();
 	void EnsureHUD();
 	ABattleDirector* ResolveAndBindDirector();
 	void UnbindDirector();
+
+	void OpenOptionsModal();
+	void CloseOptionsAndApply();
+	void ShowResultsForCurrentBattle();
+	double CurrentClockSeconds() const;
+
+	void HandleOptionsIndexClicked(int32 Index);
+	void HandleResultsIndexClicked(int32 Index);
+	void HandlePresentEvent(const FBattleEvent& Event, bool bLive);
 
 	void OnStrike();
 	void OnNavigate(int32 DeltaX, int32 DeltaY);
@@ -61,5 +80,10 @@ private:
 
 	TWeakObjectPtr<ABattleDirector> BoundDirector;
 	FDelegateHandle FlowStateChangedHandle;
+	FDelegateHandle PresentEventHandle;
+
 	FBattleCommandMenuModel MenuModel;
+	FBattleOptionsModel OptionsModel;
+	EActiveModal ActiveModal = EActiveModal::None;
+	int32 CachedVictoryXP = 0;
 };
