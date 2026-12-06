@@ -4,12 +4,14 @@
 #include "Data/BattleDefinitions.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Game/BattlePlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
 
 AAscendantBattleGameMode::AAscendantBattleGameMode()
 {
 	DefaultPawnClass = nullptr;
+	PlayerControllerClass = ABattlePlayerController::StaticClass();
 	DefaultEncounter = TSoftObjectPtr<UBattleEncounterDefinition>(
 		FSoftObjectPath(TEXT("/Game/Battle/Encounters/DA_Encounter_Prologue.DA_Encounter_Prologue")));
 }
