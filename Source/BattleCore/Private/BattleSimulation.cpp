@@ -97,7 +97,27 @@ ECommandResult FBattleSimulation::Attack(int32 TargetIndex)
 
 ECommandResult FBattleSimulation::Ascend()
 {
-	return ECommandResult::WrongPhase; // Implemented in Task 12
+	if (Phase != EBattlePhase::AwaitingCommand)
+	{
+		return ECommandResult::WrongPhase;
+	}
+	FCombatantState& Hero = Combatants[Active];
+	if (Hero.IsAscended())
+	{
+		return ECommandResult::AlreadyAscended;
+	}
+	if (Hero.Spirit < BattleRules::MaxSpirit)
+	{
+		return ECommandResult::SpiritNotFull;
+	}
+
+	Hero.Spirit = 0;
+	Emit(EBattleEventType::SpiritChanged, Active, INDEX_NONE, 0);
+	Hero.AscendedTurnsRemaining = BattleRules::AscensionTurns;
+	Emit(EBattleEventType::Ascended, Active, INDEX_NONE, BattleRules::AscensionTurns);
+
+	EndPartyTurn(false); // the transformation turn does not count toward the Ascended turns
+	return ECommandResult::Ok;
 }
 
 ECommandResult FBattleSimulation::StrikePress(double Time)
