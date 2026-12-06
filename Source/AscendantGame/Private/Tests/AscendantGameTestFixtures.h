@@ -1,6 +1,8 @@
 #pragma once
 
 #include "BattleTypes.h"
+#include "Data/BattleDefinitions.h"
+#include "UObject/Package.h"
 
 /** Shared builders for AscendantGame automation tests. */
 namespace AscendantTestFixtures
@@ -87,5 +89,81 @@ namespace AscendantTestFixtures
 	inline bool AnyContains(const TArray<FString>& Messages, const TCHAR* Fragment)
 	{
 		return Messages.ContainsByPredicate([Fragment](const FString& Message) { return Message.Contains(Fragment); });
+	}
+
+	inline UChainStrikeDefinition* MakeTransientChain(const FChainStrikeDefinition& Core)
+	{
+		UChainStrikeDefinition* Asset = NewObject<UChainStrikeDefinition>(GetTransientPackage());
+		Asset->ChainId = Core.Id;
+		Asset->DisplayName = FText::FromName(Core.Id.IsNone() ? FName(TEXT("Chain")) : Core.Id);
+		Asset->Beats.Reserve(Core.Beats.Num());
+		for (const FBeatDefinition& CoreBeat : Core.Beats)
+		{
+			FBeatSpec& Spec = Asset->Beats.AddDefaulted_GetRef();
+			Spec.TargetTime = CoreBeat.TargetTime;
+			Spec.PerfectWindow = CoreBeat.PerfectWindow;
+			Spec.GoodWindow = CoreBeat.GoodWindow;
+			Spec.DamageMultiplier = CoreBeat.DamageMultiplier;
+			Spec.SpiritGain = CoreBeat.SpiritGain;
+		}
+		return Asset;
+	}
+
+	inline UCombatantDefinition* MakeTransientHero(FName Id, int32 Speed = 10)
+	{
+		const FCombatantSetup CoreHero = MakeHero(Id, Speed);
+		UCombatantDefinition* Asset = NewObject<UCombatantDefinition>(GetTransientPackage());
+		Asset->CombatantId = Id;
+		Asset->DisplayName = FText::FromName(Id);
+		Asset->MaxHP = CoreHero.Stats.MaxHP;
+		Asset->Attack = CoreHero.Stats.Attack;
+		Asset->Defense = CoreHero.Stats.Defense;
+		Asset->Speed = CoreHero.Stats.Speed;
+		Asset->ChainStrikes.Add(MakeTransientChain(CoreHero.ChainStrike));
+		Asset->EquippedChainStrike = 0;
+		Asset->AscendedStrike.SweepPeriod = CoreHero.AscendedStrike.SweepPeriod;
+		Asset->AscendedStrike.MaxPresses = CoreHero.AscendedStrike.MaxPresses;
+		Asset->AscendedStrike.MoveMultiplier = CoreHero.AscendedStrike.MoveMultiplier;
+		for (const FDialZone& CoreZone : CoreHero.AscendedStrike.Zones)
+		{
+			FDialZoneSpec& ZoneSpec = Asset->AscendedStrike.Zones.AddDefaulted_GetRef();
+			ZoneSpec.Start = CoreZone.Start;
+			ZoneSpec.End = CoreZone.End;
+		}
+		return Asset;
+	}
+
+	inline UEnemyDefinition* MakeTransientEnemy(FName Id, int32 Speed = 5, int32 MaxHP = 120)
+	{
+		const FCombatantSetup CoreEnemy = MakeEnemy(Id, Speed, MaxHP);
+		UEnemyDefinition* Asset = NewObject<UEnemyDefinition>(GetTransientPackage());
+		Asset->EnemyId = Id;
+		Asset->DisplayName = FText::FromName(Id);
+		Asset->MaxHP = CoreEnemy.Stats.MaxHP;
+		Asset->Attack = CoreEnemy.Stats.Attack;
+		Asset->Defense = CoreEnemy.Stats.Defense;
+		Asset->Speed = CoreEnemy.Stats.Speed;
+		Asset->BasicWeight = CoreEnemy.Behavior.BasicWeight;
+		Asset->StrongWeight = CoreEnemy.Behavior.StrongWeight;
+		Asset->BuffWeight = CoreEnemy.Behavior.BuffWeight;
+		Asset->CounterChance = CoreEnemy.Behavior.CounterChance;
+		Asset->XPReward = CoreEnemy.XPReward;
+		return Asset;
+	}
+
+	inline UBattleEncounterDefinition* MakeTransientEncounter(int32 NumHeroes, int32 NumEnemies, int32 Seed = 7)
+	{
+		UBattleEncounterDefinition* Asset = NewObject<UBattleEncounterDefinition>(GetTransientPackage());
+		Asset->bRandomizeSeed = false;
+		Asset->Seed = Seed;
+		for (int32 HeroIndex = 0; HeroIndex < NumHeroes; ++HeroIndex)
+		{
+			Asset->Party.Add(MakeTransientHero(FName(*FString::Printf(TEXT("Hero%d"), HeroIndex)), 12 - HeroIndex));
+		}
+		for (int32 EnemyIndex = 0; EnemyIndex < NumEnemies; ++EnemyIndex)
+		{
+			Asset->Enemies.Add(MakeTransientEnemy(FName(*FString::Printf(TEXT("Enemy%d"), EnemyIndex)), 6 - EnemyIndex));
+		}
+		return Asset;
 	}
 }
