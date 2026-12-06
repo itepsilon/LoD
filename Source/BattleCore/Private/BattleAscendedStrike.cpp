@@ -23,12 +23,20 @@ bool FAscendedStrikeRun::IsInZone(double Position) const
 		const double End = static_cast<double>(Zone.End);
 		const double Center = 0.5 * (Start + End);
 		const double HalfWidth = 0.5 * (End - Start) * Scale;
-		if (FMath::Abs(Position - Center) <= HalfWidth + BattleRules::JudgeEpsilon)
+		double Delta = FMath::Abs(Position - Center);
+		Delta -= FMath::FloorToDouble(Delta);
+		Delta = FMath::Min(Delta, 1.0 - Delta);
+		if (Delta <= HalfWidth + BattleRules::JudgeEpsilon)
 		{
 			return true;
 		}
 	}
 	return false;
+}
+
+bool FAscendedStrikeRun::IsTimedOut(double AdjustedTime) const
+{
+	return (AdjustedTime - LastHitTime) > Definition.SweepPeriod + BattleRules::JudgeEpsilon;
 }
 
 TOptional<FDialJudgement> FAscendedStrikeRun::Press(double Time)
@@ -38,7 +46,7 @@ TOptional<FDialJudgement> FAscendedStrikeRun::Press(double Time)
 		return TOptional<FDialJudgement>();
 	}
 	const double Adjusted = Time - Timing.InputLatencyOffset;
-	const bool bTimedOut = (Adjusted - LastHitTime) > Definition.SweepPeriod;
+	const bool bTimedOut = IsTimedOut(Adjusted);
 	const bool bHit = !bTimedOut && IsInZone(NeedlePosition(Adjusted));
 	return TOptional<FDialJudgement>(Register(bHit, Adjusted));
 }
@@ -61,7 +69,7 @@ TArray<FDialJudgement> FAscendedStrikeRun::Tick(double Time)
 	}
 
 	const double Adjusted = Time - Timing.InputLatencyOffset;
-	if (!bFinished && (Adjusted - LastHitTime) > Definition.SweepPeriod)
+	if (!bFinished && IsTimedOut(Adjusted))
 	{
 		Judgements.Add(Register(false, Adjusted));
 	}

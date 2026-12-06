@@ -31,6 +31,7 @@ public:
 	bool IsInZone(double Position) const;
 
 private:
+	bool IsTimedOut(double AdjustedTime) const;
 	FDialJudgement Register(bool bHit, double Time);
 	double NextZoneCenterTime(double After) const;
 
