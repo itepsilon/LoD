@@ -1,0 +1,123 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+/** Tunable rule constants. Values come from the battle system design spec. */
+namespace BattleRules
+{
+	inline constexpr int32 InitiativeThreshold = 100;
+	inline constexpr int32 MaxSpirit = 100;
+	inline constexpr int32 AscensionTurns = 3;
+	inline constexpr float AscensionStatMultiplier = 1.5f;
+	inline constexpr float PerfectQualityMultiplier = 1.25f;
+	inline constexpr float GoodQualityMultiplier = 1.0f;
+	inline constexpr float PerfectSpiritMultiplier = 1.5f;
+	inline constexpr float DefendDamageMultiplier = 0.5f;
+	inline constexpr float DefendHealFraction = 0.1f;
+	inline constexpr double TimingAssistWindowMultiplier = 1.5;
+	inline constexpr double MaxInputLatencyOffset = 0.1;
+	inline constexpr double JudgeEpsilon = 1e-9;
+	inline constexpr float EnemyBasicMultiplier = 1.0f;
+	inline constexpr float EnemyStrongMultiplier = 1.6f;
+	inline constexpr float EnemyBuffAttackMultiplier = 1.25f;
+	inline constexpr int32 EnemyBuffTurns = 2;
+	inline constexpr float MinDamageVariance = 0.9f;
+	inline constexpr float MaxDamageVariance = 1.1f;
+	inline constexpr int32 MasteryThresholds[] = { 10, 25, 50 };
+	inline constexpr float MasteryBonusPerLevel = 0.1f;
+	inline constexpr int32 TurnPreviewLength = 8;
+}
+
+enum class EBattleSide : uint8
+{
+	Party,
+	Enemy
+};
+
+enum class EBeatResult : uint8
+{
+	Perfect,
+	Good,
+	Miss
+};
+
+struct FCombatantStats
+{
+	int32 MaxHP = 1;
+	int32 Attack = 0;
+	int32 Defense = 0;
+	int32 Speed = 1;
+};
+
+/** One timed press inside a Chain Strike. Times are seconds since the Chain Strike began. */
+struct FBeatDefinition
+{
+	double TargetTime = 0.0;
+	double PerfectWindow = 0.05;
+	double GoodWindow = 0.12;
+	float DamageMultiplier = 1.0f;
+	int32 SpiritGain = 0;
+};
+
+struct FChainStrikeDefinition
+{
+	FName Id;
+	TArray<FBeatDefinition> Beats;
+};
+
+/** Highlighted arc on the Ascended Strike dial, as fractions of one revolution: 0 <= Start < End <= 1. */
+struct FDialZone
+{
+	float Start = 0.0f;
+	float End = 0.0f;
+};
+
+struct FAscendedStrikeDefinition
+{
+	double SweepPeriod = 1.2;
+	TArray<FDialZone> Zones;
+	int32 MaxPresses = 5;
+	float MoveMultiplier = 0.8f;
+};
+
+struct FEnemyBehavior
+{
+	float BasicWeight = 1.0f;
+	float StrongWeight = 0.0f;
+	float BuffWeight = 0.0f;
+	/** Chance (0..1) that a Chain Strike targeting this enemy contains a Counter Beat. */
+	float CounterChance = 0.0f;
+};
+
+struct FCombatantSetup
+{
+	FName Id;
+	EBattleSide Side = EBattleSide::Party;
+	FCombatantStats Stats;
+
+	// Party only
+	FChainStrikeDefinition ChainStrike;
+	int32 ChainStrikeCompletions = 0;
+	FAscendedStrikeDefinition AscendedStrike;
+
+	// Enemy only
+	FEnemyBehavior Behavior;
+	int32 XPReward = 0;
+};
+
+struct FBattleSettings
+{
+	int32 Seed = 0;
+	/** Seconds subtracted from every press timestamp to compensate display/controller lag. */
+	double InputLatencyOffset = 0.0;
+	/** Accessibility: widens all timing windows and dial zones. */
+	bool bTimingAssist = false;
+	/** Accessibility: every beat is judged Good and every dial zone is hit automatically. */
+	bool bAutoStrike = false;
+};
+
+struct FBattleSetup
+{
+	TArray<FCombatantSetup> Combatants;
+	FBattleSettings Settings;
+};

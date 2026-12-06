@@ -1,0 +1,66 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "BattleTypes.h"
+
+/**
+ * Field usage per event type (unused fields keep their defaults):
+ *  BattleStarted        -
+ *  TurnStarted          Source = acting combatant
+ *  EnemyActionChosen    Source = enemy, Target = targeted hero (or INDEX_NONE for Buff), Index = (int32)EEnemyAction
+ *  EnemyBuffed          Source = enemy, Amount = buff turns
+ *  EnemyBuffEnded       Source = enemy
+ *  ChainStrikeBegan     Source = hero, Target = enemy, Amount = beat count
+ *  CounterBeatScheduled Source = enemy, Target = hero, Index = beat index
+ *  BeatJudged           Source = hero, Target = enemy, Index = beat index, BeatResult, bFlag = is counter beat
+ *  ChainStrikeEnded     Source = hero, Target = enemy, Amount = beats landed, bFlag = complete
+ *  MasteryLevelUp       Source = hero, Amount = new mastery level
+ *  AscendedStrikeBegan  Source = hero, Target = enemy, Amount = max presses
+ *  DialJudged           Source = hero, Target = enemy, Index = press index, bFlag = hit
+ *  AscendedStrikeEnded  Source = hero, Target = enemy, Amount = hits
+ *  DamageDealt          Source = attacker, Target = victim, Amount = damage
+ *  Healed               Source = healer, Target = healed, Amount = HP restored
+ *  SpiritChanged        Source = hero, Amount = new Spirit value
+ *  Defended             Source = hero
+ *  Ascended             Source = hero, Amount = Ascended turns granted
+ *  AscensionEnded       Source = hero
+ *  CombatantDefeated    Source = attacker, Target = defeated combatant
+ *  Victory              Amount = total XP
+ *  Defeat               -
+ */
+enum class EBattleEventType : uint8
+{
+	BattleStarted,
+	TurnStarted,
+	EnemyActionChosen,
+	EnemyBuffed,
+	EnemyBuffEnded,
+	ChainStrikeBegan,
+	CounterBeatScheduled,
+	BeatJudged,
+	ChainStrikeEnded,
+	MasteryLevelUp,
+	AscendedStrikeBegan,
+	DialJudged,
+	AscendedStrikeEnded,
+	DamageDealt,
+	Healed,
+	SpiritChanged,
+	Defended,
+	Ascended,
+	AscensionEnded,
+	CombatantDefeated,
+	Victory,
+	Defeat
+};
+
+struct FBattleEvent
+{
+	EBattleEventType Type = EBattleEventType::BattleStarted;
+	int32 Source = INDEX_NONE;
+	int32 Target = INDEX_NONE;
+	int32 Amount = 0;
+	EBeatResult BeatResult = EBeatResult::Miss;
+	bool bFlag = false;
+	int32 Index = INDEX_NONE;
+};

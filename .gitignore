@@ -1,0 +1,12 @@
+# Unreal generated
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+Build/LowLevelTests/
+*.xcworkspace
+*.xcodeproj
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
