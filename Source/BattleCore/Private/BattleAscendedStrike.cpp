@@ -21,9 +21,14 @@ double FAscendedStrikeRun::NeedlePosition(double DisplayTime) const
 	return Turns - FMath::FloorToDouble(Turns);
 }
 
+double FAscendedStrikeRun::ZoneScale() const
+{
+	return Timing.bTimingAssist ? BattleRules::TimingAssistWindowMultiplier : 1.0;
+}
+
 int32 FAscendedStrikeRun::FindMatchingZone(double Position) const
 {
-	const double Scale = Timing.bTimingAssist ? BattleRules::TimingAssistWindowMultiplier : 1.0;
+	const double Scale = ZoneScale();
 	for (int32 ZoneIndex = 0; ZoneIndex < Definition.Zones.Num(); ++ZoneIndex)
 	{
 		const FDialZone& Zone = Definition.Zones[ZoneIndex];

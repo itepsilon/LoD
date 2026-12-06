@@ -58,6 +58,46 @@ TArray<int32> FBattleSimulation::PreviewTurnOrder(int32 Count) const
 	return Timeline.Preview(Count);
 }
 
+const FChainStrikeRun* FBattleSimulation::GetActiveChainRun() const
+{
+	return (Phase == EBattlePhase::ChainStrike && ChainRun.IsSet()) ? &ChainRun.GetValue() : nullptr;
+}
+
+const FAscendedStrikeRun* FBattleSimulation::GetActiveDialRun() const
+{
+	return (Phase == EBattlePhase::AscendedStrike && DialRun.IsSet()) ? &DialRun.GetValue() : nullptr;
+}
+
+ECommandResult FBattleSimulation::UpdateAccessibility(double InputLatencyOffset, bool bTimingAssist, bool bAutoStrike)
+{
+	if (Phase != EBattlePhase::AwaitingCommand)
+	{
+		return ECommandResult::WrongPhase;
+	}
+
+	FBattleSetup CandidateSetup;
+	CandidateSetup.Combatants.Reserve(Combatants.Num());
+	for (const FCombatantState& State : Combatants)
+	{
+		CandidateSetup.Combatants.Add(State.Setup);
+	}
+	CandidateSetup.Settings = Settings;
+	CandidateSetup.Settings.InputLatencyOffset = InputLatencyOffset;
+	CandidateSetup.Settings.bTimingAssist = bTimingAssist;
+	CandidateSetup.Settings.bAutoStrike = bAutoStrike;
+
+	TArray<FString> ValidationErrors;
+	if (!FBattleSetupValidator::Validate(CandidateSetup, ValidationErrors))
+	{
+		return ECommandResult::InvalidSetup;
+	}
+
+	Settings.InputLatencyOffset = InputLatencyOffset;
+	Settings.bTimingAssist = bTimingAssist;
+	Settings.bAutoStrike = bAutoStrike;
+	return ECommandResult::Ok;
+}
+
 ECommandResult FBattleSimulation::Attack(int32 TargetIndex)
 {
 	if (Phase != EBattlePhase::AwaitingCommand)
