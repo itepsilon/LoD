@@ -6,6 +6,7 @@
 #include "BattleCalibrationWidget.generated.h"
 
 class UBattleClickButton;
+class UBattleShapeMarkerWidget;
 class UHorizontalBox;
 class UTextBlock;
 
@@ -26,6 +27,8 @@ public:
 	bool IsComplete() const;
 	const FLatencyCalibration& GetCalibration() const { return Calibration; }
 	void SetClock(double NowSeconds);
+	void MovePostRunSelection(int32 Delta);
+	int32 GetSelectedPostRunButton() const { return SelectedPostRunButton; }
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -39,14 +42,18 @@ protected:
 		bool bParentEnabled) const override;
 
 private:
-	void RefreshResultControls();
+	static constexpr int32 NumPostRunButtons = 2;
+
+	void RefreshVisuals();
 	void HandleActionButtonClicked(int32 ButtonIndex);
 
 	FLatencyCalibration Calibration;
 	bool bStarted = false;
+	bool bSelectionInitializedForCompletion = false;
 	double StartTimeSeconds = 0.0;
 	double LastClockSeconds = 0.0;
 	double CurrentElapsed = 0.0;
+	int32 SelectedPostRunButton = 0;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> StatusText;
@@ -58,5 +65,17 @@ private:
 	TObjectPtr<UBattleClickButton> ApplyButton;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UBattleShapeMarkerWidget> ApplyCursor;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ApplyLabel;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UBattleClickButton> RetryButton;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBattleShapeMarkerWidget> RetryCursor;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> RetryLabel;
 };

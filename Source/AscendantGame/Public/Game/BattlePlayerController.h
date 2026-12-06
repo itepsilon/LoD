@@ -27,11 +27,15 @@ public:
 	ABattleDirector* GetDirector() const;
 	UBattleHUDWidget* GetHUDWidget() const { return HUDWidget; }
 	const FBattleCommandMenuModel& GetMenuModel() const { return MenuModel; }
+	const FBattleOptionsModel& GetOptionsModel() const { return OptionsModel; }
 
-	/** UI click paths (also used by gamepad/keyboard handlers). */
+	/** UI click paths and logical controller actions (also bound to Enhanced Input). */
 	void HandleMenuIndexClicked(int32 Index);
 	void HandleConfirm();
 	void HandleBack();
+	void OnStrike();
+	void OnNavigate(int32 DeltaX, int32 DeltaY);
+	void OnOptions();
 
 protected:
 	virtual void BeginPlay() override;
@@ -63,13 +67,10 @@ private:
 	void HandleResultsIndexClicked(int32 Index);
 	void HandlePresentEvent(const FBattleEvent& Event, bool bLive);
 
-	void OnStrike();
-	void OnNavigate(int32 DeltaX, int32 DeltaY);
 	void OnNavigateUp();
 	void OnNavigateDown();
 	void OnNavigateLeft();
 	void OnNavigateRight();
-	void OnOptions();
 	void HandleFlowStateChanged(EBattleFlowState NewState);
 
 	UPROPERTY(Transient)

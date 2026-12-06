@@ -20,7 +20,7 @@ Run through this checklist in the Unreal Editor (`L_BattleArena`, PIE or Standal
 ## 4. Spirit, Ascension & Ascended Strike Dial
 - [ ] Landing ~4 full Chain Strikes fills a hero's **Spirit** bar to `100`, enabling the **Ascend** command.
 - [ ] Choosing **Ascend** consumes 100 SP, plays the 1.2 s Ascension presentation (emissive glow, 1.15× scale-up, expanding one-shot emissive burst sphere), and advances to the next turn without consuming one of the 3 Ascended turns.
-- [ ] On an Ascended hero's turn, **Attack** reads **Ascended Strike** and opens the sweeping-needle **Dial** prompt showing highlighted arc zones and hit pips (`0 / 5` … `5 / 5`).
+- [ ] On an Ascended hero's turn, **Attack** reads **Ascended Strike** and opens the sweeping-needle **Dial** prompt showing highlighted arc zones and hit pips (`0 / 5` … `5 / 5` for Rhen, `6` for Iselle, `4` for Brannoc).
 - [ ] Pressing inside each zone scores a hit and jab; pressing outside a zone, double-pressing the same zone pass, or waiting a full sweep ends the sequence; defeating the target ends the sequence immediately.
 - [ ] After the 3rd Ascended turn resolves, the hero reverts to normal scale/material (`AscensionEnded`).
 
@@ -40,7 +40,7 @@ Run through this checklist in the Unreal Editor (`L_BattleArena`, PIE or Standal
 ## 8. Options, Accessibility & Latency Calibration
 - [ ] Open **Options** (`Tab` / `O` / Gamepad Options) during `AwaitingCommand`:
   - [ ] Toggle **Timing Assist** ON and verify Chain Strike Good bands and Ascended Strike dial zones visibly widen by ×1.5 and judge wider presses.
-  - [ ] Run **Calibrate Latency**: press Strike on all 8 converging pulses, verify a suggested offset (`ms`) appears, click **Apply**, close Options, and confirm the offset persists across battle restart.
+  - [ ] Run **Calibrate Latency**: press Strike on all 8 converging pulses, verify a suggested offset (`ms`) appears, verify D-Pad Left/Right (or mouse click) toggles selection between **Apply** and **Try Again** (with **Try Again** restarting calibration and **Apply** storing the offset), close Options, and confirm the offset persists across battle restart.
   - [ ] Toggle **Auto-Strike** ON and verify Chain Strikes and Ascended Strikes resolve automatically with zero button presses.
 
 ## 9. End-of-Battle Loop

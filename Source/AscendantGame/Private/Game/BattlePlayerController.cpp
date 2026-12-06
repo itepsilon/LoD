@@ -37,12 +37,27 @@ void ABattlePlayerController::EnsureInputConfig()
 
 void ABattlePlayerController::EnsureHUD()
 {
-	if (HUDWidget || !IsLocalController() || !GetLocalPlayer())
+	if (HUDWidget)
 	{
 		return;
 	}
 
-	HUDWidget = CreateWidget<UBattleHUDWidget>(this, UBattleHUDWidget::StaticClass());
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const bool bCanCreateHUD = (LocalPlayer != nullptr) || (Player == nullptr && World->GetNetMode() == NM_Standalone);
+	if (!bCanCreateHUD)
+	{
+		return;
+	}
+
+	HUDWidget = LocalPlayer
+		? CreateWidget<UBattleHUDWidget>(this, UBattleHUDWidget::StaticClass())
+		: CreateWidget<UBattleHUDWidget>(World, UBattleHUDWidget::StaticClass());
 	if (!HUDWidget)
 	{
 		return;
@@ -61,7 +76,10 @@ void ABattlePlayerController::EnsureHUD()
 		ResWidget->OnIndexClicked.AddUObject(this, &ABattlePlayerController::HandleResultsIndexClicked);
 	}
 
-	HUDWidget->AddToViewport(0);
+	if (LocalPlayer && World->GetGameViewport())
+	{
+		HUDWidget->AddToViewport(0);
+	}
 
 	if (ABattleDirector* ExistingDirector = BoundDirector.Get())
 	{
@@ -249,6 +267,14 @@ void ABattlePlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 	ResolveAndBindDirector();
+
+	if (ActiveModal == EActiveModal::Calibration && HUDWidget)
+	{
+		if (UBattleCalibrationWidget* CalibWidget = HUDWidget->GetCalibrationWidget())
+		{
+			CalibWidget->SetClock(CurrentClockSeconds());
+		}
+	}
 }
 
 void ABattlePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -330,10 +356,13 @@ void ABattlePlayerController::CloseOptionsAndApply()
 		UserSettings->SetInputLatencyOffsetMs(OptionsModel.GetLatencyOffsetMs());
 		UserSettings->SetTimingAssistEnabled(OptionsModel.IsTimingAssistEnabled());
 		UserSettings->SetAutoStrikeEnabled(OptionsModel.IsAutoStrikeEnabled());
-		UserSettings->SaveSettings();
+		if (OptionsModel.IsDirty())
+		{
+			UserSettings->SaveSettings();
+		}
 	}
 
-	if (ActiveDirector)
+	if (ActiveDirector && ActiveDirector->GetFlowState() == EBattleFlowState::AwaitingCommand)
 	{
 		ActiveDirector->ApplyAccessibility(
 			OptionsModel.GetLatencyOffsetMs(),
@@ -440,7 +469,7 @@ void ABattlePlayerController::HandleConfirm()
 			return;
 		}
 
-		if (CalibWidget->GetCalibration().HasResult())
+		if (CalibWidget->GetSelectedPostRunButton() == 0 && CalibWidget->GetCalibration().HasResult())
 		{
 			const float SuggestedMs = FMath::RoundToFloat(
 				static_cast<float>(CalibWidget->GetCalibration().SuggestedOffsetSeconds() * 1000.0));
@@ -568,7 +597,9 @@ void ABattlePlayerController::OnStrike()
 		{
 			if (UBattleCalibrationWidget* CalibWidget = HUDWidget->GetCalibrationWidget())
 			{
-				CalibWidget->RecordPress(CurrentClockSeconds());
+				const double NowSeconds = CurrentClockSeconds();
+				CalibWidget->SetClock(NowSeconds);
+				CalibWidget->RecordPress(NowSeconds);
 			}
 		}
 		return;
@@ -588,7 +619,23 @@ void ABattlePlayerController::OnStrike()
 
 void ABattlePlayerController::OnNavigate(int32 DeltaX, int32 DeltaY)
 {
-	if (ActiveModal == EActiveModal::Calibration || ActiveModal == EActiveModal::Results)
+	if (ActiveModal == EActiveModal::Calibration)
+	{
+		if (UBattleCalibrationWidget* CalibWidget = HUDWidget ? HUDWidget->GetCalibrationWidget() : nullptr)
+		{
+			if (CalibWidget->IsComplete())
+			{
+				const int32 StepDelta = (DeltaX != 0) ? DeltaX : DeltaY;
+				if (StepDelta != 0)
+				{
+					CalibWidget->MovePostRunSelection(StepDelta);
+				}
+			}
+		}
+		return;
+	}
+
+	if (ActiveModal == EActiveModal::Results)
 	{
 		return;
 	}

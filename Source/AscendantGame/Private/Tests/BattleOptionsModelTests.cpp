@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "Battle/BattleDirector.h"
 #include "Game/BattlePlayerController.h"
+#include "Settings/AscendantUserSettings.h"
 #include "UI/BattleCalibrationWidget.h"
 #include "UI/BattleCommandMenuWidget.h"
 #include "UI/BattleHUDWidget.h"
@@ -87,6 +88,39 @@ namespace
 				}
 				World->DestroyWorld(false);
 				World = nullptr;
+			}
+		}
+	};
+
+	struct FScopedUserSettingsRestore
+	{
+		UAscendantUserSettings* Settings = nullptr;
+		float SavedLatencyMs = 0.0f;
+		bool bSavedTimingAssist = false;
+		bool bSavedAutoStrike = false;
+
+		FScopedUserSettingsRestore()
+			: Settings(UAscendantUserSettings::Get())
+		{
+			if (Settings)
+			{
+				SavedLatencyMs = Settings->GetInputLatencyOffsetMs();
+				bSavedTimingAssist = Settings->IsTimingAssistEnabled();
+				bSavedAutoStrike = Settings->IsAutoStrikeEnabled();
+				Settings->SetInputLatencyOffsetMs(0.0f);
+				Settings->SetTimingAssistEnabled(false);
+				Settings->SetAutoStrikeEnabled(false);
+			}
+		}
+
+		~FScopedUserSettingsRestore()
+		{
+			if (Settings)
+			{
+				Settings->SetInputLatencyOffsetMs(SavedLatencyMs);
+				Settings->SetTimingAssistEnabled(bSavedTimingAssist);
+				Settings->SetAutoStrikeEnabled(bSavedAutoStrike);
+				Settings->SaveSettings();
 			}
 		}
 	};
@@ -329,6 +363,7 @@ void FBattleOptionsModelSpec::Define()
 
 		It(TEXT("hosts exclusive modals in UBattleHUDWidget and routes results restart in ABattlePlayerController"), [this]()
 		{
+			FScopedUserSettingsRestore GuardedUserSettings;
 			FScopedModalTestWorld TestWorld;
 			if (!TestTrue(TEXT("Created game world"), TestWorld.Create()))
 			{
@@ -412,11 +447,265 @@ void FBattleOptionsModelSpec::Define()
 			PC->HandleBack();
 			TestEqual(TEXT("HandleBack ignored in Results modal"), Director->GetFlowState(), EBattleFlowState::Finished);
 
+			// Opening and closing Options during Results returns cleanly to Results without WrongPhase simulation mutation
+			PC->OnOptions();
+			if (PC->GetHUDWidget() && PC->GetHUDWidget()->GetOptionsWidget())
+			{
+				TestEqual(
+					TEXT("OptionsWidget visible when opened from Results"),
+					PC->GetHUDWidget()->GetOptionsWidget()->GetVisibility(),
+					ESlateVisibility::SelfHitTestInvisible);
+			}
+			PC->OnNavigate(1, 0);
+			TestTrue(TEXT("Toggled TimingAssist in OptionsModel during Results"), PC->GetOptionsModel().IsTimingAssistEnabled());
+			PC->OnOptions();
+			TestEqual(TEXT("Battle remains Finished after closing Options from Results"), Director->GetFlowState(), EBattleFlowState::Finished);
+			TestFalse(
+				TEXT("Finished simulation settings untouched by WrongPhase ApplyAccessibility"),
+				Director->GetSimulation().GetSettings().bTimingAssist);
+			if (PC->GetHUDWidget() && PC->GetHUDWidget()->GetResultsWidget())
+			{
+				TestEqual(
+					TEXT("ResultsWidget restored after closing Options from Results"),
+					PC->GetHUDWidget()->GetResultsWidget()->GetVisibility(),
+					ESlateVisibility::SelfHitTestInvisible);
+			}
+
 			PC->HandleMenuIndexClicked(0);
 			TestEqual(TEXT("HandleMenuIndexClicked ignored while modal active"), Director->GetFlowState(), EBattleFlowState::Finished);
 
 			PC->HandleConfirm();
 			TestNotEqual(TEXT("HandleConfirm on Results restarts battle"), Director->GetFlowState(), EBattleFlowState::Finished);
+		});
+
+		It(TEXT("toggles post-run selection and cursor markers on UBattleCalibrationWidget"), [this]()
+		{
+			FScopedModalTestWorld TestWorld;
+			if (!TestTrue(TEXT("Created game world"), TestWorld.Create()))
+			{
+				return;
+			}
+
+			UBattleCalibrationWidget* Calib = CreateWidget<UBattleCalibrationWidget>(TestWorld.World, UBattleCalibrationWidget::StaticClass());
+			if (!TestNotNull(TEXT("Calibration widget created"), Calib) || !TestNotNull(TEXT("WidgetTree exists"), Calib->WidgetTree.Get()))
+			{
+				return;
+			}
+
+			UBattleClickButton* ApplyButton = Calib->WidgetTree->FindWidget<UBattleClickButton>(TEXT("ApplyButton"));
+			UBattleClickButton* RetryButton = Calib->WidgetTree->FindWidget<UBattleClickButton>(TEXT("RetryButton"));
+			UBattleShapeMarkerWidget* ApplyCursor = Calib->WidgetTree->FindWidget<UBattleShapeMarkerWidget>(TEXT("ApplyCursor"));
+			UBattleShapeMarkerWidget* RetryCursor = Calib->WidgetTree->FindWidget<UBattleShapeMarkerWidget>(TEXT("RetryCursor"));
+			if (!TestNotNull(TEXT("ApplyButton exists"), ApplyButton)
+				|| !TestNotNull(TEXT("RetryButton exists"), RetryButton)
+				|| !TestNotNull(TEXT("ApplyCursor exists"), ApplyCursor)
+				|| !TestNotNull(TEXT("RetryCursor exists"), RetryCursor))
+			{
+				return;
+			}
+
+			Calib->StartCalibration(100.0);
+			TestEqual(TEXT("Selected button starts at 0"), Calib->GetSelectedPostRunButton(), 0);
+			Calib->MovePostRunSelection(1);
+			TestEqual(TEXT("MovePostRunSelection ignored while running"), Calib->GetSelectedPostRunButton(), 0);
+
+			for (int32 PulseIdx = 0; PulseIdx < 5; ++PulseIdx)
+			{
+				const double PressTime = 100.0 + Calib->GetCalibration().PulseTime(PulseIdx) + 0.035;
+				Calib->SetClock(PressTime);
+				Calib->RecordPress(PressTime);
+			}
+			Calib->SetClock(100.0 + Calib->GetCalibration().TotalDuration());
+
+			TestTrue(TEXT("Calibration complete with valid result"), Calib->IsComplete() && Calib->GetCalibration().HasResult());
+			TestEqual(TEXT("Defaults to Apply on valid completion"), Calib->GetSelectedPostRunButton(), 0);
+			TestTrue(TEXT("ApplyButton enabled with valid result"), ApplyButton->GetIsEnabled());
+			TestTrue(TEXT("RetryButton enabled"), RetryButton->GetIsEnabled());
+			TestEqual(TEXT("ApplyCursor visible when Apply selected"), ApplyCursor->GetVisibility(), ESlateVisibility::HitTestInvisible);
+			TestEqual(TEXT("RetryCursor hidden when Apply selected"), RetryCursor->GetVisibility(), ESlateVisibility::Hidden);
+
+			Calib->MovePostRunSelection(1);
+			TestEqual(TEXT("MovePostRunSelection forward selects Retry"), Calib->GetSelectedPostRunButton(), 1);
+			TestEqual(TEXT("ApplyCursor hidden when Retry selected"), ApplyCursor->GetVisibility(), ESlateVisibility::Hidden);
+			TestEqual(TEXT("RetryCursor visible when Retry selected"), RetryCursor->GetVisibility(), ESlateVisibility::HitTestInvisible);
+
+			Calib->MovePostRunSelection(1);
+			TestEqual(TEXT("MovePostRunSelection forward wraps back to Apply"), Calib->GetSelectedPostRunButton(), 0);
+			TestEqual(TEXT("ApplyCursor visible after wrap"), ApplyCursor->GetVisibility(), ESlateVisibility::HitTestInvisible);
+			TestEqual(TEXT("RetryCursor hidden after wrap"), RetryCursor->GetVisibility(), ESlateVisibility::Hidden);
+
+			Calib->MovePostRunSelection(-1);
+			TestEqual(TEXT("MovePostRunSelection backward wraps to Retry"), Calib->GetSelectedPostRunButton(), 1);
+			Calib->MovePostRunSelection(0);
+			TestEqual(TEXT("MovePostRunSelection zero delta is no-op"), Calib->GetSelectedPostRunButton(), 1);
+
+			// Insufficient samples locks selection to Retry (1)
+			Calib->StartCalibration(200.0);
+			TestEqual(TEXT("StartCalibration resets selection to 0"), Calib->GetSelectedPostRunButton(), 0);
+			Calib->SetClock(200.0 + Calib->GetCalibration().TotalDuration());
+
+			TestTrue(TEXT("Second run complete without result"), Calib->IsComplete() && !Calib->GetCalibration().HasResult());
+			TestEqual(TEXT("Insufficient samples locks selection to Retry"), Calib->GetSelectedPostRunButton(), 1);
+			TestFalse(TEXT("ApplyButton disabled without result"), ApplyButton->GetIsEnabled());
+			TestEqual(TEXT("ApplyCursor hidden when Apply disabled"), ApplyCursor->GetVisibility(), ESlateVisibility::Hidden);
+			TestEqual(TEXT("RetryCursor visible when locked to Retry"), RetryCursor->GetVisibility(), ESlateVisibility::HitTestInvisible);
+
+			Calib->MovePostRunSelection(1);
+			TestEqual(TEXT("MovePostRunSelection forward stays on Retry without result"), Calib->GetSelectedPostRunButton(), 1);
+			Calib->MovePostRunSelection(-1);
+			TestEqual(TEXT("MovePostRunSelection backward stays on Retry without result"), Calib->GetSelectedPostRunButton(), 1);
+		});
+
+		It(TEXT("routes calibration retry apply and options close end-to-end in ABattlePlayerController"), [this]()
+		{
+			FScopedUserSettingsRestore GuardedUserSettings;
+			FScopedModalTestWorld TestWorld;
+			if (!TestTrue(TEXT("Created game world"), TestWorld.Create()))
+			{
+				return;
+			}
+
+			ABattleDirector* Director = TestWorld.World->SpawnActor<ABattleDirector>();
+			if (!TestNotNull(TEXT("Director spawned"), Director))
+			{
+				return;
+			}
+
+			double FakeNow = 50.0;
+			Director->Encounter = AscendantTestFixtures::MakeTransientEncounter(1, 1, 17);
+			Director->Pacing = FBattleEventPacing::Instant();
+			Director->bAutoPlay = false;
+			Director->SetTimeSource([&FakeNow]() { return FakeNow; });
+
+			TestTrue(TEXT("StartBattle succeeded"), Director->StartBattle());
+
+			constexpr float Dt = 1.0f / 30.0f;
+			for (int32 Step = 0; Step < 30 && Director->GetFlowState() != EBattleFlowState::AwaitingCommand; ++Step)
+			{
+				FakeNow += Dt;
+				TestWorld.Tick(Dt);
+			}
+			TestEqual(TEXT("Director reached AwaitingCommand"), Director->GetFlowState(), EBattleFlowState::AwaitingCommand);
+
+			ABattlePlayerController* PC = TestWorld.World->SpawnActor<ABattlePlayerController>();
+			if (!TestNotNull(TEXT("Controller spawned"), PC))
+			{
+				return;
+			}
+			TestEqual(TEXT("PC bound to Director"), PC->GetDirector(), Director);
+
+			UBattleHUDWidget* Hud = PC->GetHUDWidget();
+			if (!TestNotNull(TEXT("PC created HUDWidget"), Hud))
+			{
+				return;
+			}
+			UBattleOptionsWidget* OptsWidget = Hud->GetOptionsWidget();
+			UBattleCalibrationWidget* CalibWidget = Hud->GetCalibrationWidget();
+			if (!TestNotNull(TEXT("OptionsWidget hosted"), OptsWidget)
+				|| !TestNotNull(TEXT("CalibrationWidget hosted"), CalibWidget))
+			{
+				return;
+			}
+
+			// 1) Open Options -> navigate to Calibrate -> Confirm
+			PC->OnOptions();
+			TestEqual(TEXT("OptionsWidget visible"), OptsWidget->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
+			TestNearlyEqual(TEXT("Initial latency offset is 0 ms"), PC->GetOptionsModel().GetLatencyOffsetMs(), 0.0f, 1e-4f);
+			TestFalse(TEXT("OptionsModel starts non-dirty"), PC->GetOptionsModel().IsDirty());
+
+			PC->OnNavigate(0, 3);
+			TestEqual(TEXT("Selected row is Calibrate"), PC->GetOptionsModel().GetSelectedRow(), EBattleOptionRow::Calibrate);
+
+			const double FirstRunStart = FakeNow;
+			PC->HandleConfirm();
+			TestEqual(TEXT("CalibrationWidget visible"), CalibWidget->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
+			TestTrue(TEXT("CalibrationWidget running"), CalibWidget->IsRunning());
+
+			// 2) Record 5 pulses (+35 ms late), complete run, navigate to Retry, Confirm -> restarts calibration
+			for (int32 PulseIdx = 0; PulseIdx < 5; ++PulseIdx)
+			{
+				FakeNow = FirstRunStart + CalibWidget->GetCalibration().PulseTime(PulseIdx) + 0.035;
+				PC->OnStrike();
+			}
+			FakeNow = FirstRunStart + CalibWidget->GetCalibration().TotalDuration();
+			TestWorld.Tick(Dt);
+
+			TestTrue(TEXT("First calibration run complete"), CalibWidget->IsComplete());
+			TestTrue(TEXT("First calibration run has result"), CalibWidget->GetCalibration().HasResult());
+			TestEqual(TEXT("Post-run selection defaults to Apply"), CalibWidget->GetSelectedPostRunButton(), 0);
+
+			PC->OnNavigate(1, 0);
+			TestEqual(TEXT("OnNavigate right selects Retry"), CalibWidget->GetSelectedPostRunButton(), 1);
+
+			const double SecondRunStart = FakeNow;
+			PC->HandleConfirm();
+			TestTrue(TEXT("Confirming Retry restarts calibration"), CalibWidget->IsRunning());
+			TestFalse(TEXT("Restarted calibration is not complete"), CalibWidget->IsComplete());
+			TestEqual(TEXT("Restarted calibration cleared samples"), CalibWidget->GetCalibration().NumSamples(), 0);
+			TestNearlyEqual(TEXT("OptionsModel latency unchanged after Retry"), PC->GetOptionsModel().GetLatencyOffsetMs(), 0.0f, 1e-4f);
+
+			// 3) Complete second run with +35 ms late presses -> toggle post-run selection -> Confirm Apply -> Close Options
+			for (int32 PulseIdx = 0; PulseIdx < 6; ++PulseIdx)
+			{
+				FakeNow = SecondRunStart + CalibWidget->GetCalibration().PulseTime(PulseIdx) + 0.035;
+				PC->OnStrike();
+			}
+			FakeNow = SecondRunStart + CalibWidget->GetCalibration().TotalDuration();
+			TestWorld.Tick(Dt);
+
+			TestTrue(TEXT("Second calibration run complete"), CalibWidget->IsComplete());
+			TestTrue(TEXT("Second calibration run has result"), CalibWidget->GetCalibration().HasResult());
+			TestEqual(TEXT("Second run defaults to Apply"), CalibWidget->GetSelectedPostRunButton(), 0);
+
+			PC->OnNavigate(0, 1);
+			TestEqual(TEXT("OnNavigate down also toggles to Retry"), CalibWidget->GetSelectedPostRunButton(), 1);
+			PC->OnNavigate(-1, 0);
+			TestEqual(TEXT("OnNavigate left wraps back to Apply"), CalibWidget->GetSelectedPostRunButton(), 0);
+
+			PC->HandleConfirm();
+			TestEqual(TEXT("Returned to OptionsWidget after Apply"), OptsWidget->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
+			TestEqual(TEXT("CalibrationWidget collapsed after Apply"), CalibWidget->GetVisibility(), ESlateVisibility::Collapsed);
+			TestNearlyEqual(TEXT("OptionsModel latency set to 35 ms"), PC->GetOptionsModel().GetLatencyOffsetMs(), 35.0f, 1e-4f);
+			TestTrue(TEXT("OptionsModel dirty after applying 35 ms"), PC->GetOptionsModel().IsDirty());
+
+			PC->OnNavigate(0, 1);
+			TestEqual(TEXT("Selected row moved to Close"), PC->GetOptionsModel().GetSelectedRow(), EBattleOptionRow::Close);
+			PC->HandleConfirm();
+
+			TestEqual(TEXT("OptionsWidget collapsed after Close"), OptsWidget->GetVisibility(), ESlateVisibility::Collapsed);
+			TestNearlyEqual(
+				TEXT("Simulation InputLatencyOffset updated to 0x035 seconds"),
+				Director->GetSimulation().GetSettings().InputLatencyOffset,
+				0.035,
+				1e-6);
+
+			// 4) Mouse click on ApplyButton when post-run cursor was moved to Retry still selects and applies Apply
+			PC->OnOptions();
+			PC->OnNavigate(0, 3);
+			const double ThirdRunStart = FakeNow;
+			PC->HandleConfirm();
+			for (int32 PulseIdx = 0; PulseIdx < 5; ++PulseIdx)
+			{
+				FakeNow = ThirdRunStart + CalibWidget->GetCalibration().PulseTime(PulseIdx) + 0.020;
+				PC->OnStrike();
+			}
+			FakeNow = ThirdRunStart + CalibWidget->GetCalibration().TotalDuration();
+			TestWorld.Tick(Dt);
+			PC->OnNavigate(1, 0);
+			TestEqual(TEXT("Cursor moved to Retry before mouse click"), CalibWidget->GetSelectedPostRunButton(), 1);
+
+			if (UBattleClickButton* ApplyBtn = CalibWidget->WidgetTree->FindWidget<UBattleClickButton>(TEXT("ApplyButton")))
+			{
+				ApplyBtn->OnClicked.Broadcast();
+			}
+			TestEqual(TEXT("Clicking ApplyButton selects index 0"), CalibWidget->GetSelectedPostRunButton(), 0);
+			TestNearlyEqual(TEXT("Clicking ApplyButton applied 20 ms to OptionsModel"), PC->GetOptionsModel().GetLatencyOffsetMs(), 20.0f, 1e-4f);
+			PC->OnOptions();
+			TestNearlyEqual(
+				TEXT("Simulation InputLatencyOffset updated to 0x020 seconds"),
+				Director->GetSimulation().GetSettings().InputLatencyOffset,
+				0.020,
+				1e-6);
 		});
 	});
 }
