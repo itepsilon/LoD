@@ -30,6 +30,7 @@ ECommandResult FBattleSimulation::Start(const FBattleSetup& Setup, TArray<FStrin
 	Active = INDEX_NONE;
 	StrikeTarget = INDEX_NONE;
 	bCounterPending = false;
+	DialHitsLanded = 0;
 
 	for (const FCombatantSetup& CombatantSetup : Setup.Combatants)
 	{
@@ -77,6 +78,7 @@ ECommandResult FBattleSimulation::Attack(int32 TargetIndex)
 	if (Attacker.IsAscended())
 	{
 		DialRun.Emplace(Attacker.Setup.AscendedStrike, Timing, Settings.bAutoStrike);
+		DialHitsLanded = 0;
 		Phase = EBattlePhase::AscendedStrike;
 		Emit(EBattleEventType::AscendedStrikeBegan, Active, TargetIndex, Attacker.Setup.AscendedStrike.MaxPresses);
 		return ECommandResult::Ok;
@@ -495,6 +497,7 @@ void FBattleSimulation::ProcessDialJudgements(const TArray<FDialJudgement>& Judg
 
 		if (Judgement.bHit && Combatants[StrikeTarget].IsAlive())
 		{
+			++DialHitsLanded;
 			const float MoveMultiplier = Combatants[Active].Setup.AscendedStrike.MoveMultiplier;
 			ApplyDamage(Active, StrikeTarget, ComputeDamage(Active, StrikeTarget, MoveMultiplier, BattleRules::GoodQualityMultiplier));
 			if (!Combatants[StrikeTarget].IsAlive())
@@ -507,8 +510,9 @@ void FBattleSimulation::ProcessDialJudgements(const TArray<FDialJudgement>& Judg
 
 void FBattleSimulation::FinishAscendedStrike()
 {
-	Emit(EBattleEventType::AscendedStrikeEnded, Active, StrikeTarget, DialRun->NumHits());
+	Emit(EBattleEventType::AscendedStrikeEnded, Active, StrikeTarget, DialHitsLanded);
 	DialRun.Reset();
+	DialHitsLanded = 0;
 	StrikeTarget = INDEX_NONE;
 	EndPartyTurn(true);
 }

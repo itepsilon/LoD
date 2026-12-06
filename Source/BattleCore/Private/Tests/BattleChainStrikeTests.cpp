@@ -89,16 +89,16 @@ void FBattleChainStrikeSpec::Define()
 		FChainStrikeDefinition Chain;
 		Chain.Id = FName(TEXT("EpsilonChain"));
 		FBeatDefinition& Beat = Chain.Beats.AddDefaulted_GetRef();
-		Beat.TargetTime = 0.3;
+		Beat.TargetTime = 0.7;
 		Beat.PerfectWindow = 0.05;
 		Beat.GoodWindow = 0.1;
 		FTimingSettings Laggy;
 		Laggy.InputLatencyOffset = 0.05;
 
 		FChainStrikeRun Run(Chain, Laggy, false);
-		TestEqual(TEXT("tick at boundary does not expire"), Run.Tick(0.45).Num(), 0);
+		TestEqual(TEXT("tick at boundary does not expire"), Run.Tick(0.85).Num(), 0);
 		TestFalse(TEXT("still running"), Run.IsFinished());
-		const TOptional<FBeatJudgement> Judged = Run.Press(0.45);
+		const TOptional<FBeatJudgement> Judged = Run.Press(0.85);
 		TestTrue(TEXT("press at boundary is Good"), Judged.IsSet() && Judged->Result == EBeatResult::Good);
 	});
 }

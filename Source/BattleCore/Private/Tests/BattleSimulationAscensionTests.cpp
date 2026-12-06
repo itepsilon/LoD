@@ -193,6 +193,38 @@ void FBattleSimulationAscensionSpec::Define()
 		TestTrue(TEXT("ended with 2 hits"), EndedIndex != INDEX_NONE && Events[EndedIndex].Amount == 2);
 		TestEqual(TEXT("victory emitted"), CountEvents(Events, EBattleEventType::Victory), 1);
 	});
+
+	It(TEXT("counts only applied hits on AscendedStrikeEnded under auto-strike when target dies mid-AdvanceTime"), [this]()
+	{
+		FBattleSetup BattleSetup = MakeOneVsOne();
+		BattleSetup.Settings.bAutoStrike = true;
+		BattleSetup.Combatants[1].Stats.MaxHP = 5000;
+		BattleSetup.Combatants.Add(MakeEnemy(FName(TEXT("FragileEnemy"))));
+		BattleSetup.Combatants[2].Stats.MaxHP = 40;
+
+		FBattleSimulation LocalSim;
+		LocalSim.Start(BattleSetup);
+		for (int32 Guard = 0; Guard < 10
+			&& LocalSim.GetPhase() == EBattlePhase::AwaitingCommand
+			&& LocalSim.GetCombatant(0).Spirit < BattleRules::MaxSpirit; ++Guard)
+		{
+			LocalSim.Attack(1);
+			LocalSim.AdvanceTime(5.0);
+		}
+		TestEqual(TEXT("spirit full"), LocalSim.GetCombatant(0).Spirit, BattleRules::MaxSpirit);
+
+		TestTrue(TEXT("ascend ok"), LocalSim.Ascend() == ECommandResult::Ok);
+		LocalSim.ConsumeEvents();
+
+		TestTrue(TEXT("attack fragile enemy ok"), LocalSim.Attack(2) == ECommandResult::Ok);
+		TestTrue(TEXT("advance time ok"), LocalSim.AdvanceTime(5.0) == ECommandResult::Ok);
+
+		const TArray<FBattleEvent> Events = LocalSim.ConsumeEvents();
+		TestFalse(TEXT("fragile enemy defeated"), LocalSim.GetCombatant(2).IsAlive());
+		TestEqual(TEXT("two dial judgements"), CountEvents(Events, EBattleEventType::DialJudged), 2);
+		const int32 EndedIndex = FindFirst(Events, EBattleEventType::AscendedStrikeEnded);
+		TestTrue(TEXT("ended with 2 hits"), EndedIndex != INDEX_NONE && Events[EndedIndex].Amount == 2);
+	});
 }
 
 #endif

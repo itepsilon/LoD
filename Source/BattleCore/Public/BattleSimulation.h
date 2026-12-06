@@ -100,5 +100,6 @@ private:
 	bool bCounterPending = false;
 	TOptional<FChainStrikeRun> ChainRun;
 	TOptional<FAscendedStrikeRun> DialRun;
+	int32 DialHitsLanded = 0;
 	TArray<FBattleEvent> PendingEvents;
 };
