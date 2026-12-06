@@ -1,0 +1,10 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.8",
+	"Category": "",
+	"Description": "Ascendant - an original turn-based JRPG",
+	"Modules": [
+		{ "Name": "AscendantGame", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "BattleCore", "Type": "Runtime", "LoadingPhase": "Default" }
+	]
+}
