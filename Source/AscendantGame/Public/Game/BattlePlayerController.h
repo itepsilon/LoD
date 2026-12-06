@@ -7,6 +7,7 @@
 #include "BattlePlayerController.generated.h"
 
 class ABattleDirector;
+class UBattleHUDWidget;
 class UBattleInputConfig;
 
 /**
@@ -22,6 +23,7 @@ public:
 	ABattlePlayerController();
 
 	ABattleDirector* GetDirector() const;
+	UBattleHUDWidget* GetHUDWidget() const { return HUDWidget; }
 	const FBattleCommandMenuModel& GetMenuModel() const { return MenuModel; }
 
 	/** UI click paths (also used by gamepad/keyboard handlers). */
@@ -38,6 +40,7 @@ protected:
 
 private:
 	void EnsureInputConfig();
+	void EnsureHUD();
 	ABattleDirector* ResolveAndBindDirector();
 	void UnbindDirector();
 
@@ -52,6 +55,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBattleInputConfig> InputConfig;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBattleHUDWidget> HUDWidget;
 
 	TWeakObjectPtr<ABattleDirector> BoundDirector;
 	FDelegateHandle FlowStateChangedHandle;

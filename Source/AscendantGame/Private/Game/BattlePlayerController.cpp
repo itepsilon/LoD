@@ -1,4 +1,5 @@
 #include "Game/BattlePlayerController.h"
+#include "Blueprint/UserWidget.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -10,6 +11,8 @@
 #include "Game/AscendantBattleGameMode.h"
 #include "Input/AscendantInputSettings.h"
 #include "Input/BattleInputConfig.h"
+#include "UI/BattleCommandMenuWidget.h"
+#include "UI/BattleHUDWidget.h"
 
 ABattlePlayerController::ABattlePlayerController()
 {
@@ -24,6 +27,33 @@ void ABattlePlayerController::EnsureInputConfig()
 	{
 		const UAscendantInputSettings* Settings = GetDefault<UAscendantInputSettings>();
 		InputConfig = UBattleInputConfig::Create(this, *Settings);
+	}
+}
+
+void ABattlePlayerController::EnsureHUD()
+{
+	if (HUDWidget || !IsLocalController() || !GetLocalPlayer())
+	{
+		return;
+	}
+
+	HUDWidget = CreateWidget<UBattleHUDWidget>(this, UBattleHUDWidget::StaticClass());
+	if (!HUDWidget)
+	{
+		return;
+	}
+
+	if (UBattleCommandMenuWidget* MenuWidget = HUDWidget->GetCommandMenu())
+	{
+		MenuWidget->OnIndexClicked.AddUObject(this, &ABattlePlayerController::HandleMenuIndexClicked);
+	}
+
+	HUDWidget->AddToViewport(0);
+
+	if (ABattleDirector* ExistingDirector = BoundDirector.Get())
+	{
+		HUDWidget->BindDirector(ExistingDirector);
+		OnMenuChanged();
 	}
 }
 
@@ -85,6 +115,11 @@ ABattleDirector* ABattlePlayerController::ResolveAndBindDirector()
 
 	BoundDirector = FoundDirector;
 	FlowStateChangedHandle = FoundDirector->OnFlowStateChanged.AddUObject(this, &ABattlePlayerController::HandleFlowStateChanged);
+
+	if (HUDWidget)
+	{
+		HUDWidget->BindDirector(FoundDirector);
+	}
 
 	if (ABattleCameraRig* Rig = FoundDirector->GetCameraRig())
 	{
@@ -149,6 +184,7 @@ void ABattlePlayerController::BeginPlay()
 	}
 
 	bShowMouseCursor = true;
+	EnsureHUD();
 	ResolveAndBindDirector();
 }
 
@@ -160,6 +196,12 @@ void ABattlePlayerController::PlayerTick(float DeltaTime)
 
 void ABattlePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (HUDWidget)
+	{
+		HUDWidget->RemoveFromParent();
+		HUDWidget = nullptr;
+	}
+
 	if (ULocalPlayer* LocalPlayer = GetLocalPlayer())
 	{
 		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
@@ -177,6 +219,19 @@ void ABattlePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ABattlePlayerController::OnMenuChanged()
 {
+	if (!HUDWidget)
+	{
+		return;
+	}
+
+	if (MenuModel.GetStep() == EBattleMenuStep::Hidden)
+	{
+		HUDWidget->HideCommandMenu();
+	}
+	else
+	{
+		HUDWidget->ShowCommandMenu(MenuModel);
+	}
 }
 
 void ABattlePlayerController::HandleMenuIndexClicked(int32 Index)
