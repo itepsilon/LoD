@@ -14,7 +14,7 @@ timed button-press attack chains that build a meter which unlocks a temporary tr
 - **100% original IP.** No characters, names, story, art, audio, UI, or data from any existing game. Only general genre mechanics (turn-based combat, timed input, transformation) are shared. Working names below are placeholders and may be renamed.
 - **C++-first.** All game rules in C++; Blueprints only for visuals/tuning.
 - **Grey-box visuals.** UE5 mannequins and primitives; no art pipeline yet.
-- **Platform:** macOS (Apple Silicon, M1 Max) dev machine; Xcode toolchain; UE 5.x (latest stable).
+- **Platform:** macOS (Apple Silicon, M1 Max) dev machine; Xcode 27.2; Unreal Engine 5.8.4 at `/Users/Shared/Epic Games/UE_5.8`.
 
 **Glossary (working names)**
 | Term | Meaning |
@@ -148,5 +148,30 @@ Victory screen (XP shown, not applied) or Defeat screen with Retry.
 | 5 | UMG UI + live input | Full battle playable by hand |
 | 6 | Tuning pass; DataAssets for 3 heroes, 3 enemies | Playtest checklist |
 
-## 9. Future Sub-projects (not designed yet)
-Field exploration & encounters · Menus, inventory, leveling, equipment · Magic & status effects · Story/dialogue system · Original world, characters, art & audio pipeline.
+## 9. Quality Bar (AAA target)
+
+The project targets AAA *standards*. Visual fidelity scales with art content added after the grey-box; engineering and feel standards apply from day one.
+
+**Engineering**
+- Epic C++ Coding Standard; warnings treated as errors in project modules.
+- Every BattleCore rule covered by automation tests; tests run headless from the command line before every commit.
+- No hard-coded player-facing strings: core emits IDs; presentation resolves them via `FText` / String Tables (localization-ready).
+- Deterministic core (seeded RNG) → reproducible bug reports and replays.
+
+**Feel & responsiveness**
+- Timing judgment uses the input event timestamp, minus a player-configurable **input latency offset** (default 0 ms, range −100…+100 ms) for display/controller lag calibration.
+- Hit-stop, camera shake, and audio/visual feedback on every judged beat (presentation layer).
+
+**Accessibility (built into core where rules are affected)**
+- **Timing Assist** option: multiplies Perfect/Good windows by 1.5.
+- **Auto-Strike** option: every beat judged Good automatically (for players who cannot do timed input).
+- Prompts never rely on color alone (shape + color); full input remapping; gamepad-first UI navigation.
+
+**Performance budgets (M1 Max, 1440p)**
+- 60 fps target, 16.6 ms frame budget; BattleCore command processing < 0.1 ms.
+
+**Vertical slice visual target (after grey-box, separate sub-project)**
+- Lumen GI, Nanite environments, original MetaHuman-based heroes, Sequencer-driven Ascension cinematics, Niagara VFX, MetaSounds audio.
+
+## 10. Future Sub-projects (not designed yet)
+Vertical slice art & audio · Field exploration & encounters · Menus, inventory, leveling, equipment · Magic & status effects · Story/dialogue system · Original world & characters.
