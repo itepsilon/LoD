@@ -1,0 +1,635 @@
+#include "UI/BattleHUDWidget.h"
+#include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateColorBrush.h"
+#include "Components/Border.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "HAL/PlatformTime.h"
+#include "Widgets/Layout/Anchors.h"
+#include "Arena/BattleCombatantActor.h"
+#include "Battle/BattleDirector.h"
+#include "UI/BattleCalibrationWidget.h"
+#include "UI/BattleChainRingWidget.h"
+#include "UI/BattleCombatantStatusWidget.h"
+#include "UI/BattleCommandMenuWidget.h"
+#include "UI/BattleDialWidget.h"
+#include "UI/BattleHudViewModel.h"
+#include "UI/BattleOptionsWidget.h"
+#include "UI/BattlePopupLayerWidget.h"
+#include "UI/BattlePopupQueue.h"
+#include "UI/BattleResultsWidget.h"
+#include "UI/BattleText.h"
+#include "UI/BattleTurnOrderWidget.h"
+#include "UI/BattleUIStyle.h"
+
+namespace
+{
+	void FillCanvasLayer(UCanvasPanel& Canvas, UWidget* LayerWidget, int32 LayerZOrder)
+	{
+		if (UCanvasPanelSlot* CanvasSlot = Canvas.AddChildToCanvas(LayerWidget))
+		{
+			CanvasSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+			CanvasSlot->SetOffsets(FMargin(0.0f));
+			CanvasSlot->SetZOrder(LayerZOrder);
+		}
+	}
+
+	void CenterInModalOverlay(UOverlay& ModalOverlay, UWidget* Child)
+	{
+		if (UOverlaySlot* ModalSlot = ModalOverlay.AddChildToOverlay(Child))
+		{
+			ModalSlot->SetHorizontalAlignment(HAlign_Center);
+			ModalSlot->SetVerticalAlignment(VAlign_Center);
+		}
+	}
+}
+
+bool UBattleHUDWidget::Initialize()
+{
+	const bool bSuperOk = Super::Initialize();
+	if (bSuperOk && !HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) && (!WidgetTree || !WidgetTree->RootWidget))
+	{
+		NativeOnInitialized();
+	}
+	return bSuperOk;
+}
+
+void UBattleHUDWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+	SetIsFocusable(false);
+
+	if (!WidgetTree)
+	{
+		WidgetTree = NewObject<UWidgetTree>(this, TEXT("WidgetTree"), RF_Transient);
+	}
+	if (WidgetTree->RootWidget)
+	{
+		return;
+	}
+
+	UCanvasPanel* RootCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
+	RootCanvas->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	WidgetTree->RootWidget = RootCanvas;
+
+	// Full-screen world popup layer
+	PopupLayer = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("PopupLayer"));
+	PopupLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	FillCanvasLayer(*RootCanvas, PopupLayer, 10);
+
+	PopupLayerWidget = WidgetTree->ConstructWidget<UBattlePopupLayerWidget>(UBattlePopupLayerWidget::StaticClass(), TEXT("PopupLayerWidget"));
+	if (UOverlaySlot* PopupSlot = PopupLayer->AddChildToOverlay(PopupLayerWidget))
+	{
+		PopupSlot->SetHorizontalAlignment(HAlign_Fill);
+		PopupSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+
+	// Top-center turn order strip
+	TurnOrderWidget = WidgetTree->ConstructWidget<UBattleTurnOrderWidget>(UBattleTurnOrderWidget::StaticClass(), TEXT("TurnOrderWidget"));
+	if (UCanvasPanelSlot* TurnSlot = RootCanvas->AddChildToCanvas(TurnOrderWidget))
+	{
+		TurnSlot->SetAnchors(FAnchors(0.5f, 0.0f, 0.5f, 0.0f));
+		TurnSlot->SetAlignment(FVector2D(0.5f, 0.0f));
+		TurnSlot->SetPosition(FVector2D(0.0f, 20.0f));
+		TurnSlot->SetAutoSize(true);
+		TurnSlot->SetZOrder(20);
+	}
+
+	// Top-right enemy status stack
+	EnemyStatusBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("EnemyStatusBox"));
+	EnemyStatusBox->SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (UCanvasPanelSlot* EnemySlot = RootCanvas->AddChildToCanvas(EnemyStatusBox))
+	{
+		EnemySlot->SetAnchors(FAnchors(1.0f, 0.0f, 1.0f, 0.0f));
+		EnemySlot->SetAlignment(FVector2D(1.0f, 0.0f));
+		EnemySlot->SetPosition(FVector2D(-28.0f, 24.0f));
+		EnemySlot->SetAutoSize(true);
+		EnemySlot->SetZOrder(20);
+	}
+
+	// Bottom-left party status stack
+	PartyStatusBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("PartyStatusBox"));
+	PartyStatusBox->SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (UCanvasPanelSlot* PartySlot = RootCanvas->AddChildToCanvas(PartyStatusBox))
+	{
+		PartySlot->SetAnchors(FAnchors(0.0f, 1.0f, 0.0f, 1.0f));
+		PartySlot->SetAlignment(FVector2D(0.0f, 1.0f));
+		PartySlot->SetPosition(FVector2D(28.0f, -28.0f));
+		PartySlot->SetAutoSize(true);
+		PartySlot->SetZOrder(20);
+	}
+
+	PartyRows.Reserve(MaxCombatantsPerSide);
+	EnemyRows.Reserve(MaxCombatantsPerSide);
+	for (int32 Index = 0; Index < MaxCombatantsPerSide; ++Index)
+	{
+		UBattleCombatantStatusWidget* PartyCard = WidgetTree->ConstructWidget<UBattleCombatantStatusWidget>(UBattleCombatantStatusWidget::StaticClass());
+		PartyCard->SetVisibility(ESlateVisibility::Collapsed);
+		if (UVerticalBoxSlot* CardSlot = PartyStatusBox->AddChildToVerticalBox(PartyCard))
+		{
+			CardSlot->SetPadding(FMargin(0.0f, 4.0f));
+		}
+		PartyRows.Add(PartyCard);
+
+		UBattleCombatantStatusWidget* EnemyCard = WidgetTree->ConstructWidget<UBattleCombatantStatusWidget>(UBattleCombatantStatusWidget::StaticClass());
+		EnemyCard->SetVisibility(ESlateVisibility::Collapsed);
+		if (UVerticalBoxSlot* CardSlot = EnemyStatusBox->AddChildToVerticalBox(EnemyCard))
+		{
+			CardSlot->SetPadding(FMargin(0.0f, 4.0f));
+		}
+		EnemyRows.Add(EnemyCard);
+	}
+
+	// Bottom-right command menu
+	CommandMenu = WidgetTree->ConstructWidget<UBattleCommandMenuWidget>(UBattleCommandMenuWidget::StaticClass(), TEXT("CommandMenu"));
+	if (UCanvasPanelSlot* MenuSlot = RootCanvas->AddChildToCanvas(CommandMenu))
+	{
+		MenuSlot->SetAnchors(FAnchors(1.0f, 1.0f, 1.0f, 1.0f));
+		MenuSlot->SetAlignment(FVector2D(1.0f, 1.0f));
+		MenuSlot->SetPosition(FVector2D(-36.0f, -36.0f));
+		MenuSlot->SetSize(FVector2D(280.0f, 0.0f));
+		MenuSlot->SetAutoSize(true);
+		MenuSlot->SetZOrder(30);
+	}
+
+	// Strike prompt layer (ring / dial)
+	PromptLayer = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("PromptLayer"));
+	PromptLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	FillCanvasLayer(*RootCanvas, PromptLayer, 40);
+
+	ChainRingWidget = WidgetTree->ConstructWidget<UBattleChainRingWidget>(UBattleChainRingWidget::StaticClass(), TEXT("ChainRingWidget"));
+	ChainRingWidget->SetVisibility(ESlateVisibility::Collapsed);
+	if (UOverlaySlot* RingSlot = PromptLayer->AddChildToOverlay(ChainRingWidget))
+	{
+		RingSlot->SetHorizontalAlignment(HAlign_Center);
+		RingSlot->SetVerticalAlignment(VAlign_Center);
+		RingSlot->SetPadding(FMargin(0.0f, 120.0f, 0.0f, 0.0f));
+	}
+
+	DialWidget = WidgetTree->ConstructWidget<UBattleDialWidget>(UBattleDialWidget::StaticClass(), TEXT("DialWidget"));
+	DialWidget->SetVisibility(ESlateVisibility::Collapsed);
+	if (UOverlaySlot* DialSlot = PromptLayer->AddChildToOverlay(DialWidget))
+	{
+		DialSlot->SetHorizontalAlignment(HAlign_Center);
+		DialSlot->SetVerticalAlignment(VAlign_Center);
+		DialSlot->SetPadding(FMargin(0.0f, 120.0f, 0.0f, 0.0f));
+	}
+
+	// Topmost modal layer (results / options / calibration)
+	ModalLayer = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("ModalLayer"));
+	ModalLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	FillCanvasLayer(*RootCanvas, ModalLayer, 50);
+
+	ModalBackdrop = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ModalBackdrop"));
+	ModalBackdrop->SetBrush(FSlateColorBrush(BattleUIStyle::ModalBackdropColor()));
+	ModalBackdrop->SetVisibility(ESlateVisibility::Collapsed);
+	if (UOverlaySlot* BackdropSlot = ModalLayer->AddChildToOverlay(ModalBackdrop))
+	{
+		BackdropSlot->SetHorizontalAlignment(HAlign_Fill);
+		BackdropSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+
+	OptionsWidget = WidgetTree->ConstructWidget<UBattleOptionsWidget>(UBattleOptionsWidget::StaticClass(), TEXT("OptionsWidget"));
+	OptionsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	CenterInModalOverlay(*ModalLayer, OptionsWidget);
+
+	CalibrationWidget = WidgetTree->ConstructWidget<UBattleCalibrationWidget>(UBattleCalibrationWidget::StaticClass(), TEXT("CalibrationWidget"));
+	CalibrationWidget->SetVisibility(ESlateVisibility::Collapsed);
+	CenterInModalOverlay(*ModalLayer, CalibrationWidget);
+
+	ResultsWidget = WidgetTree->ConstructWidget<UBattleResultsWidget>(UBattleResultsWidget::StaticClass(), TEXT("ResultsWidget"));
+	ResultsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	CenterInModalOverlay(*ModalLayer, ResultsWidget);
+}
+
+void UBattleHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	UpdateStrikePrompts();
+
+	if (CalibrationWidget && CalibrationWidget->GetVisibility() != ESlateVisibility::Collapsed)
+	{
+		const ABattleDirector* ActiveDirector = BoundDirector.Get();
+		const double NowSeconds = ActiveDirector ? ActiveDirector->GetNow() : FPlatformTime::Seconds();
+		CalibrationWidget->SetClock(NowSeconds);
+	}
+}
+
+void UBattleHUDWidget::NativeDestruct()
+{
+	UnbindDirector();
+	Super::NativeDestruct();
+}
+
+void UBattleHUDWidget::BindDirector(ABattleDirector* InDirector)
+{
+	if (BoundDirector.Get() == InDirector)
+	{
+		RefreshAll();
+		UpdateStrikePrompts();
+		return;
+	}
+
+	UnbindDirector();
+	if (!InDirector)
+	{
+		UpdateStrikePrompts();
+		return;
+	}
+
+	BoundDirector = InDirector;
+	PresentEventHandle = InDirector->OnPresentEvent.AddUObject(this, &UBattleHUDWidget::HandlePresentEvent);
+	FlowStateHandle = InDirector->OnFlowStateChanged.AddUObject(this, &UBattleHUDWidget::HandleFlowStateChanged);
+	RefreshAll();
+	UpdateStrikePrompts();
+}
+
+void UBattleHUDWidget::UnbindDirector()
+{
+	if (BoundDirector.IsValid())
+	{
+		if (PresentEventHandle.IsValid())
+		{
+			BoundDirector->OnPresentEvent.Remove(PresentEventHandle);
+		}
+		if (FlowStateHandle.IsValid())
+		{
+			BoundDirector->OnFlowStateChanged.Remove(FlowStateHandle);
+		}
+	}
+	PresentEventHandle.Reset();
+	FlowStateHandle.Reset();
+	BoundDirector.Reset();
+	CurrentDialHits = 0;
+	CurrentDialMaxPresses = 0;
+}
+
+void UBattleHUDWidget::HandlePresentEvent(const FBattleEvent& Event, bool bLive)
+{
+	(void)bLive;
+	SpawnPopupForEvent(Event);
+	RefreshAll();
+	UpdateStrikePrompts();
+}
+
+void UBattleHUDWidget::HandleFlowStateChanged(EBattleFlowState NewState)
+{
+	if (NewState != EBattleFlowState::AwaitingCommand)
+	{
+		HideCommandMenu();
+	}
+	RefreshAll();
+	UpdateStrikePrompts();
+}
+
+void UBattleHUDWidget::UpdateStrikePrompts()
+{
+	const ABattleDirector* ActiveDirector = BoundDirector.Get();
+	if (!ActiveDirector || ActiveDirector->GetFlowState() != EBattleFlowState::Striking)
+	{
+		if (ChainRingWidget)
+		{
+			ChainRingWidget->SetState(nullptr, 0.0);
+			ChainRingWidget->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		if (DialWidget)
+		{
+			DialWidget->SetState(nullptr, 0.0);
+			DialWidget->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		return;
+	}
+
+	const FBattleSimulation& Sim = ActiveDirector->GetSimulation();
+	const double DisplayTime = ActiveDirector->GetFlow().GetStrikeElapsed(ActiveDirector->GetNow());
+
+	if (Sim.GetPhase() == EBattlePhase::ChainStrike && Sim.GetActiveChainRun() != nullptr)
+	{
+		if (ChainRingWidget)
+		{
+			ChainRingWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
+			ChainRingWidget->SetState(Sim.GetActiveChainRun(), DisplayTime);
+		}
+		if (DialWidget)
+		{
+			DialWidget->SetState(nullptr, 0.0);
+			DialWidget->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+	else if (Sim.GetPhase() == EBattlePhase::AscendedStrike && Sim.GetActiveDialRun() != nullptr)
+	{
+		if (DialWidget)
+		{
+			DialWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
+			DialWidget->SetState(Sim.GetActiveDialRun(), DisplayTime);
+		}
+		if (ChainRingWidget)
+		{
+			ChainRingWidget->SetState(nullptr, 0.0);
+			ChainRingWidget->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+	else
+	{
+		if (ChainRingWidget)
+		{
+			ChainRingWidget->SetState(nullptr, 0.0);
+			ChainRingWidget->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		if (DialWidget)
+		{
+			DialWidget->SetState(nullptr, 0.0);
+			DialWidget->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+}
+
+FVector UBattleHUDWidget::CombatantFocusLocation(int32 CombatantIndex, double ZOffset) const
+{
+	if (const ABattleDirector* ActiveDirector = BoundDirector.Get())
+	{
+		if (const ABattleCombatantActor* Actor = ActiveDirector->GetCombatantActor(CombatantIndex))
+		{
+			return Actor->GetFocusLocation() + FVector(0.0, 0.0, ZOffset);
+		}
+	}
+	return FVector(0.0, 0.0, ZOffset);
+}
+
+void UBattleHUDWidget::SpawnPopupForEvent(const FBattleEvent& Event)
+{
+	if (!PopupLayerWidget)
+	{
+		return;
+	}
+
+	switch (Event.Type)
+	{
+	case EBattleEventType::AscendedStrikeBegan:
+		CurrentDialHits = 0;
+		CurrentDialMaxPresses = Event.Amount;
+		break;
+
+	case EBattleEventType::BeatJudged:
+	{
+		const FVector Loc = CombatantFocusLocation(Event.Target, 44.0);
+		if (Event.BeatResult == EBeatResult::Perfect)
+		{
+			PopupLayerWidget->AddPopup(BattleText::Get(TEXT("Result_Perfect")), Loc, EBattlePopupStyle::Perfect);
+		}
+		else if (Event.BeatResult == EBeatResult::Good)
+		{
+			PopupLayerWidget->AddPopup(BattleText::Get(TEXT("Result_Good")), Loc, EBattlePopupStyle::Good);
+		}
+		else if (Event.bFlag)
+		{
+			PopupLayerWidget->AddPopup(BattleText::Get(TEXT("Result_Counter")), Loc, EBattlePopupStyle::Counter);
+		}
+		else
+		{
+			PopupLayerWidget->AddPopup(BattleText::Get(TEXT("Result_Miss")), Loc, EBattlePopupStyle::Miss);
+		}
+		break;
+	}
+
+	case EBattleEventType::DialJudged:
+	{
+		const FVector Loc = CombatantFocusLocation(Event.Target, 44.0);
+		if (Event.bFlag)
+		{
+			++CurrentDialHits;
+			int32 MaxPresses = CurrentDialMaxPresses;
+			if (MaxPresses <= 0)
+			{
+				if (const ABattleDirector* ActiveDirector = BoundDirector.Get())
+				{
+					const FBattleSimulation& Sim = ActiveDirector->GetSimulation();
+					if (Event.Source >= 0 && Event.Source < Sim.NumCombatants())
+					{
+						MaxPresses = Sim.GetCombatant(Event.Source).Setup.AscendedStrike.MaxPresses;
+					}
+				}
+			}
+			const FText HitText = BattleText::Format(
+				TEXT("Label_DialHits"),
+				{ FText::AsNumber(CurrentDialHits), FText::AsNumber(MaxPresses) });
+			PopupLayerWidget->AddPopup(HitText, Loc, EBattlePopupStyle::DialHit);
+		}
+		else
+		{
+			PopupLayerWidget->AddPopup(BattleText::Get(TEXT("Result_Miss")), Loc, EBattlePopupStyle::Miss);
+		}
+		break;
+	}
+
+	case EBattleEventType::DamageDealt:
+		PopupLayerWidget->AddPopup(
+			FText::AsNumber(Event.Amount),
+			CombatantFocusLocation(Event.Target, 0.0),
+			EBattlePopupStyle::Damage);
+		break;
+
+	case EBattleEventType::Healed:
+	{
+		const int32 Recipient = (Event.Target != INDEX_NONE) ? Event.Target : Event.Source;
+		PopupLayerWidget->AddPopup(
+			BattleText::Format(TEXT("Result_Heal"), { FText::AsNumber(Event.Amount) }),
+			CombatantFocusLocation(Recipient, 16.0),
+			EBattlePopupStyle::Heal);
+		break;
+	}
+
+	case EBattleEventType::MasteryLevelUp:
+		PopupLayerWidget->AddPopup(
+			BattleText::Format(TEXT("Label_MasteryUp"), { FText::AsNumber(Event.Amount) }),
+			CombatantFocusLocation(Event.Source, 52.0),
+			EBattlePopupStyle::Mastery);
+		break;
+
+	case EBattleEventType::EnemyBuffed:
+		PopupLayerWidget->AddPopup(
+			BattleText::Get(TEXT("Label_PowerUp")),
+			CombatantFocusLocation(Event.Source, 38.0),
+			EBattlePopupStyle::PowerUp);
+		break;
+
+	default:
+		break;
+	}
+}
+
+FText UBattleHUDWidget::ResolveCombatantName(int32 CombatantIndex) const
+{
+	if (const ABattleDirector* ActiveDirector = BoundDirector.Get())
+	{
+		return ActiveDirector->GetCombatantName(CombatantIndex);
+	}
+	return FText::AsNumber(CombatantIndex);
+}
+
+void UBattleHUDWidget::ShowCommandMenu(const FBattleCommandMenuModel& Model)
+{
+	if (!CommandMenu)
+	{
+		return;
+	}
+	CommandMenu->ShowModel(Model, [this](int32 CombatantIndex)
+	{
+		return ResolveCombatantName(CombatantIndex);
+	});
+}
+
+void UBattleHUDWidget::HideCommandMenu()
+{
+	if (CommandMenu)
+	{
+		CommandMenu->SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
+void UBattleHUDWidget::ShowResults(bool bVictory, int32 TotalXP)
+{
+	if (ModalBackdrop)
+	{
+		ModalBackdrop->SetVisibility(ESlateVisibility::Visible);
+	}
+	if (OptionsWidget)
+	{
+		OptionsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (CalibrationWidget)
+	{
+		CalibrationWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (ResultsWidget)
+	{
+		ResultsWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		if (bVictory)
+		{
+			ResultsWidget->ShowVictory(TotalXP);
+		}
+		else
+		{
+			ResultsWidget->ShowDefeat();
+		}
+	}
+}
+
+void UBattleHUDWidget::ShowOptions(const FBattleOptionsModel& Model)
+{
+	if (ModalBackdrop)
+	{
+		ModalBackdrop->SetVisibility(ESlateVisibility::Visible);
+	}
+	if (ResultsWidget)
+	{
+		ResultsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (CalibrationWidget)
+	{
+		CalibrationWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (OptionsWidget)
+	{
+		OptionsWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		OptionsWidget->ShowModel(Model);
+	}
+}
+
+void UBattleHUDWidget::ShowCalibration(double NowSeconds)
+{
+	if (ModalBackdrop)
+	{
+		ModalBackdrop->SetVisibility(ESlateVisibility::Visible);
+	}
+	if (ResultsWidget)
+	{
+		ResultsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (OptionsWidget)
+	{
+		OptionsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (CalibrationWidget)
+	{
+		CalibrationWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		CalibrationWidget->StartCalibration(NowSeconds);
+	}
+}
+
+void UBattleHUDWidget::CloseModal()
+{
+	if (ModalBackdrop)
+	{
+		ModalBackdrop->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (OptionsWidget)
+	{
+		OptionsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (CalibrationWidget)
+	{
+		CalibrationWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (ResultsWidget)
+	{
+		ResultsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
+void UBattleHUDWidget::RefreshAll()
+{
+	const ABattleDirector* ActiveDirector = BoundDirector.Get();
+	if (!ActiveDirector)
+	{
+		return;
+	}
+
+	const FBattleSimulation& Sim = ActiveDirector->GetSimulation();
+	if (Sim.GetPhase() == EBattlePhase::NotStarted)
+	{
+		return;
+	}
+
+	auto NameLookup = [this](int32 CombatantIndex) -> FText
+	{
+		return ResolveCombatantName(CombatantIndex);
+	};
+
+	const TArray<FBattleStatusRow> BuiltParty = FBattleHudViewModel::BuildStatusRows(Sim, EBattleSide::Party, NameLookup);
+	for (int32 Index = 0; Index < PartyRows.Num(); ++Index)
+	{
+		if (Index < BuiltParty.Num())
+		{
+			PartyRows[Index]->SetVisibility(ESlateVisibility::HitTestInvisible);
+			PartyRows[Index]->SetRow(BuiltParty[Index]);
+		}
+		else
+		{
+			PartyRows[Index]->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+
+	const TArray<FBattleStatusRow> BuiltEnemies = FBattleHudViewModel::BuildStatusRows(Sim, EBattleSide::Enemy, NameLookup);
+	for (int32 Index = 0; Index < EnemyRows.Num(); ++Index)
+	{
+		if (Index < BuiltEnemies.Num())
+		{
+			EnemyRows[Index]->SetVisibility(ESlateVisibility::HitTestInvisible);
+			EnemyRows[Index]->SetRow(BuiltEnemies[Index]);
+		}
+		else
+		{
+			EnemyRows[Index]->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+
+	if (TurnOrderWidget)
+	{
+		TurnOrderWidget->SetEntries(FBattleHudViewModel::BuildTurnOrder(Sim, NameLookup));
+	}
+}

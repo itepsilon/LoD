@@ -1,0 +1,234 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Animation/AnimSequence.h"
+#include "Engine/DataAsset.h"
+#include "Engine/SkeletalMesh.h"
+#include "UObject/SoftObjectPtr.h"
+#include "BattleTypes.h"
+#include "BattleDefinitions.generated.h"
+
+#if WITH_EDITOR
+class FDataValidationContext;
+#endif
+
+UENUM(BlueprintType)
+enum class EGreyboxShape : uint8
+{
+	Humanoid,
+	Brute,
+	Wisp
+};
+
+USTRUCT(BlueprintType)
+struct ASCENDANTGAME_API FBeatSpec
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Beat")
+	double TargetTime = 0.8;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Beat")
+	double PerfectWindow = 0.05;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Beat")
+	double GoodWindow = 0.12;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Beat")
+	float DamageMultiplier = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Beat")
+	int32 SpiritGain = 10;
+
+	FBeatDefinition ToCore() const;
+};
+
+USTRUCT(BlueprintType)
+struct ASCENDANTGAME_API FDialZoneSpec
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dial")
+	float Start = 0.2f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dial")
+	float End = 0.3f;
+};
+
+USTRUCT(BlueprintType)
+struct ASCENDANTGAME_API FAscendedStrikeSpec
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dial")
+	double SweepPeriod = 1.2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dial")
+	TArray<FDialZoneSpec> Zones;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dial")
+	int32 MaxPresses = 5;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dial")
+	float MoveMultiplier = 0.8f;
+
+	FAscendedStrikeDefinition ToCore() const;
+};
+
+USTRUCT(BlueprintType)
+struct ASCENDANTGAME_API FCombatantVisualSpec
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
+	EGreyboxShape Shape = EGreyboxShape::Humanoid;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
+	FLinearColor Tint = FLinearColor(0.55f, 0.55f, 0.6f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
+	float Scale = 1.0f;
+
+	/** Optional: UE5 mannequin or other skeletal mesh. When unset, a primitive grey-box figure is built. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
+	TSoftObjectPtr<USkeletalMesh> SkeletalMesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
+	TSoftObjectPtr<UAnimSequence> IdleAnimation;
+};
+
+UCLASS(BlueprintType)
+class ASCENDANTGAME_API UChainStrikeDefinition : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Chain Strike")
+	FName ChainId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Chain Strike")
+	FText DisplayName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Chain Strike")
+	TArray<FBeatSpec> Beats;
+
+	/** Id falls back to the asset name when ChainId is None. */
+	FChainStrikeDefinition ToCore() const;
+
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
+};
+
+UCLASS(BlueprintType)
+class ASCENDANTGAME_API UCombatantDefinition : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Identity")
+	FName CombatantId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Identity")
+	FText DisplayName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stats")
+	int32 MaxHP = 300;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stats")
+	int32 Attack = 40;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stats")
+	int32 Defense = 15;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stats")
+	int32 Speed = 10;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Chain Strikes")
+	TArray<TObjectPtr<UChainStrikeDefinition>> ChainStrikes;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Chain Strikes")
+	int32 EquippedChainStrike = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ascension")
+	FAscendedStrikeSpec AscendedStrike;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
+	FCombatantVisualSpec Visual;
+
+	const UChainStrikeDefinition* GetEquippedChainStrike() const;
+
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
+};
+
+UCLASS(BlueprintType)
+class ASCENDANTGAME_API UEnemyDefinition : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Identity")
+	FName EnemyId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Identity")
+	FText DisplayName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stats")
+	int32 MaxHP = 200;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stats")
+	int32 Attack = 30;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stats")
+	int32 Defense = 10;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stats")
+	int32 Speed = 8;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AI", meta=(ClampMin="0"))
+	float BasicWeight = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AI", meta=(ClampMin="0"))
+	float StrongWeight = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AI", meta=(ClampMin="0"))
+	float BuffWeight = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AI", meta=(ClampMin="0", ClampMax="1"))
+	float CounterChance = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rewards")
+	int32 XPReward = 10;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
+	FCombatantVisualSpec Visual;
+
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
+};
+
+UCLASS(BlueprintType)
+class ASCENDANTGAME_API UBattleEncounterDefinition : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Encounter")
+	TArray<TObjectPtr<UCombatantDefinition>> Party;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Encounter")
+	TArray<TObjectPtr<UEnemyDefinition>> Enemies;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Encounter")
+	bool bRandomizeSeed = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Encounter", meta=(EditCondition="!bRandomizeSeed"))
+	int32 Seed = 0;
+
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
+};

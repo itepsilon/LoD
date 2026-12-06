@@ -8,7 +8,7 @@ LOG="$PROJECT_ROOT/Saved/Logs/test-run.log"
 mkdir -p "$(dirname "$LOG")"
 
 set +e
-"$UE_ROOT/Engine/Binaries/Mac/UnrealEditor-Cmd" "$UPROJECT" -game \
+"$UE_ROOT/Engine/Binaries/Mac/UnrealEditor-Cmd" "$UPROJECT" /Engine/Maps/Entry?NoBattle -game \
 	-ExecCmds="Automation RunTests $FILTER; Quit" \
 	-unattended -nullrhi -nosplash -nosound -stdout -FullStdOutLogOutput > "$LOG" 2>&1
 CODE=$?

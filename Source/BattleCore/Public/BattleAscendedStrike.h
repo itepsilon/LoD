@@ -25,6 +25,11 @@ public:
 
 	bool IsFinished() const { return bFinished; }
 	int32 NumHits() const { return Hits; }
+	const FAscendedStrikeDefinition& GetDefinition() const { return Definition; }
+	const FTimingSettings& GetTiming() const { return Timing; }
+	int32 NumPresses() const { return Presses; }
+	/** Multiplier applied to zone widths (Timing Assist), for drawing zones exactly as judged. */
+	double ZoneScale() const;
 
 	/** Needle position in [0, 1) for the time shown on screen (no latency offset). */
 	double NeedlePosition(double DisplayTime) const;

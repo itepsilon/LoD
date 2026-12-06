@@ -1,0 +1,226 @@
+#include "UI/BattleCommandMenuModel.h"
+#include "Misc/AutomationTest.h"
+#include "AscendantGameTestFlags.h"
+#include "AscendantGameTestFixtures.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+BEGIN_DEFINE_SPEC(FBattleCommandMenuModelSpec, "Ascendant.Game.UI.CommandMenu", ASCENDANT_GAME_TEST_FLAGS)
+END_DEFINE_SPEC(FBattleCommandMenuModelSpec)
+
+void FBattleCommandMenuModelSpec::Define()
+{
+	It(TEXT("builds Attack Defend Ascend options and enables Ascend only at full Spirit while not Ascended"), [this]()
+	{
+		FBattleSetup Setup = AscendantTestFixtures::MakeOneVsOne(42);
+		Setup.Settings.bAutoStrike = true;
+		Setup.Combatants[0].Stats.MaxHP = 400;
+		Setup.Combatants[1].Stats.MaxHP = 600;
+		for (FBeatDefinition& Beat : Setup.Combatants[0].ChainStrike.Beats)
+		{
+			Beat.SpiritGain = 50;
+		}
+
+		FBattleSimulation Sim;
+		Sim.Start(Setup);
+		Sim.ConsumeEvents();
+
+		FBattleCommandMenuModel Menu;
+		TestTrue(TEXT("starts Hidden"), Menu.GetStep() == EBattleMenuStep::Hidden);
+
+		Menu.Open(Sim);
+		TestTrue(TEXT("ChooseCommand after Open"), Menu.GetStep() == EBattleMenuStep::ChooseCommand);
+		TestEqual(TEXT("three command options"), Menu.GetOptions().Num(), 3);
+		TestTrue(TEXT("Attack enabled"),
+			Menu.GetOptions()[0].Command == EBattleCommand::Attack && Menu.GetOptions()[0].bEnabled);
+		TestTrue(TEXT("Defend enabled"),
+			Menu.GetOptions()[1].Command == EBattleCommand::Defend && Menu.GetOptions()[1].bEnabled);
+		TestTrue(TEXT("Ascend disabled at zero Spirit"),
+			Menu.GetOptions()[2].Command == EBattleCommand::Ascend && !Menu.GetOptions()[2].bEnabled);
+		TestEqual(TEXT("selects first enabled option"), Menu.GetSelectedOption(), 0);
+		TestFalse(TEXT("hero not Ascended"), Menu.IsActiveHeroAscended());
+
+		// Land a full auto-strike chain to reach 100 Spirit.
+		Sim.Attack(1);
+		Sim.AdvanceTime(3.0);
+		Sim.ConsumeEvents();
+
+		Menu.Open(Sim);
+		TestTrue(TEXT("Ascend enabled at 100 Spirit"), Menu.GetOptions()[2].bEnabled);
+		TestFalse(TEXT("still not Ascended before Ascend command"), Menu.IsActiveHeroAscended());
+
+		// Ascend: Spirit resets to 0 and hero becomes Ascended.
+		Sim.Ascend();
+		Sim.ConsumeEvents();
+
+		Menu.Open(Sim);
+		TestTrue(TEXT("hero reported as Ascended"), Menu.IsActiveHeroAscended());
+		TestFalse(TEXT("Ascend disabled while already Ascended"), Menu.GetOptions()[2].bEnabled);
+	});
+
+	It(TEXT("wraps selection and skips disabled options in ChooseCommand"), [this]()
+	{
+		FBattleSimulation Sim;
+		Sim.Start(AscendantTestFixtures::MakeOneVsOne());
+		Sim.ConsumeEvents();
+
+		FBattleCommandMenuModel Menu;
+		Menu.Open(Sim); // Options: 0 Attack (enabled), 1 Defend (enabled), 2 Ascend (disabled)
+		TestEqual(TEXT("initial 0"), Menu.GetSelectedOption(), 0);
+
+		Menu.MoveSelection(1);
+		TestEqual(TEXT("down to Defend"), Menu.GetSelectedOption(), 1);
+
+		Menu.MoveSelection(1);
+		TestEqual(TEXT("skips disabled Ascend and wraps to Attack"), Menu.GetSelectedOption(), 0);
+
+		Menu.MoveSelection(-1);
+		TestEqual(TEXT("up from Attack skips disabled Ascend to Defend"), Menu.GetSelectedOption(), 1);
+	});
+
+	It(TEXT("enters ChooseTarget on Attack excludes defeated enemies cycles targets and supports Back"), [this]()
+	{
+		FBattleSetup Setup = AscendantTestFixtures::MakeThreeVsThree(7);
+		Setup.Settings.bAutoStrike = true;
+		Setup.Combatants[3].Stats.MaxHP = 1;   // Enemy at index 3 will fall in one strike
+		Setup.Combatants[4].Stats.MaxHP = 500;
+		Setup.Combatants[5].Stats.MaxHP = 500;
+
+		FBattleSimulation Sim;
+		Sim.Start(Setup);
+		Sim.ConsumeEvents();
+
+		FBattleCommandMenuModel Menu;
+		TestFalse(TEXT("Back false when Hidden"), Menu.Back());
+
+		Menu.Open(Sim);
+		TestFalse(TEXT("Back false in ChooseCommand"), Menu.Back());
+		TestEqual(TEXT("no target combatant in ChooseCommand"), Menu.GetSelectedTargetCombatant(), INDEX_NONE);
+
+		const TOptional<FBattleCommandChoice> StepResult = Menu.Confirm(Sim);
+		TestFalse(TEXT("Attack in ChooseCommand returns unset choice"), StepResult.IsSet());
+		TestTrue(TEXT("now in ChooseTarget"), Menu.GetStep() == EBattleMenuStep::ChooseTarget);
+		TestEqual(TEXT("three living enemies"), Menu.GetTargets().Num(), 3);
+		TestEqual(TEXT("first target is combatant 3"), Menu.GetSelectedTargetCombatant(), 3);
+
+		TestTrue(TEXT("Back returns true from ChooseTarget"), Menu.Back());
+		TestTrue(TEXT("returned to ChooseCommand"), Menu.GetStep() == EBattleMenuStep::ChooseCommand);
+		TestEqual(TEXT("target combatant cleared outside ChooseTarget"), Menu.GetSelectedTargetCombatant(), INDEX_NONE);
+
+		// Defeat enemy 3 and verify it is excluded when reopening.
+		Sim.Attack(3);
+		Sim.AdvanceTime(3.0);
+		Sim.ConsumeEvents();
+
+		Menu.Open(Sim);
+		Menu.Confirm(Sim);
+		TestEqual(TEXT("two living enemies remain"), Menu.GetTargets().Num(), 2);
+		TestEqual(TEXT("targets[0] is 4"), Menu.GetTargets()[0], 4);
+		TestEqual(TEXT("targets[1] is 5"), Menu.GetTargets()[1], 5);
+		TestEqual(TEXT("selected target is 4"), Menu.GetSelectedTargetCombatant(), 4);
+
+		Menu.MoveSelection(-1);
+		TestEqual(TEXT("wraps target backward to 5"), Menu.GetSelectedTargetCombatant(), 5);
+
+		Menu.MoveSelection(1);
+		TestEqual(TEXT("wraps target forward to 4"), Menu.GetSelectedTargetCombatant(), 4);
+	});
+
+	It(TEXT("returns final choice and hides menu when confirming Defend"), [this]()
+	{
+		FBattleSimulation Sim;
+		Sim.Start(AscendantTestFixtures::MakeOneVsOne());
+		Sim.ConsumeEvents();
+
+		FBattleCommandMenuModel Menu;
+		Menu.Open(Sim);
+		Menu.MoveSelection(1); // Defend
+
+		const TOptional<FBattleCommandChoice> Choice = Menu.Confirm(Sim);
+		TestTrue(TEXT("choice set"), Choice.IsSet());
+		TestTrue(TEXT("command is Defend"), Choice->Command == EBattleCommand::Defend);
+		TestEqual(TEXT("Defend has no target"), Choice->TargetIndex, INDEX_NONE);
+		TestTrue(TEXT("menu hidden after Confirm"), Menu.GetStep() == EBattleMenuStep::Hidden);
+	});
+
+	It(TEXT("remembers last selected target across Open and falls back when that target dies"), [this]()
+	{
+		FBattleSetup Setup = AscendantTestFixtures::MakeThreeVsThree(7);
+		Setup.Settings.bAutoStrike = true;
+		Setup.Combatants[3].Stats.MaxHP = 500;
+		Setup.Combatants[4].Stats.MaxHP = 100; // Survives first 3-beat chain (~75 dmg), dies on second
+		Setup.Combatants[5].Stats.MaxHP = 500;
+
+		FBattleSimulation Sim;
+		Sim.Start(Setup);
+		Sim.ConsumeEvents();
+
+		FBattleCommandMenuModel Menu;
+		Menu.Open(Sim);
+		Menu.Confirm(Sim);       // ChooseTarget (defaults to slot 0 -> combatant 3)
+		Menu.MoveSelection(1);   // Slot 1 -> combatant 4
+		const TOptional<FBattleCommandChoice> FirstChoice = Menu.Confirm(Sim);
+		TestTrue(TEXT("confirmed Attack on 4"),
+			FirstChoice.IsSet() && FirstChoice->Command == EBattleCommand::Attack && FirstChoice->TargetIndex == 4);
+		TestTrue(TEXT("menu hidden"), Menu.GetStep() == EBattleMenuStep::Hidden);
+
+		// Execute first attack; enemy 4 survives.
+		Sim.Attack(4);
+		Sim.AdvanceTime(3.0);
+		Sim.ConsumeEvents();
+		TestTrue(TEXT("enemy 4 still alive"), Sim.GetCombatant(4).IsAlive());
+
+		// Next hero opens menu -> Attack -> remembers enemy 4.
+		Menu.Open(Sim);
+		Menu.Confirm(Sim);
+		TestEqual(TEXT("remembered enemy 4"), Menu.GetSelectedTargetCombatant(), 4);
+		TestEqual(TEXT("remembered slot 1"), Menu.GetSelectedTargetSlot(), 1);
+
+		const TOptional<FBattleCommandChoice> SecondChoice = Menu.Confirm(Sim);
+		TestTrue(TEXT("second confirm on 4"), SecondChoice.IsSet() && SecondChoice->TargetIndex == 4);
+
+		// Execute second attack; enemy 4 is now defeated.
+		Sim.Attack(4);
+		Sim.AdvanceTime(3.0);
+		Sim.ConsumeEvents();
+		TestFalse(TEXT("enemy 4 now defeated"), Sim.GetCombatant(4).IsAlive());
+
+		// Next Open falls back to first living enemy (combatant 3).
+		Menu.Open(Sim);
+		Menu.Confirm(Sim);
+		TestEqual(TEXT("fell back to first living enemy 3"), Menu.GetSelectedTargetCombatant(), 3);
+		TestEqual(TEXT("selected slot 0"), Menu.GetSelectedTargetSlot(), 0);
+	});
+
+	It(TEXT("ignores invalid and disabled indices in SelectIndex"), [this]()
+	{
+		FBattleSimulation Sim;
+		Sim.Start(AscendantTestFixtures::MakeThreeVsThree(7));
+		Sim.ConsumeEvents();
+
+		FBattleCommandMenuModel Menu;
+		Menu.Open(Sim);
+
+		Menu.SelectIndex(2); // Ascend is disabled
+		TestEqual(TEXT("disabled Ascend ignored"), Menu.GetSelectedOption(), 0);
+
+		Menu.SelectIndex(-1);
+		Menu.SelectIndex(99);
+		TestEqual(TEXT("out-of-range option ignored"), Menu.GetSelectedOption(), 0);
+
+		Menu.SelectIndex(1); // Defend is enabled
+		TestEqual(TEXT("enabled Defend selected"), Menu.GetSelectedOption(), 1);
+
+		Menu.SelectIndex(0);
+		Menu.Confirm(Sim); // ChooseTarget with 3 enemies (slots 0..2 -> combatants 3..5)
+
+		Menu.SelectIndex(2);
+		TestEqual(TEXT("target slot 2 selected"), Menu.GetSelectedTargetSlot(), 2);
+		TestEqual(TEXT("target combatant 5"), Menu.GetSelectedTargetCombatant(), 5);
+
+		Menu.SelectIndex(5); // Out of range for 3 target slots
+		TestEqual(TEXT("out-of-range target slot ignored"), Menu.GetSelectedTargetSlot(), 2);
+	});
+}
+
+#endif

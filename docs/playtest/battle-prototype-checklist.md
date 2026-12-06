@@ -1,0 +1,52 @@
+# Ascendant — Battle Prototype Playtest Checklist
+
+Run through this checklist in the Unreal Editor (`L_BattleArena`, PIE or Standalone `-game` at **2560×1440**) after `scripts/build.sh`, `scripts/seed-content.sh`, `scripts/test.sh`, and `scripts/test.sh ArenaE2E` all pass.
+
+## 1. Startup & Arena Framing
+- [ ] Opening `Ascendant.uproject` loads `/Game/Maps/L_BattleArena` with zero Map Check or Output Log errors.
+- [ ] Pressing **Play** spawns the stone disc floor, 12-pillar ring, lighting/sky/fog, 3 tinted party heroes on the left (`-X`), and 3 distinct enemy silhouettes (`Humanoid`, `Brute`, `Wisp`) on the right (`+X`).
+- [ ] Exposure stays stable (`PostProcess` histogram clamp) without brightness pumping between shots.
+
+## 2. Chain Strike Timing Feel (Perfect / Good / Miss)
+- [ ] **Rhen (`Ember Rush`, 3 beats):** Pressing `SpaceBar` / `A` right as the shrinking ring meets the target circle yields `Perfect!` (star icon, 0.08 s hit-stop, light camera shake, ×1.5 SP gain); slightly early/late yields `Good` (circle icon, 0.05 s hit-stop); pressing far early or letting the window expire yields `Miss` (`X` icon) and ends the chain early while keeping prior hits.
+- [ ] **Iselle (`Needle Dance`, 4 quick beats):** Consecutive rings remain visually distinct and never overlap.
+- [ ] **Brannoc (`Anvil Drop`, 2 heavy beats):** Slower cadence and heavier per-beat damage feel distinct from Rhen and Iselle.
+
+## 3. Counter Beat Readability
+- [ ] Attacking **Mirror Wisp** triggers a **Counter Beat** on ~25% of Chain Strikes (never on beat 1).
+- [ ] Counter Beat is unmistakable without relying on color alone: rotated diamond marker + `!` glyph in counter color.
+- [ ] Landing the Counter Beat continues the Chain Strike normally; missing it ends the chain and Mirror Wisp immediately retaliates against the striker.
+
+## 4. Spirit, Ascension & Ascended Strike Dial
+- [ ] Landing ~4 full Chain Strikes fills a hero's **Spirit** bar to `100`, enabling the **Ascend** command.
+- [ ] Choosing **Ascend** consumes 100 SP, plays the 1.2 s Ascension presentation (emissive glow, 1.15× scale-up, expanding one-shot emissive burst sphere), and advances to the next turn without consuming one of the 3 Ascended turns.
+- [ ] On an Ascended hero's turn, **Attack** reads **Ascended Strike** and opens the sweeping-needle **Dial** prompt showing highlighted arc zones and hit pips (`0 / 5` … `5 / 5` for Rhen, `6` for Iselle, `4` for Brannoc).
+- [ ] Pressing inside each zone scores a hit and jab; pressing outside a zone, double-pressing the same zone pass, or waiting a full sweep ends the sequence; defeating the target ends the sequence immediately.
+- [ ] After the 3rd Ascended turn resolves, the hero reverts to normal scale/material (`AscensionEnded`).
+
+## 5. Defend, Enemy AI & Popups
+- [ ] Choosing **Defend** places the hero in crouch + shield pose, heals 10% Max HP (`+N` popup with `+` icon), halves incoming damage until that hero's next turn, and clears the shield pose at the start of their next turn.
+- [ ] **Ironhide Brute** mixes Basic Attack, Strong Attack (heavy hit reaction + heavy camera shake when damage ≥ 20% Max HP), and self-Buff (`Power Up` popup).
+- [ ] Defeated enemies tip over, sink, and hide; defeated enemies are excluded from target selection and turn-order preview.
+
+## 6. Camera Clarity
+- [ ] Verify all 5 shots (`Overview`, `ActorFocus`, `StrikeCloseUp`, `TargetFocus`, `Victory`): smooth exponential blends, party consistently on screen left and enemies on screen right, and zero clipping through the floor or pillar ring.
+
+## 7. Input Parity (Gamepad, Keyboard, Mouse)
+- [ ] Complete at least 2 full turns using **gamepad only** (D-Pad / Left Stick + Face Bottom / Right + Options) without touching mouse or keyboard.
+- [ ] Complete at least 2 full turns using **keyboard only** (`WASD` / Arrows + `Enter` / `SpaceBar` + `Escape` + `Tab`).
+- [ ] Verify **mouse clicks** select and confirm command rows, target rows, options rows, and results buttons without breaking subsequent keyboard/gamepad input.
+
+## 8. Options, Accessibility & Latency Calibration
+- [ ] Open **Options** (`Tab` / `O` / Gamepad Options) during `AwaitingCommand`:
+  - [ ] Toggle **Timing Assist** ON and verify Chain Strike Good bands and Ascended Strike dial zones visibly widen by ×1.5 and judge wider presses.
+  - [ ] Run **Calibrate Latency**: press Strike on all 8 converging pulses, verify a suggested offset (`ms`) appears, verify D-Pad Left/Right (or mouse click) toggles selection between **Apply** and **Try Again** (with **Try Again** restarting calibration and **Apply** storing the offset), close Options, and confirm the offset persists across battle restart.
+  - [ ] Toggle **Auto-Strike** ON and verify Chain Strikes and Ascended Strikes resolve automatically with zero button presses.
+
+## 9. End-of-Battle Loop
+- [ ] Defeating all enemies shows the **Victory** modal with total XP earned (`200 XP earned` for Prologue) and **Play Again**; confirming restarts a fresh battle cleanly.
+- [ ] Allowing the party to be wiped out shows the **Defeat** modal with **Retry**; confirming restarts a fresh battle cleanly.
+
+## 10. Performance Budget (M1 Max, 2560×1440)
+- [ ] Open the console (`~`) and run `stat fps` and `stat unit` during active play (including Ascension burst and multi-popup strikes).
+- [ ] Frame rate holds **60 fps** (`Frame` ≤ **16.6 ms**) with no hitches during command submission or strike transitions.

@@ -1,0 +1,326 @@
+#include "Misc/AutomationTest.h"
+#include "AscendantGameTestFlags.h"
+#include "AscendantGameTestFixtures.h"
+#include "Blueprint/UserWidget.h"
+#include "Engine/Engine.h"
+#include "Engine/EngineBaseTypes.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "BattleSimulation.h"
+#include "Battle/BattleDirector.h"
+#include "Battle/BattleFlow.h"
+#include "UI/BattleCommandMenuModel.h"
+#include "UI/BattleCommandMenuWidget.h"
+#include "UI/BattleHUDWidget.h"
+#include "UI/BattleHudViewModel.h"
+#include "UI/BattleText.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace
+{
+	struct FScopedHudTestWorld
+	{
+		UGameInstance* GameInstance = nullptr;
+		UWorld* World = nullptr;
+		uint64 SavedFrameCounter = 0;
+
+		bool Create()
+		{
+			if (!GEngine)
+			{
+				return false;
+			}
+
+			GameInstance = NewObject<UGameInstance>(GEngine);
+			World = UWorld::CreateWorld(EWorldType::Game, false);
+			if (!GameInstance || !World)
+			{
+				return false;
+			}
+
+			World->bShouldSimulatePhysics = false;
+			FWorldContext& WorldContext = GEngine->CreateNewWorldContext(EWorldType::Game);
+			WorldContext.OwningGameInstance = GameInstance;
+			World->SetGameInstance(GameInstance);
+			WorldContext.SetCurrentWorld(World);
+			GameInstance->Init();
+
+			SavedFrameCounter = GFrameCounter;
+			FURL TravelURL(nullptr, TEXT("/Engine/Maps/Entry?NoBattle"), TRAVEL_Absolute);
+			World->SetGameMode(TravelURL);
+			World->InitializeActorsForPlay(TravelURL);
+			World->BeginPlay();
+			return World->HasBegunPlay();
+		}
+
+		void Tick(float DeltaSeconds)
+		{
+			if (World)
+			{
+				World->Tick(LEVELTICK_All, DeltaSeconds);
+				++GFrameCounter;
+			}
+		}
+
+		~FScopedHudTestWorld()
+		{
+			if (World)
+			{
+				if (World->HasBegunPlay())
+				{
+					World->BeginTearingDown();
+					World->EndPlay(EEndPlayReason::Quit);
+				}
+				GFrameCounter = SavedFrameCounter;
+				World->RemoveFromRoot();
+				if (GameInstance)
+				{
+					GameInstance->Shutdown();
+				}
+				if (GEngine)
+				{
+					GEngine->DestroyWorldContext(World);
+				}
+				World->DestroyWorld(false);
+				World = nullptr;
+			}
+		}
+	};
+}
+
+BEGIN_DEFINE_SPEC(FBattleHudViewModelSpec, "Ascendant.Game.UI.HudViewModel", ASCENDANT_GAME_TEST_FLAGS)
+END_DEFINE_SPEC(FBattleHudViewModelSpec)
+
+void FBattleHudViewModelSpec::Define()
+{
+	Describe(TEXT("FBattleHudViewModel"), [this]()
+	{
+		It(TEXT("builds party and enemy status rows with HP Spirit active and defending flags"), [this]()
+		{
+			FBattleSetup Setup = AscendantTestFixtures::MakeThreeVsThree(7);
+			Setup.Combatants[0].Stats.Speed = 30;
+			Setup.Combatants[1].Stats.Speed = 20;
+			Setup.Combatants[2].Stats.Speed = 15;
+
+			FBattleSimulation Sim;
+			TestEqual(TEXT("Start succeeds"), Sim.Start(Setup), ECommandResult::Ok);
+			TestEqual(TEXT("Hero 0 is active"), Sim.GetActiveCombatant(), 0);
+
+			auto NameOf = [](int32 Index) -> FText
+			{
+				return FText::AsNumber(Index);
+			};
+
+			const TArray<FBattleStatusRow> PartyRows = FBattleHudViewModel::BuildStatusRows(Sim, EBattleSide::Party, NameOf);
+			const TArray<FBattleStatusRow> EnemyRows = FBattleHudViewModel::BuildStatusRows(Sim, EBattleSide::Enemy, NameOf);
+
+			TestEqual(TEXT("Three party rows"), PartyRows.Num(), 3);
+			TestEqual(TEXT("Three enemy rows"), EnemyRows.Num(), 3);
+
+			if (PartyRows.Num() == 3)
+			{
+				TestEqual(TEXT("Party row 0 index"), PartyRows[0].CombatantIndex, 0);
+				TestTrue(TEXT("Party row 0 active"), PartyRows[0].bActive);
+				TestFalse(TEXT("Party row 1 not active"), PartyRows[1].bActive);
+				TestTrue(TEXT("Party row 0 alive"), PartyRows[0].bAlive);
+				TestEqual(TEXT("Party row 0 HP equals MaxHP"), PartyRows[0].HP, PartyRows[0].MaxHP);
+				TestEqual(TEXT("Party row 0 Spirit starts at 0"), PartyRows[0].Spirit, 0);
+			}
+
+			TestEqual(TEXT("Defend succeeds on hero 0"), Sim.Defend(), ECommandResult::Ok);
+			const TArray<FBattleStatusRow> AfterDefend = FBattleHudViewModel::BuildStatusRows(Sim, EBattleSide::Party, NameOf);
+			if (AfterDefend.Num() == 3)
+			{
+				TestTrue(TEXT("Hero 0 flagged defending"), AfterDefend[0].bDefending);
+				TestTrue(TEXT("Hero 1 now active"), AfterDefend[1].bActive);
+			}
+		});
+
+		It(TEXT("flags defeated combatants in status rows"), [this]()
+		{
+			FBattleSetup Setup = AscendantTestFixtures::MakeThreeVsThree(11);
+			Setup.Settings.bAutoStrike = true;
+			Setup.Combatants[0].Stats.Speed = 40;
+			Setup.Combatants[0].Stats.Attack = 500;
+			Setup.Combatants[3].Stats.MaxHP = 10;
+
+			FBattleSimulation Sim;
+			TestEqual(TEXT("Start succeeds"), Sim.Start(Setup), ECommandResult::Ok);
+			TestEqual(TEXT("Attack enemy 3"), Sim.Attack(3), ECommandResult::Ok);
+			TestEqual(TEXT("Advance auto-strike to completion"), Sim.AdvanceTime(5.0), ECommandResult::Ok);
+
+			const TArray<FBattleStatusRow> EnemyRows = FBattleHudViewModel::BuildStatusRows(
+				Sim, EBattleSide::Enemy, [](int32 Index) { return FText::AsNumber(Index); });
+
+			TestEqual(TEXT("Still three enemy rows"), EnemyRows.Num(), 3);
+			if (EnemyRows.Num() == 3)
+			{
+				TestEqual(TEXT("Enemy 3 HP is 0"), EnemyRows[0].HP, 0);
+				TestFalse(TEXT("Enemy 3 flagged dead"), EnemyRows[0].bAlive);
+				TestTrue(TEXT("Enemy 4 still alive"), EnemyRows[1].bAlive);
+			}
+		});
+
+		It(TEXT("builds an eight-entry turn order matching simulation preview"), [this]()
+		{
+			const FBattleSetup Setup = AscendantTestFixtures::MakeThreeVsThree(7);
+			FBattleSimulation Sim;
+			TestEqual(TEXT("Start succeeds"), Sim.Start(Setup), ECommandResult::Ok);
+
+			const TArray<int32> ExpectedOrder = Sim.PreviewTurnOrder(BattleRules::TurnPreviewLength);
+			const TArray<FBattleTurnEntry> Entries = FBattleHudViewModel::BuildTurnOrder(
+				Sim, [](int32 Index) { return FText::AsNumber(Index); });
+
+			TestEqual(TEXT("Turn order has 8 entries"), Entries.Num(), 8);
+			TestEqual(TEXT("Turn order length matches preview"), Entries.Num(), ExpectedOrder.Num());
+			for (int32 Idx = 0; Idx < FMath::Min(Entries.Num(), ExpectedOrder.Num()); ++Idx)
+			{
+				TestEqual(*FString::Printf(TEXT("Entry %d combatant matches"), Idx), Entries[Idx].CombatantIndex, ExpectedOrder[Idx]);
+				const EBattleSide ExpectedSide = Sim.GetCombatant(ExpectedOrder[Idx]).Setup.Side;
+				TestEqual(*FString::Printf(TEXT("Entry %d side matches"), Idx), Entries[Idx].Side, ExpectedSide);
+			}
+		});
+
+		It(TEXT("clamps Fraction safely for zero negative and overflow inputs"), [this]()
+		{
+			TestNearlyEqual(TEXT("Zero max returns zero"), FBattleHudViewModel::Fraction(50, 0), 0.0f);
+			TestNearlyEqual(TEXT("Negative max returns zero"), FBattleHudViewModel::Fraction(50, -10), 0.0f);
+			TestNearlyEqual(TEXT("Negative value clamps to zero"), FBattleHudViewModel::Fraction(-5, 100), 0.0f);
+			TestNearlyEqual(TEXT("Half value returns half"), FBattleHudViewModel::Fraction(50, 100), 0.5f);
+			TestNearlyEqual(TEXT("Overflow clamps to one"), FBattleHudViewModel::Fraction(150, 100), 1.0f);
+		});
+
+		It(TEXT("switches Attack label to Ascended Strike when hero is Ascended"), [this]()
+		{
+			BattleText::RegisterStringTable();
+
+			const FText NormalAttack = FBattleHudViewModel::CommandLabel(EBattleCommand::Attack, false);
+			const FText AscendedAttack = FBattleHudViewModel::CommandLabel(EBattleCommand::Attack, true);
+			const FText DefendLabel = FBattleHudViewModel::CommandLabel(EBattleCommand::Defend, false);
+			const FText AscendLabel = FBattleHudViewModel::CommandLabel(EBattleCommand::Ascend, false);
+
+			TestEqual(TEXT("Normal Attack uses Cmd_Attack"), NormalAttack.ToString(), BattleText::Get(TEXT("Cmd_Attack")).ToString());
+			TestEqual(TEXT("Ascended Attack uses Cmd_AscendedStrike"), AscendedAttack.ToString(), BattleText::Get(TEXT("Cmd_AscendedStrike")).ToString());
+			TestNotEqual(TEXT("Ascended Attack differs from Normal Attack"), AscendedAttack.ToString(), NormalAttack.ToString());
+			TestEqual(TEXT("Defend uses Cmd_Defend"), DefendLabel.ToString(), BattleText::Get(TEXT("Cmd_Defend")).ToString());
+			TestEqual(TEXT("Ascend uses Cmd_Ascend"), AscendLabel.ToString(), BattleText::Get(TEXT("Cmd_Ascend")).ToString());
+		});
+
+		It(TEXT("flags Ascended state and clears active flag once battle is over"), [this]()
+		{
+			FBattleSetup Setup = AscendantTestFixtures::MakeOneVsOne(17);
+			Setup.Settings.bAutoStrike = true;
+			Setup.Combatants[0].Stats.Speed = 50;
+			Setup.Combatants[0].Stats.Attack = 40;
+			Setup.Combatants[1].Stats.MaxHP = 500;
+			for (FBeatDefinition& Beat : Setup.Combatants[0].ChainStrike.Beats)
+			{
+				Beat.SpiritGain = 50;
+			}
+
+			FBattleSimulation Sim;
+			TestEqual(TEXT("Start succeeds"), Sim.Start(Setup), ECommandResult::Ok);
+			TestEqual(TEXT("Attack builds full Spirit"), Sim.Attack(1), ECommandResult::Ok);
+			TestEqual(TEXT("Advance chain strike"), Sim.AdvanceTime(5.0), ECommandResult::Ok);
+			TestEqual(TEXT("Ascend succeeds"), Sim.Ascend(), ECommandResult::Ok);
+
+			auto NameOf = [](int32 Index) -> FText { return FText::AsNumber(Index); };
+			const TArray<FBattleStatusRow> AscendedParty = FBattleHudViewModel::BuildStatusRows(Sim, EBattleSide::Party, NameOf);
+			TestEqual(TEXT("One party row"), AscendedParty.Num(), 1);
+			if (AscendedParty.Num() == 1)
+			{
+				TestTrue(TEXT("Hero flagged Ascended"), AscendedParty[0].bAscended);
+			}
+
+			// Finish the battle and verify no combatant remains marked active.
+			FBattleSetup VictorySetup = AscendantTestFixtures::MakeOneVsOne(23);
+			VictorySetup.Settings.bAutoStrike = true;
+			VictorySetup.Combatants[0].Stats.Speed = 50;
+			VictorySetup.Combatants[0].Stats.Attack = 500;
+			VictorySetup.Combatants[1].Stats.MaxHP = 10;
+
+			FBattleSimulation FinishedSim;
+			TestEqual(TEXT("Start victory sim"), FinishedSim.Start(VictorySetup), ECommandResult::Ok);
+			TestEqual(TEXT("Attack enemy"), FinishedSim.Attack(1), ECommandResult::Ok);
+			TestEqual(TEXT("Finish strike"), FinishedSim.AdvanceTime(5.0), ECommandResult::Ok);
+			TestTrue(TEXT("Battle is over"), FinishedSim.IsOver());
+
+			const TArray<FBattleStatusRow> PostParty = FBattleHudViewModel::BuildStatusRows(FinishedSim, EBattleSide::Party, NameOf);
+			const TArray<FBattleStatusRow> PostEnemy = FBattleHudViewModel::BuildStatusRows(FinishedSim, EBattleSide::Enemy, NameOf);
+			if (PostParty.Num() == 1 && PostEnemy.Num() == 1)
+			{
+				TestFalse(TEXT("Party not active after battle ends"), PostParty[0].bActive);
+				TestFalse(TEXT("Enemy not active after battle ends"), PostEnemy[0].bActive);
+			}
+		});
+	});
+
+	Describe(TEXT("UBattleHUDWidget"), [this]()
+	{
+		It(TEXT("constructs widget tree named layers and updates command menu and director state"), [this]()
+		{
+			FScopedHudTestWorld TestWorld;
+			if (!TestTrue(TEXT("Created game world"), TestWorld.Create()))
+			{
+				return;
+			}
+
+			UBattleHUDWidget* Hud = CreateWidget<UBattleHUDWidget>(TestWorld.World, UBattleHUDWidget::StaticClass());
+			if (!TestNotNull(TEXT("HUD widget created"), Hud))
+			{
+				return;
+			}
+
+			TestFalse(TEXT("HUD is non-focusable"), Hud->IsFocusable());
+			TestNotNull(TEXT("CommandMenu exists"), Hud->GetCommandMenu());
+			TestNotNull(TEXT("PromptLayer exists"), Hud->GetPromptLayer());
+			TestNotNull(TEXT("PopupLayer exists"), Hud->GetPopupLayer());
+			TestNotNull(TEXT("ModalLayer exists"), Hud->GetModalLayer());
+			if (!Hud->GetCommandMenu())
+			{
+				return;
+			}
+
+			TestFalse(TEXT("CommandMenu is non-focusable"), Hud->GetCommandMenu()->IsFocusable());
+			TestEqual(TEXT("CommandMenu starts Collapsed"), Hud->GetCommandMenu()->GetVisibility(), ESlateVisibility::Collapsed);
+
+			ABattleDirector* Director = TestWorld.World->SpawnActor<ABattleDirector>();
+			if (!TestNotNull(TEXT("Spawned director"), Director))
+			{
+				return;
+			}
+
+			double FakeNow = 10.0;
+			Director->Encounter = AscendantTestFixtures::MakeTransientEncounter(2, 2, 7);
+			Director->Pacing = FBattleEventPacing::Instant();
+			Director->bAutoPlay = false;
+			Director->SetTimeSource([&FakeNow]() { return FakeNow; });
+
+			Hud->BindDirector(Director);
+			TestTrue(TEXT("StartBattle succeeded"), Director->StartBattle());
+
+			FakeNow += 0.016;
+			TestWorld.Tick(0.016f);
+			TestEqual(TEXT("Director in AwaitingCommand"), Director->GetFlowState(), EBattleFlowState::AwaitingCommand);
+
+			FBattleCommandMenuModel Menu;
+			Menu.Open(Director->GetSimulation());
+			Hud->ShowCommandMenu(Menu);
+			TestEqual(TEXT("CommandMenu visible in ChooseCommand"), Hud->GetCommandMenu()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
+
+			Menu.Confirm(Director->GetSimulation());
+			TestEqual(TEXT("Menu entered ChooseTarget"), Menu.GetStep(), EBattleMenuStep::ChooseTarget);
+			Hud->ShowCommandMenu(Menu);
+			TestEqual(TEXT("CommandMenu visible in ChooseTarget"), Hud->GetCommandMenu()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
+
+			// Submitting a command transitions out of AwaitingCommand and hides the command menu via HandleFlowStateChanged.
+			TestEqual(TEXT("Submit Defend succeeds"), Director->SubmitCommand(EBattleCommand::Defend), ECommandResult::Ok);
+			TestEqual(TEXT("CommandMenu collapses on leaving AwaitingCommand"), Hud->GetCommandMenu()->GetVisibility(), ESlateVisibility::Collapsed);
+
+			Hud->BindDirector(nullptr);
+		});
+	});
+}
+
+#endif

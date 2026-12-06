@@ -3,7 +3,7 @@
 - **Date:** 2026-12-05
 - **Project (working title):** Ascendant — an original spiritual successor to classic timing-based JRPGs
 - **Sub-project:** 1 of N — Battle system (grey-box prototype)
-- **Status:** Approved in brainstorming, pending written-spec review
+- **Status:** Implemented (Plan 1 `BattleCore` + Plan 2 `AscendantGame` grey-box presentation)
 
 ## 1. Goal & Constraints
 
@@ -74,13 +74,14 @@ LoD/
 - Deterministic given a seed.
 
 ### 3.3 AscendantGame (Unreal)
-- `ABattleDirector` owns one `BattleCore` instance, feeds it commands, drains events, and plays them sequentially.
-- Plays queued events one at a time; each event's presentation signals completion to the director (not the core). A safety timeout auto-advances if presentation never reports back. Strike time starts when the `ChainStrikeBegan`/`AscendedStrikeBegan` presentation starts.
-- Combatant actors, camera rig, and UMG widgets react to events only — they hold no rules.
-- Content defined as DataAssets: `UCombatantDefinition` (stats, Chain Strikes), `UChainStrikeDefinition` (beats), `UEnemyDefinition` (stats, AI weights, counter chance).
+- `ABattleDirector` wraps `FBattleFlow` (which owns `FBattleSimulation`, `FBattleEventPlayback`, and `FBattleStrikeClock`), feeds it commands, and maps presented events onto stage actors and UMG widgets.
+- `FBattleEventPlayback` plays queued events one at a time using `FBattleEventPacing` minimum durations (`BattleStarted` 1.2 s, `TurnStarted` 0.45 s, `EnemyActionChosen` 0.55 s, `EnemyBuffed` 0.8 s, `EnemyBuffEnded` 0.3 s, `DamageDealt` 0.45 s, `Healed` 0.5 s, `Defended` 0.6 s, `Ascended` 1.6 s with a 1.2 s director hold, `AscensionEnded` 0.8 s, `CombatantDefeated` 0.9 s, `StrikeEnded` 0.7 s, `MasteryLevelUp` 1.0 s, `BattleEnded` 0.5 s) plus explicit presentation holds, capped by a 4.0 s `SafetyTimeout`.
+- Strike time starts when `ChainStrikeBegan`/`AscendedStrikeBegan` is presented; events emitted during an active strike before `ChainStrikeEnded`/`AscendedStrikeEnded` are broadcast live (`bLive = true`).
+- Accessibility settings (`InputLatencyOffset`, `bTimingAssist`, `bAutoStrike`) can be updated between turns (`AwaitingCommand`) via `FBattleSimulation::UpdateAccessibility` and persisted in `UAscendantUserSettings`.
+- Content is defined as DataAssets (`UChainStrikeDefinition`, `UCombatantDefinition`, `UEnemyDefinition`, `UBattleEncounterDefinition`) generated reproducibly from `Content/Python/seed_battle_content.py`.
 
 ### 3.4 Timing
-- Presses are judged against beat target times using timestamps relative to Chain Strike start (not frame counts), so judgment is framerate-independent.
+- Presses are timestamped in the Enhanced Input `Started` callback using `FPlatformTime::Seconds()` (frame-granular real time unaffected by per-actor `CustomTimeDilation` hit-stop) relative to the moment strike presentation began, minus the player's calibrated input latency offset (−100…+100 ms).
 
 ## 4. Mechanics
 
@@ -121,11 +122,11 @@ Until the hero's next turn: incoming damage ×0.5. On use: heal 10% max HP.
 Victory screen (XP shown, not applied) or Defeat screen with Retry.
 
 ## 5. Presentation (grey-box)
-- One arena map; party left, enemies right in fixed formation slots.
-- UE5 mannequins (party), tinted mannequins/primitives (enemies). Ascension placeholder: emissive glow material + scale-up + Niagara burst.
-- Camera: fixed shots (overview / attacker close-up / target), event-driven, blended.
-- UMG: command menu, HP/SP bars, turn-order strip, Chain Strike ring prompt, Ascension dial, damage numbers, Perfect/Good/Miss popups.
-- Enhanced Input: keyboard + gamepad; single "Strike" action for timing.
+- One generated blank map (`/Game/Maps/L_BattleArena`); `ABattleArena` builds the floor disc, instanced pillar ring, sun/sky/atmosphere/fog, and exposure-clamped post-process volume in C++. Party stands on `-X` (screen left), enemies on `+X` (screen right) in centered formation slots.
+- `ABattleCombatantActor` builds tinted grey-box primitive silhouettes (`Humanoid`, `Brute`, `Wisp`) using dynamic instances of `M_Greybox`, with optional `SkeletalMesh` + `IdleAnimation` fields on `FCombatantVisualSpec` to swap in UE5 mannequins without code changes. Ascension uses emissive material glow + 1.15× scale-up + a code-driven expanding emissive burst sphere (deferring Niagara VFX to the vertical-slice art sub-project).
+- Camera (`ABattleCameraRig` + `FBattleShotMath`): 5 event-driven shots (`Overview`, `ActorFocus`, `StrikeCloseUp`, `TargetFocus`, `Victory`) with frame-rate-independent half-life smoothing and deterministic decaying camera shake.
+- UMG (all widget trees built in C++ via `WidgetTree`, custom prompts drawn in `NativePaint`, zero Widget Blueprints): command/target menu, party & enemy status rows, 8-slot turn-order strip, Chain Strike shrinking ring & Counter Beat diamond prompt, Ascended Strike dial, shape+color world-projected popups, Victory/Defeat modal, Options modal, and interactive 8-pulse Latency Calibration modal.
+- Enhanced Input: runtime-built actions (`UBattleInputConfig`) driven by `UAscendantInputSettings` (`Config/DefaultInput.ini`) for keyboard + gamepad + mouse without Slate focus traps.
 
 ## 6. Error Handling
 - Core rejects invalid commands with error results (wrong actor's turn, Ascend without full Spirit, unknown target).

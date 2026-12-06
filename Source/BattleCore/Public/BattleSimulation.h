@@ -59,6 +59,18 @@ public:
 	int32 NumCombatants() const { return Combatants.Num(); }
 	const FCombatantState& GetCombatant(int32 Index) const;
 	TArray<int32> PreviewTurnOrder(int32 Count = BattleRules::TurnPreviewLength) const;
+	const FBattleSettings& GetSettings() const { return Settings; }
+	int32 GetStrikeTarget() const { return StrikeTarget; }
+	/** Active Chain Strike run, or nullptr outside the ChainStrike phase. */
+	const FChainStrikeRun* GetActiveChainRun() const;
+	/** Active Ascended Strike run, or nullptr outside the AscendedStrike phase. */
+	const FAscendedStrikeRun* GetActiveDialRun() const;
+	/**
+	 * Changes accessibility settings between turns. Allowed only in AwaitingCommand (else WrongPhase).
+	 * Returns InvalidSetup (and changes nothing) if the offset is non-finite or outside +/-MaxInputLatencyOffset,
+	 * or if any party Chain Strike would fail FBattleSetupValidator under the new settings. Seed is never changed.
+	 */
+	ECommandResult UpdateAccessibility(double InputLatencyOffset, bool bTimingAssist, bool bAutoStrike);
 
 	/** Party turn: Chain Strike (or Ascended Strike while Ascended) against a living enemy. */
 	ECommandResult Attack(int32 TargetIndex);

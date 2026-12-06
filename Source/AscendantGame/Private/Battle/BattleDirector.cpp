@@ -1,0 +1,660 @@
+#include "Battle/BattleDirector.h"
+#include "AscendantLog.h"
+#include "Arena/BattleArena.h"
+#include "Arena/BattleCameraRig.h"
+#include "Arena/BattleCombatantActor.h"
+#include "Arena/BattleFormation.h"
+#include "Data/BattleDefinitions.h"
+#include "Data/BattleSetupBuilder.h"
+#include "Settings/AscendantUserSettings.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/PlatformTime.h"
+
+ABattleDirector::ABattleDirector()
+{
+	PrimaryActorTick.bCanEverTick = true;
+}
+
+bool ABattleDirector::StartBattle()
+{
+	return StartBattleInternal(false);
+}
+
+void ABattleDirector::RestartBattle()
+{
+	StartBattleInternal(true);
+}
+
+bool ABattleDirector::StartBattleInternal(bool bForceFreshSeed)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		UE_LOG(LogAscendant, Error, TEXT("ABattleDirector::StartBattle failed: World is null."));
+		return false;
+	}
+	if (!Encounter)
+	{
+		UE_LOG(LogAscendant, Error, TEXT("ABattleDirector::StartBattle failed: Encounter is null."));
+		return false;
+	}
+
+	int32 ChosenSeed = 0;
+	if (SeedOverride >= 0)
+	{
+		ChosenSeed = SeedOverride;
+	}
+	else if (bForceFreshSeed || Encounter->bRandomizeSeed)
+	{
+		ChosenSeed = FMath::RandRange(1, MAX_int32 - 1);
+		if (bForceFreshSeed && ChosenSeed == LastSeed)
+		{
+			ChosenSeed = (ChosenSeed % (MAX_int32 - 2)) + 1;
+		}
+	}
+	else
+	{
+		ChosenSeed = Encounter->Seed;
+	}
+	LastSeed = ChosenSeed;
+
+	FBattleSettings Settings;
+	if (const UAscendantUserSettings* UserSettings = UAscendantUserSettings::Get())
+	{
+		Settings = UserSettings->MakeBattleSettings(ChosenSeed);
+	}
+	else
+	{
+		Settings = UAscendantUserSettings::MakeBattleSettingsFrom(0.0f, false, false, ChosenSeed);
+	}
+	if (bAutoPlay)
+	{
+		Settings.bAutoStrike = true;
+	}
+
+	FBattleSetup Setup;
+	TArray<FString> Errors;
+	if (!FBattleSetupBuilder::Build(*Encounter, Settings, Setup, Errors))
+	{
+		for (const FString& Error : Errors)
+		{
+			UE_LOG(LogAscendant, Error, TEXT("ABattleDirector::StartBattle setup error: %s"), *Error);
+		}
+		return false;
+	}
+
+	EnsureFlowBound();
+	PendingHolds.Reset();
+	Flow.SetPacing(Pacing);
+
+	SpawnOrReuseStage();
+	SpawnCombatantActors();
+
+	TArray<FString> StartErrors;
+	const ECommandResult StartResult = Flow.Begin(Setup, &StartErrors);
+	if (StartResult != ECommandResult::Ok)
+	{
+		for (const FString& Error : StartErrors)
+		{
+			UE_LOG(LogAscendant, Error, TEXT("ABattleDirector::StartBattle core error: %s"), *Error);
+		}
+		return false;
+	}
+
+	if (CameraRig)
+	{
+		const FVector Center = GetArenaCenterLocation();
+		CameraRig->SetArenaCenter(Center);
+		CameraRig->SetShot(EBattleShot::Overview, Center, Center);
+		CameraRig->SnapToShot();
+
+		if (APlayerController* PC = World->GetFirstPlayerController())
+		{
+			PC->SetViewTarget(CameraRig);
+		}
+	}
+
+	return true;
+}
+
+void ABattleDirector::EnsureFlowBound()
+{
+	if (bFlowBound)
+	{
+		return;
+	}
+	Flow.OnEvent.AddUObject(this, &ABattleDirector::HandleFlowEvent);
+	Flow.OnStateChanged.AddUObject(this, &ABattleDirector::HandleFlowStateChanged);
+	bFlowBound = true;
+}
+
+void ABattleDirector::SpawnOrReuseStage()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	if (!IsValid(Arena))
+	{
+		for (TActorIterator<ABattleArena> It(World); It; ++It)
+		{
+			if (IsValid(*It))
+			{
+				Arena = *It;
+				break;
+			}
+		}
+		if (!IsValid(Arena))
+		{
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.Owner = this;
+			Arena = World->SpawnActor<ABattleArena>(ABattleArena::StaticClass(), FTransform::Identity, SpawnParams);
+		}
+	}
+
+	if (!IsValid(CameraRig))
+	{
+		for (TActorIterator<ABattleCameraRig> It(World); It; ++It)
+		{
+			if (IsValid(*It))
+			{
+				CameraRig = *It;
+				break;
+			}
+		}
+		if (!IsValid(CameraRig))
+		{
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.Owner = this;
+			CameraRig = World->SpawnActor<ABattleCameraRig>(ABattleCameraRig::StaticClass(), FTransform::Identity, SpawnParams);
+		}
+	}
+
+	if (CameraRig && Arena)
+	{
+		CameraRig->SetArenaCenter(Arena->GetCenter());
+	}
+}
+
+void ABattleDirector::SpawnCombatantActors()
+{
+	for (TObjectPtr<ABattleCombatantActor>& Existing : CombatantActors)
+	{
+		if (IsValid(Existing))
+		{
+			Existing->Destroy();
+		}
+	}
+	CombatantActors.Reset();
+	CombatantNames.Reset();
+
+	UWorld* World = GetWorld();
+	if (!World || !Encounter || !Arena)
+	{
+		return;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.Owner = this;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	const int32 NumParty = Encounter->Party.Num();
+	for (int32 PartyIdx = 0; PartyIdx < NumParty; ++PartyIdx)
+	{
+		const UCombatantDefinition* HeroDef = Encounter->Party[PartyIdx];
+		if (!HeroDef)
+		{
+			continue;
+		}
+		const int32 CombatantIdx = CombatantActors.Num();
+		const FTransform SlotHome = Arena->GetSlotTransform(EBattleSide::Party, PartyIdx, NumParty);
+		ABattleCombatantActor* Actor = World->SpawnActor<ABattleCombatantActor>(ABattleCombatantActor::StaticClass(), SlotHome, SpawnParams);
+		if (Actor)
+		{
+			Actor->InitializeCombatant(CombatantIdx, EBattleSide::Party, HeroDef->Visual, SlotHome);
+		}
+		CombatantActors.Add(Actor);
+
+		const FName FallbackId = HeroDef->CombatantId.IsNone() ? HeroDef->GetFName() : HeroDef->CombatantId;
+		CombatantNames.Add(HeroDef->DisplayName.IsEmpty() ? FText::FromName(FallbackId) : HeroDef->DisplayName);
+	}
+
+	const int32 NumEnemies = Encounter->Enemies.Num();
+	for (int32 EnemyIdx = 0; EnemyIdx < NumEnemies; ++EnemyIdx)
+	{
+		const UEnemyDefinition* EnemyDef = Encounter->Enemies[EnemyIdx];
+		if (!EnemyDef)
+		{
+			continue;
+		}
+		const int32 CombatantIdx = CombatantActors.Num();
+		const FTransform SlotHome = Arena->GetSlotTransform(EBattleSide::Enemy, EnemyIdx, NumEnemies);
+		ABattleCombatantActor* Actor = World->SpawnActor<ABattleCombatantActor>(ABattleCombatantActor::StaticClass(), SlotHome, SpawnParams);
+		if (Actor)
+		{
+			Actor->InitializeCombatant(CombatantIdx, EBattleSide::Enemy, EnemyDef->Visual, SlotHome);
+		}
+		CombatantActors.Add(Actor);
+
+		const FName FallbackId = EnemyDef->EnemyId.IsNone() ? EnemyDef->GetFName() : EnemyDef->EnemyId;
+		CombatantNames.Add(EnemyDef->DisplayName.IsEmpty() ? FText::FromName(FallbackId) : EnemyDef->DisplayName);
+	}
+}
+
+ECommandResult ABattleDirector::SubmitCommand(EBattleCommand Command, int32 TargetIndex)
+{
+	return Flow.SubmitCommand(Command, TargetIndex);
+}
+
+void ABattleDirector::StrikePressed()
+{
+	StrikePressedAt(GetNow());
+}
+
+void ABattleDirector::StrikePressedAt(double PressSeconds)
+{
+	Flow.StrikePressed(PressSeconds);
+}
+
+ECommandResult ABattleDirector::ApplyAccessibility(float LatencyOffsetMs, bool bTimingAssist, bool bAutoStrike)
+{
+	const FBattleSettings Converted = UAscendantUserSettings::MakeBattleSettingsFrom(
+		LatencyOffsetMs,
+		bTimingAssist,
+		bAutoPlay ? true : bAutoStrike,
+		0);
+	return Flow.UpdateAccessibility(Converted.InputLatencyOffset, Converted.bTimingAssist, Converted.bAutoStrike);
+}
+
+double ABattleDirector::GetNow() const
+{
+	if (TimeSource)
+	{
+		return TimeSource();
+	}
+	return FPlatformTime::Seconds();
+}
+
+void ABattleDirector::SetTimeSource(TFunction<double()> InTimeSource)
+{
+	TimeSource = MoveTemp(InTimeSource);
+}
+
+EBattleFlowState ABattleDirector::GetFlowState() const
+{
+	return Flow.GetState();
+}
+
+const FBattleFlow& ABattleDirector::GetFlow() const
+{
+	return Flow;
+}
+
+const FBattleSimulation& ABattleDirector::GetSimulation() const
+{
+	return Flow.GetSimulation();
+}
+
+ABattleCombatantActor* ABattleDirector::GetCombatantActor(int32 CombatantIndex) const
+{
+	return CombatantActors.IsValidIndex(CombatantIndex) ? CombatantActors[CombatantIndex].Get() : nullptr;
+}
+
+ABattleCameraRig* ABattleDirector::GetCameraRig() const
+{
+	return CameraRig;
+}
+
+FText ABattleDirector::GetCombatantName(int32 CombatantIndex) const
+{
+	return CombatantNames.IsValidIndex(CombatantIndex) ? CombatantNames[CombatantIndex] : FText::GetEmpty();
+}
+
+int32 ABattleDirector::AcquirePresentationHold()
+{
+	return Flow.AcquireHold();
+}
+
+void ABattleDirector::ReleasePresentationHold(int32 HoldId)
+{
+	Flow.ReleaseHold(HoldId);
+}
+
+void ABattleDirector::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	for (int32 HoldIdx = PendingHolds.Num() - 1; HoldIdx >= 0; --HoldIdx)
+	{
+		PendingHolds[HoldIdx].RemainingSeconds -= DeltaSeconds;
+		if (PendingHolds[HoldIdx].RemainingSeconds <= 0.0f)
+		{
+			ReleasePresentationHold(PendingHolds[HoldIdx].HoldId);
+			PendingHolds.RemoveAtSwap(HoldIdx);
+		}
+	}
+
+	Flow.Tick(static_cast<double>(DeltaSeconds), GetNow());
+
+	if (bAutoPlay && Flow.GetState() == EBattleFlowState::AwaitingCommand)
+	{
+		RunAutoPlayStep();
+	}
+}
+
+void ABattleDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	Flow.OnEvent.RemoveAll(this);
+	Flow.OnStateChanged.RemoveAll(this);
+	bFlowBound = false;
+	PendingHolds.Reset();
+	Super::EndPlay(EndPlayReason);
+}
+
+void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
+{
+	ABattleCombatantActor* SourceActor = GetCombatantActor(Event.Source);
+	ABattleCombatantActor* TargetActor = GetCombatantActor(Event.Target);
+	const FVector ArenaCenter = GetArenaCenterLocation();
+
+	switch (Event.Type)
+	{
+	case EBattleEventType::BattleStarted:
+		if (CameraRig)
+		{
+			CameraRig->SetShot(EBattleShot::Overview, ArenaCenter, ArenaCenter);
+			CameraRig->SnapToShot();
+		}
+		break;
+
+	case EBattleEventType::TurnStarted:
+		if (SourceActor)
+		{
+			if (SourceActor->GetSide() == EBattleSide::Party)
+			{
+				SourceActor->SetDefending(false);
+			}
+			if (CameraRig)
+			{
+				CameraRig->SetShot(
+					EBattleShot::ActorFocus,
+					SourceActor->GetFocusLocation(),
+					GetOpposingSideCenterLocation(SourceActor->GetSide()));
+			}
+		}
+		break;
+
+	case EBattleEventType::EnemyActionChosen:
+		if (SourceActor && TargetActor)
+		{
+			SourceActor->PlayLunge(TargetActor->GetActorLocation());
+			if (CameraRig)
+			{
+				CameraRig->SetShot(EBattleShot::TargetFocus, TargetActor->GetFocusLocation(), SourceActor->GetFocusLocation());
+			}
+		}
+		break;
+
+	case EBattleEventType::EnemyBuffed:
+		if (SourceActor)
+		{
+			if (GetWorld() && GetWorld()->HasBegunPlay())
+			{
+				SourceActor->BP_OnVisualCue(EBattleVisualCue::Ascend);
+			}
+			if (CameraRig)
+			{
+				CameraRig->SetShot(
+					EBattleShot::ActorFocus,
+					SourceActor->GetFocusLocation(),
+					GetOpposingSideCenterLocation(EBattleSide::Enemy));
+			}
+		}
+		break;
+
+	case EBattleEventType::ChainStrikeBegan:
+	case EBattleEventType::AscendedStrikeBegan:
+		if (SourceActor && TargetActor)
+		{
+			const FVector StrikePos = FBattleFormation::StrikePosition(SourceActor->GetHomeLocation(), TargetActor->GetHomeLocation());
+			const FVector FocusOffset = SourceActor->GetFocusLocation() - SourceActor->GetActorLocation();
+			SourceActor->MoveTo(StrikePos, 0.25f);
+			if (CameraRig)
+			{
+				CameraRig->SetShot(EBattleShot::StrikeCloseUp, StrikePos + FocusOffset, TargetActor->GetFocusLocation(), 0.14f);
+			}
+		}
+		break;
+
+	case EBattleEventType::BeatJudged:
+		if (Event.BeatResult == EBeatResult::Perfect || Event.BeatResult == EBeatResult::Good)
+		{
+			const float HitStop = (Event.BeatResult == EBeatResult::Perfect) ? HitStopPerfect : HitStopGood;
+			if (SourceActor)
+			{
+				SourceActor->PlayStrikeJab();
+				SourceActor->ApplyHitStop(HitStop);
+			}
+			if (TargetActor)
+			{
+				TargetActor->ApplyHitStop(HitStop);
+			}
+			if (CameraRig)
+			{
+				CameraRig->AddShake(ShakeLight, 0.16f);
+			}
+		}
+		break;
+
+	case EBattleEventType::DialJudged:
+		if (Event.bFlag)
+		{
+			if (SourceActor)
+			{
+				SourceActor->PlayStrikeJab();
+				SourceActor->ApplyHitStop(HitStopGood);
+			}
+			if (TargetActor)
+			{
+				TargetActor->ApplyHitStop(HitStopGood);
+			}
+			if (CameraRig)
+			{
+				CameraRig->AddShake(ShakeLight, 0.16f);
+			}
+		}
+		break;
+
+	case EBattleEventType::DamageDealt:
+		if (TargetActor)
+		{
+			const FBattleSimulation& Sim = GetSimulation();
+			bool bHeavy = false;
+			if (Event.Target >= 0 && Event.Target < Sim.NumCombatants())
+			{
+				const int32 VictimMaxHP = Sim.GetCombatant(Event.Target).Setup.Stats.MaxHP;
+				bHeavy = (VictimMaxHP > 0) && (Event.Amount * 5 >= VictimMaxHP);
+			}
+			TargetActor->PlayHitReaction(bHeavy);
+			if (CameraRig)
+			{
+				CameraRig->AddShake(bHeavy ? ShakeHeavy : ShakeLight, bHeavy ? 0.28f : 0.16f);
+			}
+		}
+		break;
+
+	case EBattleEventType::Defended:
+		if (SourceActor)
+		{
+			SourceActor->SetDefending(true);
+		}
+		break;
+
+	case EBattleEventType::Ascended:
+		if (SourceActor)
+		{
+			SourceActor->SetAscended(true);
+			if (CameraRig)
+			{
+				CameraRig->SetShot(
+					EBattleShot::ActorFocus,
+					SourceActor->GetFocusLocation(),
+					GetOpposingSideCenterLocation(SourceActor->GetSide()));
+			}
+		}
+		{
+			const float HoldDuration = FMath::Min(1.2f, Pacing.Ascended);
+			if (HoldDuration > 0.0f)
+			{
+				const int32 HoldId = AcquirePresentationHold();
+				if (HoldId != INDEX_NONE)
+				{
+					PendingHolds.Add(FPendingHold{ HoldId, HoldDuration });
+				}
+			}
+		}
+		break;
+
+	case EBattleEventType::AscensionEnded:
+		if (SourceActor)
+		{
+			SourceActor->SetAscended(false);
+		}
+		break;
+
+	case EBattleEventType::CombatantDefeated:
+		if (TargetActor)
+		{
+			TargetActor->PlayDefeat();
+		}
+		break;
+
+	case EBattleEventType::ChainStrikeEnded:
+	case EBattleEventType::AscendedStrikeEnded:
+		if (SourceActor)
+		{
+			SourceActor->ReturnHome(0.3f);
+		}
+		if (CameraRig)
+		{
+			CameraRig->SetShot(EBattleShot::Overview, ArenaCenter, ArenaCenter);
+		}
+		break;
+
+	case EBattleEventType::Victory:
+	{
+		const FBattleSimulation& Sim = GetSimulation();
+		FVector VictorySubject = GetSideCenterLocation(EBattleSide::Party);
+		bool bFoundLead = false;
+		for (int32 Idx = 0; Idx < Sim.NumCombatants(); ++Idx)
+		{
+			const FCombatantState& Combatant = Sim.GetCombatant(Idx);
+			if (Combatant.Setup.Side == EBattleSide::Party && Combatant.IsAlive())
+			{
+				if (ABattleCombatantActor* HeroActor = GetCombatantActor(Idx))
+				{
+					HeroActor->PlayVictory();
+					if (!bFoundLead)
+					{
+						VictorySubject = HeroActor->GetFocusLocation();
+						bFoundLead = true;
+					}
+				}
+			}
+		}
+		if (CameraRig)
+		{
+			CameraRig->SetShot(EBattleShot::Victory, VictorySubject, ArenaCenter);
+		}
+		break;
+	}
+
+	case EBattleEventType::Defeat:
+		if (CameraRig)
+		{
+			CameraRig->SetShot(EBattleShot::Overview, ArenaCenter, ArenaCenter);
+		}
+		break;
+
+	default:
+		break;
+	}
+
+	OnPresentEvent.Broadcast(Event, bLive);
+}
+
+void ABattleDirector::HandleFlowStateChanged(EBattleFlowState NewState)
+{
+	OnFlowStateChanged.Broadcast(NewState);
+}
+
+void ABattleDirector::RunAutoPlayStep()
+{
+	const FBattleSimulation& Sim = Flow.GetSimulation();
+	const int32 ActiveIdx = Sim.GetActiveCombatant();
+	if (ActiveIdx < 0 || ActiveIdx >= Sim.NumCombatants())
+	{
+		return;
+	}
+
+	const FCombatantState& ActiveHero = Sim.GetCombatant(ActiveIdx);
+	if (!ActiveHero.IsAscended() && ActiveHero.Spirit >= BattleRules::MaxSpirit)
+	{
+		Flow.SubmitCommand(EBattleCommand::Ascend);
+		return;
+	}
+
+	for (int32 Idx = 0; Idx < Sim.NumCombatants(); ++Idx)
+	{
+		const FCombatantState& Candidate = Sim.GetCombatant(Idx);
+		if (Candidate.Setup.Side == EBattleSide::Enemy && Candidate.IsAlive())
+		{
+			Flow.SubmitCommand(EBattleCommand::Attack, Idx);
+			return;
+		}
+	}
+}
+
+FVector ABattleDirector::GetArenaCenterLocation() const
+{
+	return Arena ? Arena->GetCenter() : FVector::ZeroVector;
+}
+
+FVector ABattleDirector::GetSideCenterLocation(EBattleSide Side) const
+{
+	const FBattleSimulation& Sim = Flow.GetSimulation();
+	FVector Accumulator = FVector::ZeroVector;
+	int32 Count = 0;
+
+	for (int32 Idx = 0; Idx < CombatantActors.Num(); ++Idx)
+	{
+		const ABattleCombatantActor* Actor = CombatantActors[Idx];
+		if (!Actor || Actor->GetSide() != Side)
+		{
+			continue;
+		}
+		if (Idx < Sim.NumCombatants() && !Sim.GetCombatant(Idx).IsAlive())
+		{
+			continue;
+		}
+		Accumulator += Actor->GetFocusLocation();
+		++Count;
+	}
+
+	if (Count > 0)
+	{
+		return Accumulator / static_cast<double>(Count);
+	}
+
+	const double FallbackX = (Side == EBattleSide::Party) ? -FBattleFormation::SideOffset : FBattleFormation::SideOffset;
+	return GetArenaCenterLocation() + FVector(FallbackX, 0.0, 130.0);
+}
+
+FVector ABattleDirector::GetOpposingSideCenterLocation(EBattleSide Side) const
+{
+	return GetSideCenterLocation(Side == EBattleSide::Party ? EBattleSide::Enemy : EBattleSide::Party);
+}

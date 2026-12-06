@@ -32,6 +32,8 @@ public:
 	int32 GetCurrentBeat() const { return CurrentBeat; }
 	int32 NumLanded() const { return Landed; }
 	int32 GetCounterBeatIndex() const { return CounterBeatIndex; }
+	const FChainStrikeDefinition& GetDefinition() const { return Definition; }
+	const FTimingSettings& GetTiming() const { return Timing; }
 
 private:
 	FBeatJudgement JudgeCurrent(EBeatResult Result);

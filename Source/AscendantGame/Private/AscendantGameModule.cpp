@@ -1,3 +1,16 @@
 #include "Modules/ModuleManager.h"
+#include "AscendantLog.h"
+#include "UI/BattleText.h"
 
-IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, AscendantGame, "Ascendant");
+DEFINE_LOG_CATEGORY(LogAscendant);
+
+class FAscendantGameModule : public FDefaultGameModuleImpl
+{
+public:
+	virtual void StartupModule() override
+	{
+		BattleText::RegisterStringTable();
+	}
+};
+
+IMPLEMENT_PRIMARY_GAME_MODULE(FAscendantGameModule, AscendantGame, "Ascendant");
