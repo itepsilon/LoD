@@ -68,14 +68,14 @@ LoD/
 
 ### 3.2 BattleCore (pure C++)
 - Depends only on UE `Core` (containers, math, `FRandomStream`). No `UObject` actors, no rendering.
-- **Input:** commands (`SelectAttack(ChainStrikeId, Target)`, `Defend`, `Ascend`, `StrikePress(TimeSeconds)`, `PresentationFinished`).
+- **Input:** commands (`Attack(Target)`, `Defend`, `Ascend`, `StrikePress(TimeSeconds)`, `AdvanceTime(TimeSeconds)`). Enemy turns resolve instantly inside the core; the core never waits for presentation.
 - **Output:** an ordered queue of events (`BattleStarted`, `TurnStarted`, `ChainStrikeBegan`, `BeatJudged{Perfect|Good|Miss}`, `DamageDealt`, `SpiritChanged`, `CounterBeatTriggered`, `Ascended`, `AscensionEnded`, `CombatantDefeated`, `Victory`, `Defeat`).
 - Commands return a result (`Ok` / error code). Invalid commands never crash or mutate state.
 - Deterministic given a seed.
 
 ### 3.3 AscendantGame (Unreal)
 - `ABattleDirector` owns one `BattleCore` instance, feeds it commands, drains events, and plays them sequentially.
-- After each event's presentation completes, sends `PresentationFinished`. A safety timeout auto-advances if presentation never reports back.
+- Plays queued events one at a time; each event's presentation signals completion to the director (not the core). A safety timeout auto-advances if presentation never reports back. Strike time starts when the `ChainStrikeBegan`/`AscendedStrikeBegan` presentation starts.
 - Combatant actors, camera rig, and UMG widgets react to events only — they hold no rules.
 - Content defined as DataAssets: `UCombatantDefinition` (stats, Chain Strikes), `UChainStrikeDefinition` (beats), `UEnemyDefinition` (stats, AI weights, counter chance).
 
@@ -85,7 +85,7 @@ LoD/
 ## 4. Mechanics
 
 ### 4.1 Turn order — speed timeline
-- Each combatant accumulates initiative by `Speed` per tick; acts upon reaching a threshold of 100 (then reduced by 100). Faster units may act twice before slower ones. Ties broken by higher Speed, then party before enemies, then slot index.
+- Each combatant accumulates initiative by `Speed` per tick; acts upon reaching a threshold of 100 (then reduced by 100). Faster units may act twice before slower ones. When several are ready: highest initiative first, then higher Speed, then party before enemies, then lower slot index.
 - Turn-order preview (next 8 turns) is exposed for UI.
 
 ### 4.2 Party commands
@@ -103,7 +103,7 @@ Attack (Chain Strike) · Defend · Ascend (only when Spirit is full).
 
 ### 4.4 Spirit & Ascension
 - Spirit 0–100 (single level in prototype).
-- Ascend consumes 100 Spirit; transformed for 3 of that hero's turns: +stat boost (ATK/DEF ×1.5), Attack becomes **Ascended Strike**.
+- Ascend consumes 100 Spirit and the hero's current turn; the hero is then transformed for their next 3 turns: +stat boost (ATK/DEF ×1.5), Attack becomes **Ascended Strike**.
 - **Ascended Strike:** a needle sweeps a dial; up to 5 presses, each landing in a highlighted zone adds a hit (MoveMultiplier 0.8 per hit; no Spirit is gained while Ascended); a press outside a zone, or no press within one full sweep, ends the sequence.
 - Reverts automatically after the 3rd transformed turn resolves.
 
@@ -133,7 +133,7 @@ Victory screen (XP shown, not applied) or Defeat screen with Retry.
 - Presentation safety timeout prevents soft-locks.
 
 ## 7. Testing
-- **Unit tests** (UE Automation, run headless via command line) for BattleCore: timeline order, damage formula, beat judgment boundaries, Spirit gain, mastery thresholds, Ascension enter/exit, Defend, Counter Beat, victory/defeat, invalid-command rejection.
+- **Unit tests** (UE Automation Specs, run headless via `scripts/test.sh`, which launches `UnrealEditor-Cmd -game` because editor-mode headless runs crash in UE 5.8.4) for BattleCore: timeline order, damage formula, beat judgment boundaries, Spirit gain, mastery thresholds, Ascension enter/exit, Defend, Counter Beat, victory/defeat, invalid-command rejection.
 - **Scripted battle test:** full battle with fixed seed + scripted inputs → asserted final state.
 - **Manual playtest checklist:** timing-window feel, readability of prompts, camera clarity.
 
