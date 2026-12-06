@@ -55,7 +55,44 @@ TArray<int32> FBattleSimulation::PreviewTurnOrder(int32 Count) const
 
 ECommandResult FBattleSimulation::Attack(int32 TargetIndex)
 {
-	return ECommandResult::WrongPhase; // Implemented in Task 11
+	if (Phase != EBattlePhase::AwaitingCommand)
+	{
+		return ECommandResult::WrongPhase;
+	}
+	if (!Combatants.IsValidIndex(TargetIndex)
+		|| Combatants[TargetIndex].Setup.Side != EBattleSide::Enemy
+		|| !Combatants[TargetIndex].IsAlive())
+	{
+		return ECommandResult::InvalidTarget;
+	}
+
+	const FCombatantState& Attacker = Combatants[Active];
+	const FTimingSettings Timing = MakeTimingSettings();
+	StrikeTarget = TargetIndex;
+
+	if (Attacker.IsAscended())
+	{
+		DialRun.Emplace(Attacker.Setup.AscendedStrike, Timing, Settings.bAutoStrike);
+		Phase = EBattlePhase::AscendedStrike;
+		Emit(EBattleEventType::AscendedStrikeBegan, Active, TargetIndex, Attacker.Setup.AscendedStrike.MaxPresses);
+		return ECommandResult::Ok;
+	}
+
+	int32 CounterBeat = INDEX_NONE;
+	if (FBattleEnemyBrain::RollCounter(Combatants[TargetIndex].Setup.Behavior, Stream))
+	{
+		CounterBeat = FBattleEnemyBrain::ChooseCounterBeat(Attacker.Setup.ChainStrike.Beats.Num(), Stream);
+	}
+	ChainRun.Emplace(Attacker.Setup.ChainStrike, Timing, Settings.bAutoStrike, CounterBeat);
+	bCounterPending = false;
+	Phase = EBattlePhase::ChainStrike;
+	Emit(EBattleEventType::ChainStrikeBegan, Active, TargetIndex, Attacker.Setup.ChainStrike.Beats.Num());
+	if (CounterBeat != INDEX_NONE)
+	{
+		FBattleEvent& Scheduled = Emit(EBattleEventType::CounterBeatScheduled, TargetIndex, Active);
+		Scheduled.Index = CounterBeat;
+	}
+	return ECommandResult::Ok;
 }
 
 ECommandResult FBattleSimulation::Ascend()
@@ -65,12 +102,56 @@ ECommandResult FBattleSimulation::Ascend()
 
 ECommandResult FBattleSimulation::StrikePress(double Time)
 {
-	return ECommandResult::WrongPhase; // Implemented in Task 11
+	if (Phase == EBattlePhase::ChainStrike)
+	{
+		const TOptional<FBeatJudgement> Judgement = ChainRun->Press(Time);
+		if (Judgement.IsSet())
+		{
+			ProcessChainJudgements({ Judgement.GetValue() });
+		}
+		if (ChainRun->IsFinished())
+		{
+			FinishChainStrike();
+		}
+		return ECommandResult::Ok;
+	}
+	if (Phase == EBattlePhase::AscendedStrike)
+	{
+		const TOptional<FDialJudgement> Judgement = DialRun->Press(Time);
+		if (Judgement.IsSet())
+		{
+			ProcessDialJudgements({ Judgement.GetValue() });
+		}
+		if (DialRun->IsFinished())
+		{
+			FinishAscendedStrike();
+		}
+		return ECommandResult::Ok;
+	}
+	return ECommandResult::WrongPhase;
 }
 
 ECommandResult FBattleSimulation::AdvanceTime(double Time)
 {
-	return ECommandResult::WrongPhase; // Implemented in Task 11
+	if (Phase == EBattlePhase::ChainStrike)
+	{
+		ProcessChainJudgements(ChainRun->Tick(Time));
+		if (ChainRun->IsFinished())
+		{
+			FinishChainStrike();
+		}
+		return ECommandResult::Ok;
+	}
+	if (Phase == EBattlePhase::AscendedStrike)
+	{
+		ProcessDialJudgements(DialRun->Tick(Time));
+		if (DialRun->IsFinished())
+		{
+			FinishAscendedStrike();
+		}
+		return ECommandResult::Ok;
+	}
+	return ECommandResult::WrongPhase;
 }
 
 ECommandResult FBattleSimulation::Defend()
@@ -286,4 +367,106 @@ void FBattleSimulation::EndPartyTurn(bool bCountAscensionTurn)
 		return;
 	}
 	BeginNextTurn();
+}
+
+void FBattleSimulation::AddSpirit(int32 Index, int32 Amount)
+{
+	FCombatantState& Hero = Combatants[Index];
+	if (Amount <= 0 || Hero.IsAscended())
+	{
+		return;
+	}
+	const int32 NewSpirit = FMath::Min(BattleRules::MaxSpirit, Hero.Spirit + Amount);
+	if (NewSpirit != Hero.Spirit)
+	{
+		Hero.Spirit = NewSpirit;
+		Emit(EBattleEventType::SpiritChanged, Index, INDEX_NONE, NewSpirit);
+	}
+}
+
+void FBattleSimulation::ProcessChainJudgements(const TArray<FBeatJudgement>& Judgements)
+{
+	for (const FBeatJudgement& Judgement : Judgements)
+	{
+		FBattleEvent& Judged = Emit(EBattleEventType::BeatJudged, Active, StrikeTarget);
+		Judged.BeatResult = Judgement.Result;
+		Judged.bFlag = Judgement.bCounterBeat;
+		Judged.Index = Judgement.BeatIndex;
+
+		if (Judgement.Result == EBeatResult::Miss)
+		{
+			bCounterPending = Judgement.bCounterBeat;
+			continue;
+		}
+
+		const FCombatantState& Attacker = Combatants[Active];
+		const FBeatDefinition& Beat = Attacker.Setup.ChainStrike.Beats[Judgement.BeatIndex];
+		const int32 Level = FBattleMastery::LevelForCompletions(Attacker.ChainStrikeCompletions);
+		const float MoveMultiplier = Beat.DamageMultiplier * (1.0f + FBattleMastery::BonusForLevel(Level));
+		const float QualityMultiplier = (Judgement.Result == EBeatResult::Perfect)
+			? BattleRules::PerfectQualityMultiplier
+			: BattleRules::GoodQualityMultiplier;
+
+		if (Combatants[StrikeTarget].IsAlive())
+		{
+			ApplyDamage(Active, StrikeTarget, ComputeDamage(Active, StrikeTarget, MoveMultiplier, QualityMultiplier));
+		}
+		AddSpirit(Active, FBattleMastery::SpiritForBeat(Beat.SpiritGain, Judgement.Result, Level));
+	}
+}
+
+void FBattleSimulation::FinishChainStrike()
+{
+	const bool bComplete = ChainRun->IsComplete();
+	const int32 Landed = ChainRun->NumLanded();
+
+	if (bCounterPending && Combatants[StrikeTarget].IsAlive() && Combatants[Active].IsAlive())
+	{
+		ApplyDamage(StrikeTarget, Active,
+			ComputeDamage(StrikeTarget, Active, BattleRules::EnemyBasicMultiplier, BattleRules::GoodQualityMultiplier));
+	}
+
+	FBattleEvent& Ended = Emit(EBattleEventType::ChainStrikeEnded, Active, StrikeTarget, Landed);
+	Ended.bFlag = bComplete;
+
+	if (bComplete)
+	{
+		FCombatantState& Attacker = Combatants[Active];
+		const int32 OldLevel = FBattleMastery::LevelForCompletions(Attacker.ChainStrikeCompletions);
+		++Attacker.ChainStrikeCompletions;
+		const int32 NewLevel = FBattleMastery::LevelForCompletions(Attacker.ChainStrikeCompletions);
+		if (NewLevel > OldLevel)
+		{
+			Emit(EBattleEventType::MasteryLevelUp, Active, INDEX_NONE, NewLevel);
+		}
+	}
+
+	ChainRun.Reset();
+	bCounterPending = false;
+	StrikeTarget = INDEX_NONE;
+	EndPartyTurn(true);
+}
+
+void FBattleSimulation::ProcessDialJudgements(const TArray<FDialJudgement>& Judgements)
+{
+	for (const FDialJudgement& Judgement : Judgements)
+	{
+		FBattleEvent& Judged = Emit(EBattleEventType::DialJudged, Active, StrikeTarget);
+		Judged.bFlag = Judgement.bHit;
+		Judged.Index = Judgement.PressIndex;
+
+		if (Judgement.bHit && Combatants[StrikeTarget].IsAlive())
+		{
+			const float MoveMultiplier = Combatants[Active].Setup.AscendedStrike.MoveMultiplier;
+			ApplyDamage(Active, StrikeTarget, ComputeDamage(Active, StrikeTarget, MoveMultiplier, BattleRules::GoodQualityMultiplier));
+		}
+	}
+}
+
+void FBattleSimulation::FinishAscendedStrike()
+{
+	Emit(EBattleEventType::AscendedStrikeEnded, Active, StrikeTarget, DialRun->NumHits());
+	DialRun.Reset();
+	StrikeTarget = INDEX_NONE;
+	EndPartyTurn(true);
 }
