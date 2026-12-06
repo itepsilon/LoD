@@ -1,0 +1,533 @@
+#include "Arena/BattleCombatantActor.h"
+#include "Arena/BattleFormation.h"
+#include "Animation/AnimSequence.h"
+#include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	UMaterialInterface* ResolveCombatantGreyboxMaterial(UMaterialInterface* Fallback)
+	{
+		static const FString GreyboxPackage(TEXT("/Game/Greybox/M_Greybox"));
+		if (FPackageName::DoesPackageExist(GreyboxPackage))
+		{
+			if (UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Greybox/M_Greybox.M_Greybox")))
+			{
+				return Loaded;
+			}
+		}
+		return Fallback;
+	}
+}
+
+ABattleCombatantActor::ABattleCombatantActor()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
+	SetRootComponent(SceneRoot);
+
+	VisualRoot = CreateDefaultSubobject<USceneComponent>(TEXT("VisualRoot"));
+	VisualRoot->SetupAttachment(SceneRoot);
+
+	ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	ConstructorHelpers::FObjectFinder<UStaticMesh> ConeFinder(TEXT("/Engine/BasicShapes/Cone.Cone"));
+	ConstructorHelpers::FObjectFinder<UMaterialInterface> BasicMatFinder(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+
+	CubeMesh = CubeFinder.Object;
+	CylinderMesh = CylinderFinder.Object;
+	SphereMesh = SphereFinder.Object;
+	ConeMesh = ConeFinder.Object;
+	FallbackMaterial = BasicMatFinder.Object;
+
+	BodyMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BodyMesh"));
+	BodyMesh->SetupAttachment(VisualRoot);
+	BodyMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	HeadMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeadMesh"));
+	HeadMesh->SetupAttachment(VisualRoot);
+	HeadMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	ShieldMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ShieldMesh"));
+	ShieldMesh->SetupAttachment(VisualRoot);
+	if (CubeMesh)
+	{
+		ShieldMesh->SetStaticMesh(CubeMesh);
+	}
+	ShieldMesh->SetRelativeLocation(FVector(42.0, 0.0, 80.0));
+	ShieldMesh->SetRelativeScale3D(FVector(0.10, 0.75, 0.95));
+	ShieldMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ShieldMesh->SetVisibility(false);
+
+	BurstMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BurstMesh"));
+	BurstMesh->SetupAttachment(SceneRoot);
+	if (SphereMesh)
+	{
+		BurstMesh->SetStaticMesh(SphereMesh);
+	}
+	BurstMesh->SetRelativeLocation(FVector(0.0, 0.0, 95.0));
+	BurstMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BurstMesh->SetCastShadow(false);
+	BurstMesh->SetVisibility(false);
+
+	SkeletalComp = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("SkeletalComp"));
+	SkeletalComp->SetupAttachment(VisualRoot);
+	SkeletalComp->SetRelativeRotation(FRotator(0.0, -90.0, 0.0));
+	SkeletalComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SkeletalComp->SetVisibility(false);
+}
+
+void ABattleCombatantActor::InitializeCombatant(int32 InCombatantIndex, EBattleSide InSide, const FCombatantVisualSpec& Visual, const FTransform& InHome)
+{
+	CombatantIndex = InCombatantIndex;
+	Side = InSide;
+	HomeTransform = InHome;
+	BaseTint = Visual.Tint;
+	BaseScale = FMath::Max(0.1f, Visual.Scale);
+
+	SetActorTransform(HomeTransform);
+	SetActorHiddenInGame(false);
+	CustomTimeDilation = 1.0f;
+
+	bMoving = false;
+	bLunging = false;
+	bJabbing = false;
+	bFlinching = false;
+	bIsDefending = false;
+	bIsAscended = false;
+	bDefeated = false;
+	bCelebrating = false;
+	bBurstActive = false;
+	HitFlashRemaining = 0.0f;
+	HitStopRemaining = 0.0f;
+
+	BuildVisualGeometry(Visual);
+	RefreshMaterialParameters();
+}
+
+void ABattleCombatantActor::BuildVisualGeometry(const FCombatantVisualSpec& Visual)
+{
+	DynamicMaterials.Reset();
+	VisualRoot->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+	VisualRoot->SetRelativeScale3D(FVector(BaseScale));
+	ShieldMesh->SetVisibility(false);
+	BurstMesh->SetVisibility(false);
+
+	UMaterialInterface* BaseMaterial = ResolveCombatantGreyboxMaterial(FallbackMaterial);
+
+	auto MakeMid = [this, BaseMaterial](UMeshComponent* TargetComp) -> UMaterialInstanceDynamic*
+	{
+		if (!TargetComp || !BaseMaterial)
+		{
+			return nullptr;
+		}
+		UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+		if (Mid)
+		{
+			TargetComp->SetMaterial(0, Mid);
+		}
+		return Mid;
+	};
+
+	if (UMaterialInstanceDynamic* ShieldMid = MakeMid(ShieldMesh))
+	{
+		const FLinearColor ShieldColor(0.35f, 0.65f, 0.95f);
+		ShieldMid->SetVectorParameterValue(TEXT("BaseColor"), ShieldColor);
+		ShieldMid->SetVectorParameterValue(TEXT("Color"), ShieldColor);
+		ShieldMid->SetVectorParameterValue(TEXT("EmissiveColor"), ShieldColor);
+		ShieldMid->SetScalarParameterValue(TEXT("EmissiveStrength"), 0.8f);
+	}
+
+	BurstMaterial = MakeMid(BurstMesh);
+	if (BurstMaterial)
+	{
+		const FLinearColor BurstColor(1.0f, 0.85f, 0.35f);
+		BurstMaterial->SetVectorParameterValue(TEXT("BaseColor"), BurstColor);
+		BurstMaterial->SetVectorParameterValue(TEXT("Color"), BurstColor);
+		BurstMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), BurstColor);
+		BurstMaterial->SetScalarParameterValue(TEXT("EmissiveStrength"), 4.0f);
+	}
+
+	USkeletalMesh* LoadedSkeletal = Visual.SkeletalMesh.IsNull() ? nullptr : Visual.SkeletalMesh.LoadSynchronous();
+	if (LoadedSkeletal)
+	{
+		BodyMesh->SetVisibility(false);
+		HeadMesh->SetVisibility(false);
+		SkeletalComp->SetSkeletalMeshAsset(LoadedSkeletal);
+		SkeletalComp->SetVisibility(true);
+		if (!Visual.IdleAnimation.IsNull())
+		{
+			if (UAnimSequence* LoadedIdle = Visual.IdleAnimation.LoadSynchronous())
+			{
+				SkeletalComp->PlayAnimation(LoadedIdle, true);
+			}
+		}
+		FocusHeight = 140.0f * BaseScale;
+		return;
+	}
+
+	SkeletalComp->SetVisibility(false);
+	BodyMesh->SetVisibility(true);
+	HeadMesh->SetVisibility(true);
+	HeadMesh->SetRelativeRotation(FRotator::ZeroRotator);
+
+	switch (Visual.Shape)
+	{
+	case EGreyboxShape::Brute:
+		if (CubeMesh)
+		{
+			BodyMesh->SetStaticMesh(CubeMesh);
+		}
+		BodyMesh->SetRelativeLocation(FVector(0.0, 0.0, 75.0));
+		BodyMesh->SetRelativeScale3D(FVector(1.10, 1.25, 1.50));
+
+		if (SphereMesh)
+		{
+			HeadMesh->SetStaticMesh(SphereMesh);
+		}
+		HeadMesh->SetRelativeLocation(FVector(15.0, 0.0, 168.0));
+		HeadMesh->SetRelativeScale3D(FVector(0.36, 0.36, 0.36));
+		FocusHeight = 145.0f * BaseScale;
+		break;
+
+	case EGreyboxShape::Wisp:
+		if (SphereMesh)
+		{
+			BodyMesh->SetStaticMesh(SphereMesh);
+		}
+		BodyMesh->SetRelativeLocation(FVector(0.0, 0.0, 125.0));
+		BodyMesh->SetRelativeScale3D(FVector(0.65, 0.65, 0.65));
+
+		if (ConeMesh)
+		{
+			HeadMesh->SetStaticMesh(ConeMesh);
+		}
+		HeadMesh->SetRelativeLocation(FVector(0.0, 0.0, 68.0));
+		HeadMesh->SetRelativeRotation(FRotator(180.0, 0.0, 0.0));
+		HeadMesh->SetRelativeScale3D(FVector(0.45, 0.45, 0.80));
+		FocusHeight = 125.0f * BaseScale;
+		break;
+
+	case EGreyboxShape::Humanoid:
+	default:
+		if (CylinderMesh)
+		{
+			BodyMesh->SetStaticMesh(CylinderMesh);
+		}
+		BodyMesh->SetRelativeLocation(FVector(0.0, 0.0, 65.0));
+		BodyMesh->SetRelativeScale3D(FVector(0.55, 0.55, 1.30));
+
+		if (SphereMesh)
+		{
+			HeadMesh->SetStaticMesh(SphereMesh);
+		}
+		HeadMesh->SetRelativeLocation(FVector(0.0, 0.0, 155.0));
+		HeadMesh->SetRelativeScale3D(FVector(0.42, 0.42, 0.42));
+		FocusHeight = 135.0f * BaseScale;
+		break;
+	}
+
+	if (UMaterialInstanceDynamic* BodyMid = MakeMid(BodyMesh))
+	{
+		DynamicMaterials.Add(BodyMid);
+	}
+	if (UMaterialInstanceDynamic* HeadMid = MakeMid(HeadMesh))
+	{
+		DynamicMaterials.Add(HeadMid);
+	}
+}
+
+void ABattleCombatantActor::RefreshMaterialParameters()
+{
+	const bool bFlashing = HitFlashRemaining > 0.0f;
+	const FLinearColor DisplayColor = bFlashing ? FLinearColor::White : BaseTint;
+
+	FLinearColor EmissiveColor = FLinearColor::Black;
+	float EmissiveStrength = 0.0f;
+	if (bFlashing)
+	{
+		EmissiveColor = FLinearColor(1.0f, 0.55f, 0.45f);
+		EmissiveStrength = 3.0f;
+	}
+	else if (bIsAscended)
+	{
+		EmissiveColor = FLinearColor::LerpUsingHSV(BaseTint, FLinearColor(1.0f, 0.85f, 0.35f), 0.6f);
+		EmissiveStrength = 2.6f;
+	}
+
+	for (UMaterialInstanceDynamic* Mid : DynamicMaterials)
+	{
+		if (Mid)
+		{
+			Mid->SetVectorParameterValue(TEXT("BaseColor"), DisplayColor);
+			Mid->SetVectorParameterValue(TEXT("Color"), DisplayColor);
+			Mid->SetVectorParameterValue(TEXT("EmissiveColor"), EmissiveColor);
+			Mid->SetScalarParameterValue(TEXT("EmissiveStrength"), EmissiveStrength);
+		}
+	}
+}
+
+void ABattleCombatantActor::TriggerCue(EBattleVisualCue Cue)
+{
+	if (!HasAnyFlags(RF_ClassDefaultObject) && GetWorld() && GetWorld()->HasBegunPlay())
+	{
+		BP_OnVisualCue(Cue);
+	}
+}
+
+int32 ABattleCombatantActor::GetCombatantIndex() const
+{
+	return CombatantIndex;
+}
+
+EBattleSide ABattleCombatantActor::GetSide() const
+{
+	return Side;
+}
+
+FVector ABattleCombatantActor::GetFocusLocation() const
+{
+	return GetActorLocation() + FVector(0.0, 0.0, FocusHeight);
+}
+
+FVector ABattleCombatantActor::GetHomeLocation() const
+{
+	return HomeTransform.GetLocation();
+}
+
+void ABattleCombatantActor::MoveTo(const FVector& Location, float Duration)
+{
+	if (Duration <= 0.0f)
+	{
+		bMoving = false;
+		SetActorLocation(Location);
+		return;
+	}
+	MoveStart = GetActorLocation();
+	MoveTarget = Location;
+	MoveDuration = Duration;
+	MoveElapsed = 0.0f;
+	bMoving = true;
+}
+
+void ABattleCombatantActor::ReturnHome(float Duration)
+{
+	MoveTo(HomeTransform.GetLocation(), Duration);
+}
+
+void ABattleCombatantActor::PlayLunge(const FVector& TowardLocation, float Duration)
+{
+	const FVector Delta = TowardLocation - GetActorLocation();
+	LungeOffsetWorld = Delta.GetSafeNormal() * FMath::Min(220.0, Delta.Size() * 0.45);
+	LungeDuration = FMath::Max(0.05f, Duration);
+	LungeElapsed = 0.0f;
+	bLunging = true;
+	TriggerCue(EBattleVisualCue::Attack);
+}
+
+void ABattleCombatantActor::PlayStrikeJab()
+{
+	JabElapsed = 0.0f;
+	bJabbing = true;
+	TriggerCue(EBattleVisualCue::Attack);
+}
+
+void ABattleCombatantActor::PlayHitReaction(bool bHeavy)
+{
+	bFlinching = true;
+	FlinchElapsed = 0.0f;
+	FlinchDuration = bHeavy ? 0.34f : 0.22f;
+	FlinchMagnitude = bHeavy ? 30.0f : 16.0f;
+	HitFlashRemaining = 0.12f;
+	RefreshMaterialParameters();
+	TriggerCue(EBattleVisualCue::Hit);
+}
+
+void ABattleCombatantActor::SetDefending(bool bDefending)
+{
+	bIsDefending = bDefending;
+	ShieldMesh->SetVisibility(bDefending);
+	if (bDefending)
+	{
+		TriggerCue(EBattleVisualCue::Defend);
+	}
+}
+
+void ABattleCombatantActor::SetAscended(bool bAscended)
+{
+	const bool bWasAscended = bIsAscended;
+	bIsAscended = bAscended;
+	RefreshMaterialParameters();
+
+	if (bAscended && !bWasAscended)
+	{
+		bBurstActive = true;
+		BurstElapsed = 0.0f;
+		BurstMesh->SetRelativeScale3D(FVector(0.4));
+		BurstMesh->SetVisibility(true);
+		TriggerCue(EBattleVisualCue::Ascend);
+	}
+	else if (!bAscended && bWasAscended)
+	{
+		bBurstActive = false;
+		BurstMesh->SetVisibility(false);
+		TriggerCue(EBattleVisualCue::AscensionEnd);
+	}
+}
+
+void ABattleCombatantActor::PlayDefeat()
+{
+	bDefeated = true;
+	DefeatElapsed = 0.0f;
+	bIsDefending = false;
+	ShieldMesh->SetVisibility(false);
+	TriggerCue(EBattleVisualCue::Defeat);
+}
+
+void ABattleCombatantActor::PlayVictory()
+{
+	if (!bDefeated)
+	{
+		bCelebrating = true;
+		VictoryElapsed = 0.0f;
+		TriggerCue(EBattleVisualCue::Victory);
+	}
+}
+
+void ABattleCombatantActor::ApplyHitStop(float RealSeconds)
+{
+	if (RealSeconds <= 0.0f)
+	{
+		return;
+	}
+	HitStopRemaining = FMath::Max(HitStopRemaining, RealSeconds);
+	CustomTimeDilation = 0.05f;
+}
+
+void ABattleCombatantActor::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (HitStopRemaining > 0.0f)
+	{
+		const float UndilatedDelta = (GetWorld() != nullptr) ? GetWorld()->GetDeltaSeconds() : DeltaSeconds;
+		HitStopRemaining = FMath::Max(0.0f, HitStopRemaining - UndilatedDelta);
+		if (HitStopRemaining <= 0.0f)
+		{
+			CustomTimeDilation = 1.0f;
+		}
+	}
+
+	if (bMoving)
+	{
+		MoveElapsed += DeltaSeconds;
+		const float Alpha = BattleMotion::EaseInOut(MoveElapsed / MoveDuration);
+		SetActorLocation(FMath::Lerp(MoveStart, MoveTarget, Alpha));
+		if (MoveElapsed >= MoveDuration)
+		{
+			SetActorLocation(MoveTarget);
+			bMoving = false;
+		}
+	}
+
+	if (HitFlashRemaining > 0.0f)
+	{
+		HitFlashRemaining = FMath::Max(0.0f, HitFlashRemaining - DeltaSeconds);
+		if (HitFlashRemaining <= 0.0f)
+		{
+			RefreshMaterialParameters();
+		}
+	}
+
+	if (bBurstActive)
+	{
+		BurstElapsed += DeltaSeconds;
+		const float BurstAlpha = FMath::Clamp(BurstElapsed / BurstDuration, 0.0f, 1.0f);
+		BurstMesh->SetRelativeScale3D(FVector(FMath::Lerp(0.4f, 3.2f, BurstAlpha)));
+		if (BurstMaterial)
+		{
+			BurstMaterial->SetScalarParameterValue(TEXT("EmissiveStrength"), FMath::Lerp(4.5f, 0.0f, BurstAlpha));
+		}
+		if (BurstElapsed >= BurstDuration)
+		{
+			bBurstActive = false;
+			BurstMesh->SetVisibility(false);
+		}
+	}
+
+	FVector LocalOffset = FVector::ZeroVector;
+	FRotator LocalRotation = FRotator::ZeroRotator;
+	const float AscendMultiplier = bIsAscended ? 1.15f : 1.0f;
+	FVector LocalScale(BaseScale * AscendMultiplier);
+
+	if (bIsDefending)
+	{
+		LocalOffset.Z -= 16.0f;
+		LocalScale.Z *= 0.88f;
+	}
+
+	if (bLunging)
+	{
+		LungeElapsed += DeltaSeconds;
+		const float Alpha = BattleMotion::LungeAlpha(LungeElapsed, LungeDuration);
+		LocalOffset += GetActorTransform().InverseTransformVectorNoScale(LungeOffsetWorld) * Alpha;
+		if (LungeElapsed >= LungeDuration)
+		{
+			bLunging = false;
+		}
+	}
+
+	if (bJabbing)
+	{
+		JabElapsed += DeltaSeconds;
+		const float Alpha = BattleMotion::LungeAlpha(JabElapsed, JabDuration);
+		LocalOffset.X += 42.0f * Alpha;
+		if (JabElapsed >= JabDuration)
+		{
+			bJabbing = false;
+		}
+	}
+
+	if (bFlinching)
+	{
+		FlinchElapsed += DeltaSeconds;
+		const float Shake = BattleMotion::FlinchOffset(FlinchElapsed, FlinchDuration);
+		LocalOffset.X -= FMath::Abs(Shake) * FlinchMagnitude * 0.6f;
+		LocalOffset.Y += Shake * FlinchMagnitude;
+		if (FlinchElapsed >= FlinchDuration)
+		{
+			bFlinching = false;
+		}
+	}
+
+	if (bCelebrating)
+	{
+		VictoryElapsed += DeltaSeconds;
+		LocalOffset.Z += FMath::Abs(FMath::Sin(VictoryElapsed * 5.0f)) * 22.0f;
+	}
+
+	if (bDefeated)
+	{
+		DefeatElapsed += DeltaSeconds;
+		const float Alpha = BattleMotion::EaseInOut(DefeatElapsed / DefeatDuration);
+		LocalRotation.Pitch = -85.0f * Alpha;
+		LocalOffset.Z -= 45.0f * Alpha;
+		if (DefeatElapsed >= DefeatDuration)
+		{
+			SetActorHiddenInGame(true);
+		}
+	}
+
+	VisualRoot->SetRelativeLocationAndRotation(LocalOffset, LocalRotation);
+	VisualRoot->SetRelativeScale3D(LocalScale);
+}
