@@ -16,6 +16,10 @@ namespace BattleSimTestHelpers
 
 	inline int32 FindFirst(const TArray<FBattleEvent>& Events, EBattleEventType Type, int32 StartIndex = 0)
 	{
+		if (StartIndex < 0)
+		{
+			return INDEX_NONE;
+		}
 		for (int32 Index = StartIndex; Index < Events.Num(); ++Index)
 		{
 			if (Events[Index].Type == Type)

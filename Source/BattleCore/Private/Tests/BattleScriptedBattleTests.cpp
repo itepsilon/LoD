@@ -152,7 +152,7 @@ void FBattleScriptedBattleSpec::Define()
 		TestTrue(TEXT("same outcome"), FirstPhase == SecondPhase);
 	});
 
-	It(TEXT("processes commands within the 0.1 ms budget"), [this]()
+	It(TEXT("processes commands within the 100 us budget"), [this]()
 	{
 		int32 TotalCalls = 0;
 		const double StartSeconds = FPlatformTime::Seconds();

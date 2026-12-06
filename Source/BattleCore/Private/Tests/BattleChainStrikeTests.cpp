@@ -83,6 +83,24 @@ void FBattleChainStrikeSpec::Define()
 		TestTrue(TEXT("first not counter"), First.IsSet() && !First->bCounterBeat);
 		TestTrue(TEXT("second counter"), Second.IsSet() && Second->bCounterBeat);
 	});
+
+	It(TEXT("keeps a beat alive at the exact latency-shifted window end during Tick"), [this]()
+	{
+		FChainStrikeDefinition Chain;
+		Chain.Id = FName(TEXT("EpsilonChain"));
+		FBeatDefinition& Beat = Chain.Beats.AddDefaulted_GetRef();
+		Beat.TargetTime = 0.3;
+		Beat.PerfectWindow = 0.05;
+		Beat.GoodWindow = 0.1;
+		FTimingSettings Laggy;
+		Laggy.InputLatencyOffset = 0.05;
+
+		FChainStrikeRun Run(Chain, Laggy, false);
+		TestEqual(TEXT("tick at boundary does not expire"), Run.Tick(0.45).Num(), 0);
+		TestFalse(TEXT("still running"), Run.IsFinished());
+		const TOptional<FBeatJudgement> Judged = Run.Press(0.45);
+		TestTrue(TEXT("press at boundary is Good"), Judged.IsSet() && Judged->Result == EBeatResult::Good);
+	});
 }
 
 #endif

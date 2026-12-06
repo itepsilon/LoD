@@ -12,21 +12,21 @@ namespace
 		for (int32 BeatIndex = 0; BeatIndex < Chain.Beats.Num(); ++BeatIndex)
 		{
 			const FBeatDefinition& Beat = Chain.Beats[BeatIndex];
-			if (Beat.TargetTime < 0.0)
+			if (!FMath::IsFinite(Beat.TargetTime) || Beat.TargetTime < 0.0)
 			{
-				OutErrors.Add(FString::Printf(TEXT("%s: beat %d TargetTime must not be negative"), *Label, BeatIndex));
+				OutErrors.Add(FString::Printf(TEXT("%s: beat %d TargetTime must be finite and not negative"), *Label, BeatIndex));
 			}
-			if (Beat.PerfectWindow <= 0.0)
+			if (!FMath::IsFinite(Beat.PerfectWindow) || Beat.PerfectWindow <= 0.0)
 			{
-				OutErrors.Add(FString::Printf(TEXT("%s: beat %d PerfectWindow must be greater than 0"), *Label, BeatIndex));
+				OutErrors.Add(FString::Printf(TEXT("%s: beat %d PerfectWindow must be finite and greater than 0"), *Label, BeatIndex));
 			}
-			if (Beat.PerfectWindow > Beat.GoodWindow)
+			if (!FMath::IsFinite(Beat.GoodWindow) || (FMath::IsFinite(Beat.PerfectWindow) && Beat.PerfectWindow > Beat.GoodWindow))
 			{
-				OutErrors.Add(FString::Printf(TEXT("%s: beat %d PerfectWindow must not exceed GoodWindow"), *Label, BeatIndex));
+				OutErrors.Add(FString::Printf(TEXT("%s: beat %d PerfectWindow must not exceed GoodWindow and GoodWindow must be finite"), *Label, BeatIndex));
 			}
-			if (Beat.DamageMultiplier <= 0.0f)
+			if (!FMath::IsFinite(Beat.DamageMultiplier) || Beat.DamageMultiplier <= 0.0f)
 			{
-				OutErrors.Add(FString::Printf(TEXT("%s: beat %d DamageMultiplier must be greater than 0"), *Label, BeatIndex));
+				OutErrors.Add(FString::Printf(TEXT("%s: beat %d DamageMultiplier must be finite and greater than 0"), *Label, BeatIndex));
 			}
 			if (Beat.SpiritGain < 0)
 			{
@@ -35,11 +35,15 @@ namespace
 			if (BeatIndex > 0)
 			{
 				const FBeatDefinition& Previous = Chain.Beats[BeatIndex - 1];
-				const double PreviousEnd = Previous.TargetTime + Previous.GoodWindow * WindowScale;
-				const double CurrentStart = Beat.TargetTime - Beat.GoodWindow * WindowScale;
-				if (CurrentStart < PreviousEnd)
+				if (FMath::IsFinite(Previous.TargetTime) && FMath::IsFinite(Previous.GoodWindow)
+					&& FMath::IsFinite(Beat.TargetTime) && FMath::IsFinite(Beat.GoodWindow))
 				{
-					OutErrors.Add(FString::Printf(TEXT("%s: beat %d timing window overlaps beat %d"), *Label, BeatIndex, BeatIndex - 1));
+					const double PreviousEnd = Previous.TargetTime + Previous.GoodWindow * WindowScale;
+					const double CurrentStart = Beat.TargetTime - Beat.GoodWindow * WindowScale;
+					if (CurrentStart < PreviousEnd)
+					{
+						OutErrors.Add(FString::Printf(TEXT("%s: beat %d timing window overlaps beat %d"), *Label, BeatIndex, BeatIndex - 1));
+					}
 				}
 			}
 		}
@@ -47,7 +51,7 @@ namespace
 
 	void ValidateAscendedStrike(const FString& Label, const FAscendedStrikeDefinition& Dial, TArray<FString>& OutErrors)
 	{
-		if (Dial.SweepPeriod <= 0.0)
+		if (!FMath::IsFinite(Dial.SweepPeriod) || Dial.SweepPeriod <= 0.0)
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s: Ascended Strike SweepPeriod must be greater than 0"), *Label));
 		}
@@ -58,7 +62,8 @@ namespace
 		for (int32 ZoneIndex = 0; ZoneIndex < Dial.Zones.Num(); ++ZoneIndex)
 		{
 			const FDialZone& Zone = Dial.Zones[ZoneIndex];
-			if (Zone.Start < 0.0f || Zone.Start >= Zone.End || Zone.End > 1.0f)
+			if (!FMath::IsFinite(Zone.Start) || !FMath::IsFinite(Zone.End)
+				|| Zone.Start < 0.0f || Zone.Start >= Zone.End || Zone.End > 1.0f)
 			{
 				OutErrors.Add(FString::Printf(TEXT("%s: Ascended Strike zone %d must satisfy 0 <= Start < End <= 1"), *Label, ZoneIndex));
 			}
@@ -67,7 +72,7 @@ namespace
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s: Ascended Strike MaxPresses must be greater than 0"), *Label));
 		}
-		if (Dial.MoveMultiplier <= 0.0f)
+		if (!FMath::IsFinite(Dial.MoveMultiplier) || Dial.MoveMultiplier <= 0.0f)
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s: Ascended Strike MoveMultiplier must be greater than 0"), *Label));
 		}
@@ -75,15 +80,25 @@ namespace
 
 	void ValidateBehavior(const FString& Label, const FEnemyBehavior& Behavior, TArray<FString>& OutErrors)
 	{
-		if (Behavior.BasicWeight < 0.0f || Behavior.StrongWeight < 0.0f || Behavior.BuffWeight < 0.0f)
+		const bool bWeightsFinite = FMath::IsFinite(Behavior.BasicWeight)
+			&& FMath::IsFinite(Behavior.StrongWeight)
+			&& FMath::IsFinite(Behavior.BuffWeight);
+		if (!bWeightsFinite)
 		{
-			OutErrors.Add(FString::Printf(TEXT("%s: enemy action weights must not be negative"), *Label));
+			OutErrors.Add(FString::Printf(TEXT("%s: enemy action weights must be finite"), *Label));
 		}
-		if (Behavior.BasicWeight + Behavior.StrongWeight + Behavior.BuffWeight <= 0.0f)
+		else
 		{
-			OutErrors.Add(FString::Printf(TEXT("%s: enemy action weights must sum to more than 0"), *Label));
+			if (Behavior.BasicWeight < 0.0f || Behavior.StrongWeight < 0.0f || Behavior.BuffWeight < 0.0f)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: enemy action weights must not be negative"), *Label));
+			}
+			if (Behavior.BasicWeight + Behavior.StrongWeight + Behavior.BuffWeight <= 0.0f)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: enemy action weights must sum to more than 0"), *Label));
+			}
 		}
-		if (Behavior.CounterChance < 0.0f || Behavior.CounterChance > 1.0f)
+		if (!FMath::IsFinite(Behavior.CounterChance) || Behavior.CounterChance < 0.0f || Behavior.CounterChance > 1.0f)
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s: CounterChance must be between 0 and 1"), *Label));
 		}
@@ -94,7 +109,8 @@ bool FBattleSetupValidator::Validate(const FBattleSetup& Setup, TArray<FString>&
 {
 	OutErrors.Reset();
 
-	if (FMath::Abs(Setup.Settings.InputLatencyOffset) > BattleRules::MaxInputLatencyOffset)
+	if (!FMath::IsFinite(Setup.Settings.InputLatencyOffset)
+		|| FMath::Abs(Setup.Settings.InputLatencyOffset) > BattleRules::MaxInputLatencyOffset)
 	{
 		OutErrors.Add(FString::Printf(TEXT("InputLatencyOffset %.3f must be within +/-%.3f seconds"),
 			Setup.Settings.InputLatencyOffset, BattleRules::MaxInputLatencyOffset));

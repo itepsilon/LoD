@@ -57,7 +57,7 @@ void FBattleBeatJudgeSpec::Define()
 		TestTrue(TEXT("on-time press becomes good"), FBattleBeatJudge::Judge(Beat, 1.0, Laggy) == EBeatResult::Good);
 	});
 
-	It(TEXT("widens windows by 1.5x with Timing Assist"), [this]()
+	It(TEXT("widens windows by 150 percent with Timing Assist"), [this]()
 	{
 		FTimingSettings Assisted;
 		Assisted.bTimingAssist = true;

@@ -2,6 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "Tests/BattleTestFlags.h"
 #include "Tests/BattleTestFixtures.h"
+#include <limits>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -128,6 +129,33 @@ void FBattleSetupValidatorSpec::Define()
 		TArray<FString> ValidationErrors;
 		TestFalse(TEXT("valid"), FBattleSetupValidator::Validate(BattleSetup, ValidationErrors));
 		TestTrue(TEXT("message"), AnyContains(ValidationErrors, TEXT("zone 0")));
+	});
+
+	It(TEXT("rejects NaN InputLatencyOffset"), [this]()
+	{
+		FBattleSetup BattleSetup = MakeOneVsOne();
+		BattleSetup.Settings.InputLatencyOffset = std::numeric_limits<double>::quiet_NaN();
+		TArray<FString> ValidationErrors;
+		TestFalse(TEXT("valid"), FBattleSetupValidator::Validate(BattleSetup, ValidationErrors));
+		TestTrue(TEXT("message"), AnyContains(ValidationErrors, TEXT("InputLatencyOffset")));
+	});
+
+	It(TEXT("rejects positive infinity SweepPeriod"), [this]()
+	{
+		FBattleSetup BattleSetup = MakeOneVsOne();
+		BattleSetup.Combatants[0].AscendedStrike.SweepPeriod = std::numeric_limits<double>::infinity();
+		TArray<FString> ValidationErrors;
+		TestFalse(TEXT("valid"), FBattleSetupValidator::Validate(BattleSetup, ValidationErrors));
+		TestTrue(TEXT("message"), AnyContains(ValidationErrors, TEXT("SweepPeriod")));
+	});
+
+	It(TEXT("rejects NaN enemy BasicWeight"), [this]()
+	{
+		FBattleSetup BattleSetup = MakeOneVsOne();
+		BattleSetup.Combatants[1].Behavior.BasicWeight = std::numeric_limits<float>::quiet_NaN();
+		TArray<FString> ValidationErrors;
+		TestFalse(TEXT("valid"), FBattleSetupValidator::Validate(BattleSetup, ValidationErrors));
+		TestTrue(TEXT("message"), AnyContains(ValidationErrors, TEXT("weights")));
 	});
 }
 

@@ -6,6 +6,10 @@
 
 ECommandResult FBattleSimulation::Start(const FBattleSetup& Setup, TArray<FString>* OutErrors)
 {
+	if (OutErrors)
+	{
+		OutErrors->Reset();
+	}
 	TArray<FString> ValidationErrors;
 	if (!FBattleSetupValidator::Validate(Setup, ValidationErrors))
 	{
@@ -142,7 +146,7 @@ ECommandResult FBattleSimulation::StrikePress(double Time)
 		{
 			ProcessDialJudgements({ Judgement.GetValue() });
 		}
-		if (DialRun->IsFinished())
+		if (DialRun->IsFinished() || !Combatants[StrikeTarget].IsAlive())
 		{
 			FinishAscendedStrike();
 		}
@@ -165,7 +169,7 @@ ECommandResult FBattleSimulation::AdvanceTime(double Time)
 	if (Phase == EBattlePhase::AscendedStrike)
 	{
 		ProcessDialJudgements(DialRun->Tick(Time));
-		if (DialRun->IsFinished())
+		if (DialRun->IsFinished() || !Combatants[StrikeTarget].IsAlive())
 		{
 			FinishAscendedStrike();
 		}
@@ -189,7 +193,10 @@ ECommandResult FBattleSimulation::Defend()
 	const int32 HealGoal = FMath::Max(1, FMath::RoundToInt(static_cast<float>(MaxHP) * BattleRules::DefendHealFraction));
 	const int32 Restored = FMath::Min(HealGoal, MaxHP - Defender.HP);
 	Defender.HP += Restored;
-	Emit(EBattleEventType::Healed, Active, Active, Restored);
+	if (Restored > 0)
+	{
+		Emit(EBattleEventType::Healed, Active, Active, Restored);
+	}
 
 	EndPartyTurn(true);
 	return ECommandResult::Ok;
@@ -290,6 +297,11 @@ void FBattleSimulation::ApplyDamage(int32 Source, int32 Target, int32 Amount)
 			Victim.AscendedTurnsRemaining = 0;
 			Emit(EBattleEventType::AscensionEnded, Target);
 		}
+		if (Victim.BuffTurnsRemaining > 0)
+		{
+			Victim.BuffTurnsRemaining = 0;
+			Emit(EBattleEventType::EnemyBuffEnded, Target);
+		}
 	}
 }
 
@@ -349,17 +361,19 @@ void FBattleSimulation::RunEnemyTurn(int32 EnemyIndex)
 {
 	FCombatantState& Enemy = Combatants[EnemyIndex];
 	const EEnemyAction Action = FBattleEnemyBrain::ChooseAction(Enemy.Setup.Behavior, Stream);
-	FBattleEvent& Chosen = Emit(EBattleEventType::EnemyActionChosen, EnemyIndex);
-	Chosen.Index = static_cast<int32>(Action);
 
 	if (Action == EEnemyAction::Buff)
 	{
+		FBattleEvent& Chosen = Emit(EBattleEventType::EnemyActionChosen, EnemyIndex, INDEX_NONE);
+		Chosen.Index = static_cast<int32>(Action);
 		Enemy.BuffTurnsRemaining = BattleRules::EnemyBuffTurns;
 		Emit(EBattleEventType::EnemyBuffed, EnemyIndex, INDEX_NONE, BattleRules::EnemyBuffTurns);
 		return;
 	}
 
 	const int32 Target = FBattleEnemyBrain::ChooseTarget(LivingIndices(EBattleSide::Party), Stream);
+	FBattleEvent& Chosen = Emit(EBattleEventType::EnemyActionChosen, EnemyIndex, Target);
+	Chosen.Index = static_cast<int32>(Action);
 	if (Target != INDEX_NONE)
 	{
 		ApplyDamage(EnemyIndex, Target, ComputeDamage(EnemyIndex, Target, FBattleEnemyBrain::MoveMultiplier(Action), 1.0f));
@@ -367,6 +381,10 @@ void FBattleSimulation::RunEnemyTurn(int32 EnemyIndex)
 	if (Enemy.BuffTurnsRemaining > 0)
 	{
 		--Enemy.BuffTurnsRemaining;
+		if (Enemy.BuffTurnsRemaining == 0)
+		{
+			Emit(EBattleEventType::EnemyBuffEnded, EnemyIndex);
+		}
 	}
 	CheckBattleEnd();
 }
@@ -479,6 +497,10 @@ void FBattleSimulation::ProcessDialJudgements(const TArray<FDialJudgement>& Judg
 		{
 			const float MoveMultiplier = Combatants[Active].Setup.AscendedStrike.MoveMultiplier;
 			ApplyDamage(Active, StrikeTarget, ComputeDamage(Active, StrikeTarget, MoveMultiplier, BattleRules::GoodQualityMultiplier));
+			if (!Combatants[StrikeTarget].IsAlive())
+			{
+				break;
+			}
 		}
 	}
 }

@@ -43,7 +43,7 @@ void FBattleDamageSpec::Define()
 
 	Describe(TEXT("RollVariance"), [this]()
 	{
-		It(TEXT("stays within 0.9 and 1.1"), [this]()
+		It(TEXT("stays within 90 and 110 percent"), [this]()
 		{
 			FRandomStream Stream(1234);
 			for (int32 Roll = 0; Roll < 1000; ++Roll)

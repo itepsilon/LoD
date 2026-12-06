@@ -69,7 +69,7 @@ LoD/
 ### 3.2 BattleCore (pure C++)
 - Depends only on UE `Core` (containers, math, `FRandomStream`). No `UObject` actors, no rendering.
 - **Input:** commands (`Attack(Target)`, `Defend`, `Ascend`, `StrikePress(TimeSeconds)`, `AdvanceTime(TimeSeconds)`). Enemy turns resolve instantly inside the core; the core never waits for presentation.
-- **Output:** an ordered queue of events (`BattleStarted`, `TurnStarted`, `ChainStrikeBegan`, `BeatJudged{Perfect|Good|Miss}`, `DamageDealt`, `SpiritChanged`, `CounterBeatTriggered`, `Ascended`, `AscensionEnded`, `CombatantDefeated`, `Victory`, `Defeat`).
+- **Output:** an ordered queue of events (`BattleStarted`, `TurnStarted`, `EnemyActionChosen`, `EnemyBuffed`, `EnemyBuffEnded`, `ChainStrikeBegan`, `CounterBeatScheduled`, `BeatJudged`, `ChainStrikeEnded`, `MasteryLevelUp`, `AscendedStrikeBegan`, `DialJudged`, `AscendedStrikeEnded`, `DamageDealt`, `Healed`, `SpiritChanged`, `Defended`, `Ascended`, `AscensionEnded`, `CombatantDefeated`, `Victory`, `Defeat`).
 - Commands return a result (`Ok` / error code). Invalid commands never crash or mutate state.
 - Deterministic given a seed.
 
@@ -104,7 +104,7 @@ Attack (Chain Strike) · Defend · Ascend (only when Spirit is full).
 ### 4.4 Spirit & Ascension
 - Spirit 0–100 (single level in prototype).
 - Ascend consumes 100 Spirit and the hero's current turn; the hero is then transformed for their next 3 turns: +stat boost (ATK/DEF ×1.5), Attack becomes **Ascended Strike**.
-- **Ascended Strike:** a needle sweeps a dial; up to 5 presses, each landing in a highlighted zone adds a hit (MoveMultiplier 0.8 per hit; no Spirit is gained while Ascended); a press outside a zone, or no press within one full sweep, ends the sequence.
+- **Ascended Strike:** a needle sweeps a dial; up to 5 presses, each landing in a highlighted zone adds a hit (MoveMultiplier 0.8 per hit; no Spirit is gained while Ascended); a press outside a zone, a repeat press in the same zone pass, or no press within one full sweep, ends the sequence, and the sequence ends immediately if the target is defeated.
 - Reverts automatically after the 3rd transformed turn resolves.
 
 ### 4.5 Defend

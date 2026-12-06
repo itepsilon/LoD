@@ -31,6 +31,7 @@ public:
 	bool IsInZone(double Position) const;
 
 private:
+	int32 FindMatchingZone(double Position) const;
 	bool IsTimedOut(double AdjustedTime) const;
 	FDialJudgement Register(bool bHit, double Time);
 	double NextZoneCenterTime(double After) const;
@@ -41,5 +42,7 @@ private:
 	double LastHitTime = 0.0;
 	int32 Hits = 0;
 	int32 Presses = 0;
+	int32 LastHitZoneIndex = INDEX_NONE;
+	int32 LastHitPassIndex = INDEX_NONE;
 	bool bFinished = false;
 };

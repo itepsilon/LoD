@@ -136,6 +136,63 @@ void FBattleSimulationAscensionSpec::Define()
 		}
 		TestTrue(TEXT("enemy attacked while Ascended"), EnemyHits >= 1);
 	});
+
+	It(TEXT("ends Ascension and emits AscensionEnded when an Ascended hero is defeated"), [this]()
+	{
+		FBattleSetup BattleSetup = MakeOneVsOne();
+		for (FBeatDefinition& Beat : BattleSetup.Combatants[0].ChainStrike.Beats)
+		{
+			Beat.SpiritGain = 30;
+		}
+		BattleSetup.Combatants[1].Stats.MaxHP = 5000;
+		BattleSetup.Combatants[1].Stats.Attack = 150;
+
+		FBattleSimulation LocalSim;
+		LocalSim.Start(BattleSetup);
+		LocalSim.Attack(1);
+		PressPerfectChain(LocalSim);
+		LocalSim.ConsumeEvents();
+
+		TestTrue(TEXT("ascend ok"), LocalSim.Ascend() == ECommandResult::Ok);
+		const TArray<FBattleEvent> Events = LocalSim.ConsumeEvents();
+		TestTrue(TEXT("defeat phase"), LocalSim.GetPhase() == EBattlePhase::Defeat);
+		TestFalse(TEXT("not ascended"), LocalSim.GetCombatant(0).IsAscended());
+		TestEqual(TEXT("zero ascended turns"), LocalSim.GetCombatant(0).AscendedTurnsRemaining, 0);
+		const int32 DefeatedIndex = FindFirst(Events, EBattleEventType::CombatantDefeated);
+		TestTrue(TEXT("hero defeated"), DefeatedIndex != INDEX_NONE && Events[DefeatedIndex].Target == 0);
+		const int32 EndedIndex = FindFirst(Events, EBattleEventType::AscensionEnded, DefeatedIndex);
+		TestTrue(TEXT("ascension ended after defeat"), EndedIndex != INDEX_NONE && Events[EndedIndex].Source == 0);
+	});
+
+	It(TEXT("ends Ascended Strike immediately when target dies mid-dial"), [this]()
+	{
+		FBattleSetup BattleSetup = MakeOneVsOne();
+		for (FBeatDefinition& Beat : BattleSetup.Combatants[0].ChainStrike.Beats)
+		{
+			Beat.DamageMultiplier = 0.01f;
+			Beat.SpiritGain = 30;
+		}
+		BattleSetup.Combatants[1].Stats.MaxHP = 40;
+
+		FBattleSimulation LocalSim;
+		LocalSim.Start(BattleSetup);
+		LocalSim.Attack(1);
+		PressPerfectChain(LocalSim);
+		LocalSim.Ascend();
+		LocalSim.ConsumeEvents();
+
+		TestTrue(TEXT("attack ok"), LocalSim.Attack(1) == ECommandResult::Ok);
+		LocalSim.StrikePress(0.25);
+		TestTrue(TEXT("still in AscendedStrike after hit 1"), LocalSim.GetPhase() == EBattlePhase::AscendedStrike);
+		LocalSim.StrikePress(0.75);
+		TestTrue(TEXT("victory reached immediately after hit 2"), LocalSim.GetPhase() == EBattlePhase::Victory);
+
+		const TArray<FBattleEvent> Events = LocalSim.ConsumeEvents();
+		TestEqual(TEXT("two dial judgements"), CountEvents(Events, EBattleEventType::DialJudged), 2);
+		const int32 EndedIndex = FindFirst(Events, EBattleEventType::AscendedStrikeEnded);
+		TestTrue(TEXT("ended with 2 hits"), EndedIndex != INDEX_NONE && Events[EndedIndex].Amount == 2);
+		TestEqual(TEXT("victory emitted"), CountEvents(Events, EBattleEventType::Victory), 1);
+	});
 }
 
 #endif

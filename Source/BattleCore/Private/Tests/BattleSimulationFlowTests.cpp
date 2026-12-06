@@ -1,4 +1,5 @@
 #include "BattleSimulation.h"
+#include "BattleEnemyBrain.h"
 #include "Misc/AutomationTest.h"
 #include "Tests/BattleTestFlags.h"
 #include "Tests/BattleTestFixtures.h"
@@ -122,6 +123,105 @@ void FBattleSimulationFlowSpec::Define()
 		TestTrue(TEXT("two turns each"), Buffs.Num() == 2 && Buffs[0].Amount == 2 && Buffs[1].Amount == 2);
 		TestEqual(TEXT("buff active"), Sim.GetCombatant(1).BuffTurnsRemaining, 2);
 		TestEqual(TEXT("no damage"), CountEvents(Events, EBattleEventType::DamageDealt), 0);
+	});
+
+	It(TEXT("skips Healed event when Defend is used at full HP"), [this]()
+	{
+		FBattleSimulation Sim;
+		Sim.Start(MakeOneVsOne());
+		Sim.ConsumeEvents();
+		TestTrue(TEXT("defend ok"), Sim.Defend() == ECommandResult::Ok);
+		const TArray<FBattleEvent> Events = Sim.ConsumeEvents();
+		TestEqual(TEXT("defended"), CountEvents(Events, EBattleEventType::Defended), 1);
+		TestEqual(TEXT("no zero heal"), CountEvents(Events, EBattleEventType::Healed), 0);
+		TestEqual(TEXT("HP unchanged"), Sim.GetCombatant(0).HP, 100);
+	});
+
+	It(TEXT("clears stale OutErrors when Start succeeds"), [this]()
+	{
+		FBattleSimulation Sim;
+		TArray<FString> ValidationErrors = { TEXT("stale error") };
+		TestTrue(TEXT("start ok"), Sim.Start(MakeOneVsOne(), &ValidationErrors) == ECommandResult::Ok);
+		TestEqual(TEXT("errors cleared"), ValidationErrors.Num(), 0);
+	});
+
+	It(TEXT("applies enemy ATK buff for two attacks, emits EnemyBuffEnded, and reverts damage afterwards"), [this]()
+	{
+		FBattleSetup BattleSetup = MakeOneVsOne();
+		BattleSetup.Combatants[0].Stats.MaxHP = 2000;
+		BattleSetup.Combatants[0].Stats.Defense = 10;
+		BattleSetup.Combatants[0].Stats.Speed = 1;
+		BattleSetup.Combatants[1].Stats.Attack = 40;
+		BattleSetup.Combatants[1].Stats.Speed = 10;
+		BattleSetup.Combatants[1].Behavior.BasicWeight = 0.5f;
+		BattleSetup.Combatants[1].Behavior.BuffWeight = 0.5f;
+
+		FBattleSimulation Sim;
+		Sim.Start(BattleSetup);
+		TArray<FBattleEvent> Log = Sim.ConsumeEvents();
+		for (int32 Turn = 0; Turn < 5 && !Sim.IsOver(); ++Turn)
+		{
+			if (Sim.GetPhase() == EBattlePhase::AwaitingCommand)
+			{
+				Sim.Attack(1);
+				Sim.StrikePress(0.1);
+				Log.Append(Sim.ConsumeEvents());
+			}
+		}
+
+		bool bBuffed = false;
+		bool bSawBuffEnded = false;
+		int32 AttacksWhileBuffed = 0;
+		int32 BuffedHits = 0;
+		int32 UnbuffedAfterExpiryHits = 0;
+		for (const FBattleEvent& Event : Log)
+		{
+			if (Event.Type == EBattleEventType::EnemyActionChosen && Event.Source == 1)
+			{
+				const EEnemyAction Action = static_cast<EEnemyAction>(Event.Index);
+				if (Action == EEnemyAction::Buff)
+				{
+					TestEqual(TEXT("buff action has no target"), Event.Target, static_cast<int32>(INDEX_NONE));
+				}
+				else
+				{
+					TestEqual(TEXT("attack action targets hero 0"), Event.Target, 0);
+				}
+			}
+			else if (Event.Type == EBattleEventType::EnemyBuffed && Event.Source == 1)
+			{
+				bBuffed = true;
+				AttacksWhileBuffed = 0;
+			}
+			else if (Event.Type == EBattleEventType::DamageDealt && Event.Source == 1 && Event.Target == 0)
+			{
+				if (bBuffed)
+				{
+					TestTrue(TEXT("buffed damage 36..44"), Event.Amount >= 36 && Event.Amount <= 44);
+					++BuffedHits;
+					++AttacksWhileBuffed;
+				}
+				else
+				{
+					TestTrue(TEXT("unbuffed damage 27..33"), Event.Amount >= 27 && Event.Amount <= 33);
+					if (bSawBuffEnded)
+					{
+						++UnbuffedAfterExpiryHits;
+					}
+				}
+			}
+			else if (Event.Type == EBattleEventType::EnemyBuffEnded && Event.Source == 1)
+			{
+				TestTrue(TEXT("buff ended while active"), bBuffed);
+				TestEqual(TEXT("buff lasted two attacks"), AttacksWhileBuffed, 2);
+				bBuffed = false;
+				bSawBuffEnded = true;
+			}
+		}
+
+		TestTrue(TEXT("saw at least one buffed hit"), BuffedHits >= 1);
+		TestTrue(TEXT("saw EnemyBuffEnded"), bSawBuffEnded);
+		TestTrue(TEXT("saw unbuffed hit after expiry"), UnbuffedAfterExpiryHits >= 1);
 	});
 }
 

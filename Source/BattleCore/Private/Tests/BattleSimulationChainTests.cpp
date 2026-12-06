@@ -228,6 +228,87 @@ void FBattleSimulationChainSpec::Define()
 		TestTrue(TEXT("defend rejected"), Sim.Defend() == ECommandResult::WrongPhase);
 		TestTrue(TEXT("attack rejected"), Sim.Attack(1) == ECommandResult::WrongPhase);
 	});
+
+	It(TEXT("scales Chain Strike damage with mastery level"), [this]()
+	{
+		auto RunAutoChain = [this](int32 Completions, int32 MinHit, int32 MaxHit) -> int32
+		{
+			FBattleSetup BattleSetup = MakeOneVsOne(42);
+			BattleSetup.Settings.bAutoStrike = true;
+			BattleSetup.Combatants[0].ChainStrikeCompletions = Completions;
+			FBattleSimulation Sim;
+			Sim.Start(BattleSetup);
+			Sim.ConsumeEvents();
+			Sim.Attack(1);
+			Sim.AdvanceTime(5.0);
+			const TArray<FBattleEvent> Hits = Sim.ConsumeEvents().FilterByPredicate([](const FBattleEvent& Event)
+			{
+				return Event.Type == EBattleEventType::DamageDealt && Event.Source == 0 && Event.Target == 1;
+			});
+			TestEqual(TEXT("three hits"), Hits.Num(), 3);
+			int32 Total = 0;
+			for (const FBattleEvent& Hit : Hits)
+			{
+				TestTrue(TEXT("hit in mastery range"), Hit.Amount >= MinHit && Hit.Amount <= MaxHit);
+				Total += Hit.Amount;
+			}
+			return Total;
+		};
+
+		const int32 Level1Damage = RunAutoChain(0, 22, 28);
+		const int32 Level4Damage = RunAutoChain(50, 31, 37);
+		TestTrue(TEXT("L4 strictly higher total damage than L1"), Level4Damage > Level1Damage);
+	});
+
+	It(TEXT("triggers Defeat when a counter beat kills the striker"), [this]()
+	{
+		FBattleSetup BattleSetup = MakeOneVsOne();
+		BattleSetup.Combatants[0].Stats.MaxHP = 10;
+		BattleSetup.Combatants[1].Stats.Attack = 30;
+		BattleSetup.Combatants[1].Behavior.CounterChance = 1.0f;
+		FBattleSimulation Sim;
+		Sim.Start(BattleSetup);
+		Sim.ConsumeEvents();
+		Sim.Attack(1);
+		const TArray<FBattleEvent> Opening = Sim.ConsumeEvents();
+		const int32 ScheduledIndex = FindFirst(Opening, EBattleEventType::CounterBeatScheduled);
+		if (!TestTrue(TEXT("counter scheduled"), ScheduledIndex != INDEX_NONE))
+		{
+			return;
+		}
+		const int32 CounterBeat = Opening[ScheduledIndex].Index;
+		for (int32 Beat = 0; Beat < CounterBeat; ++Beat)
+		{
+			Sim.StrikePress(0.5 + 0.5 * static_cast<double>(Beat));
+		}
+		Sim.AdvanceTime(0.5 + 0.5 * static_cast<double>(CounterBeat) + 0.2);
+		const TArray<FBattleEvent> Events = Sim.ConsumeEvents();
+		TestTrue(TEXT("defeat phase"), Sim.GetPhase() == EBattlePhase::Defeat);
+		TestEqual(TEXT("defeat event"), CountEvents(Events, EBattleEventType::Defeat), 1);
+		const int32 DefeatedIndex = FindFirst(Events, EBattleEventType::CombatantDefeated);
+		TestTrue(TEXT("hero defeated"), DefeatedIndex != INDEX_NONE && Events[DefeatedIndex].Target == 0);
+	});
+
+	It(TEXT("rejects attacking a defeated enemy while another enemy lives"), [this]()
+	{
+		FBattleSetup BattleSetup = MakeOneVsOne();
+		BattleSetup.Combatants[1].Stats.MaxHP = 1;
+		FCombatantSetup SecondEnemy = MakeEnemy(FName(TEXT("Enemy2")));
+		SecondEnemy.Stats.MaxHP = 500;
+		BattleSetup.Combatants.Add(SecondEnemy);
+
+		FBattleSimulation Sim;
+		Sim.Start(BattleSetup);
+		Sim.ConsumeEvents();
+		Sim.Attack(1);
+		PressPerfectChain(Sim);
+		Sim.ConsumeEvents();
+
+		TestFalse(TEXT("enemy 1 dead"), Sim.GetCombatant(1).IsAlive());
+		TestTrue(TEXT("hero turn again"), Sim.GetPhase() == EBattlePhase::AwaitingCommand && Sim.GetActiveCombatant() == 0);
+		TestTrue(TEXT("rejects defeated enemy"), Sim.Attack(1) == ECommandResult::InvalidTarget);
+		TestTrue(TEXT("accepts living enemy"), Sim.Attack(2) == ECommandResult::Ok);
+	});
 }
 
 #endif

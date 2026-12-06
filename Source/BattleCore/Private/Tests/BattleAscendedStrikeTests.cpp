@@ -137,6 +137,40 @@ void FBattleAscendedStrikeSpec::Define()
 		TestTrue(TEXT("late press misses"), Late.IsSet() && !Late->bHit);
 		TestTrue(TEXT("finished"), Run.IsFinished());
 	});
+
+	It(TEXT("treats a second press in the same zone pass as a miss"), [this]()
+	{
+		FAscendedStrikeRun Run(MakeDial(), FTimingSettings(), false);
+		const TOptional<FDialJudgement> First = Run.Press(0.22);
+		TestTrue(TEXT("first hit"), First.IsSet() && First->bHit);
+		const TOptional<FDialJudgement> Repeat = Run.Press(0.26);
+		TestTrue(TEXT("repeat miss"), Repeat.IsSet() && !Repeat->bHit);
+		TestTrue(TEXT("finished"), Run.IsFinished());
+		TestEqual(TEXT("hits"), Run.NumHits(), 1);
+	});
+
+	It(TEXT("rejects an early press shifted negative by input latency offset"), [this]()
+	{
+		FAscendedStrikeDefinition Dial = MakeDial();
+		Dial.SweepPeriod = 1.0;
+		Dial.Zones = { FDialZone{ 0.9f, 1.0f } };
+		FTimingSettings Laggy;
+		Laggy.InputLatencyOffset = 0.1;
+		FAscendedStrikeRun Run(Dial, Laggy, false);
+		const TOptional<FDialJudgement> Early = Run.Press(0.05);
+		TestTrue(TEXT("early miss"), Early.IsSet() && !Early->bHit);
+		TestTrue(TEXT("finished"), Run.IsFinished());
+		TestEqual(TEXT("hits"), Run.NumHits(), 0);
+	});
+
+	It(TEXT("starts finished and returns zero position for non-positive SweepPeriod"), [this]()
+	{
+		FAscendedStrikeDefinition Dial = MakeDial();
+		Dial.SweepPeriod = 0.0;
+		FAscendedStrikeRun Run(Dial, FTimingSettings(), false);
+		TestTrue(TEXT("finished"), Run.IsFinished());
+		TestEqual(TEXT("needle position"), Run.NeedlePosition(0.5), 0.0, 1e-9);
+	});
 }
 
 #endif

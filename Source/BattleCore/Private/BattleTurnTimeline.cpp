@@ -49,6 +49,10 @@ int32 FBattleTurnTimeline::AdvanceToNextTurn()
 
 TArray<int32> FBattleTurnTimeline::Preview(int32 Count) const
 {
+	if (Count <= 0)
+	{
+		return {};
+	}
 	FBattleTurnTimeline Copy = *this;
 	TArray<int32> Order;
 	Order.Reserve(Count);

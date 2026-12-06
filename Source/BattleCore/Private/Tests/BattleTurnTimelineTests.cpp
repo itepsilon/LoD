@@ -73,6 +73,22 @@ void FBattleTurnTimelineSpec::Define()
 		}
 		TestTrue(TEXT("preview matches"), Preview == Actual);
 	});
+
+	It(TEXT("returns an empty preview for zero or negative counts"), [this]()
+	{
+		FBattleTurnTimeline Timeline;
+		Timeline.AddCombatant(10, true);
+		TestEqual(TEXT("zero"), Timeline.Preview(0).Num(), 0);
+		TestEqual(TEXT("negative"), Timeline.Preview(-5).Num(), 0);
+	});
+
+	It(TEXT("prioritizes higher initiative over Speed and party priority"), [this]()
+	{
+		FBattleTurnTimeline Timeline;
+		Timeline.AddCombatant(45, false); // 0 enemy
+		Timeline.AddCombatant(60, true);  // 1 party
+		TestTrue(TEXT("first 5 turns"), Timeline.Preview(5) == TArray<int32>{ 1, 0, 1, 0, 1 });
+	});
 }
 
 #endif

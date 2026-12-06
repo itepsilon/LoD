@@ -35,7 +35,7 @@ TArray<FBeatJudgement> FChainStrikeRun::Tick(double Time)
 		}
 		else
 		{
-			if (Time <= FBattleBeatJudge::WindowEnd(Beat, Timing))
+			if (Time <= FBattleBeatJudge::WindowEnd(Beat, Timing) + BattleRules::JudgeEpsilon)
 			{
 				break;
 			}

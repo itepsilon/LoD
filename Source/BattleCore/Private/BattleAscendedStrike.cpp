@@ -5,20 +5,28 @@ FAscendedStrikeRun::FAscendedStrikeRun(const FAscendedStrikeDefinition& InDefini
 	, Timing(InTiming)
 	, bAutoStrike(bInAutoStrike)
 {
-	bFinished = Definition.Zones.IsEmpty() || Definition.MaxPresses <= 0;
+	bFinished = Definition.Zones.IsEmpty()
+		|| Definition.MaxPresses <= 0
+		|| Definition.SweepPeriod <= 0.0
+		|| !FMath::IsFinite(Definition.SweepPeriod);
 }
 
 double FAscendedStrikeRun::NeedlePosition(double DisplayTime) const
 {
+	if (Definition.SweepPeriod <= 0.0 || !FMath::IsFinite(Definition.SweepPeriod))
+	{
+		return 0.0;
+	}
 	const double Turns = DisplayTime / Definition.SweepPeriod;
 	return Turns - FMath::FloorToDouble(Turns);
 }
 
-bool FAscendedStrikeRun::IsInZone(double Position) const
+int32 FAscendedStrikeRun::FindMatchingZone(double Position) const
 {
 	const double Scale = Timing.bTimingAssist ? BattleRules::TimingAssistWindowMultiplier : 1.0;
-	for (const FDialZone& Zone : Definition.Zones)
+	for (int32 ZoneIndex = 0; ZoneIndex < Definition.Zones.Num(); ++ZoneIndex)
 	{
+		const FDialZone& Zone = Definition.Zones[ZoneIndex];
 		const double Start = static_cast<double>(Zone.Start);
 		const double End = static_cast<double>(Zone.End);
 		const double Center = 0.5 * (Start + End);
@@ -28,10 +36,15 @@ bool FAscendedStrikeRun::IsInZone(double Position) const
 		Delta = FMath::Min(Delta, 1.0 - Delta);
 		if (Delta <= HalfWidth + BattleRules::JudgeEpsilon)
 		{
-			return true;
+			return ZoneIndex;
 		}
 	}
-	return false;
+	return INDEX_NONE;
+}
+
+bool FAscendedStrikeRun::IsInZone(double Position) const
+{
+	return FindMatchingZone(Position) != INDEX_NONE;
 }
 
 bool FAscendedStrikeRun::IsTimedOut(double AdjustedTime) const
@@ -46,8 +59,25 @@ TOptional<FDialJudgement> FAscendedStrikeRun::Press(double Time)
 		return TOptional<FDialJudgement>();
 	}
 	const double Adjusted = Time - Timing.InputLatencyOffset;
+	const bool bBeforeStart = Adjusted < -BattleRules::JudgeEpsilon;
 	const bool bTimedOut = IsTimedOut(Adjusted);
-	const bool bHit = !bTimedOut && IsInZone(NeedlePosition(Adjusted));
+	bool bHit = false;
+	if (!bBeforeStart && !bTimedOut)
+	{
+		const int32 ZoneIndex = FindMatchingZone(NeedlePosition(Adjusted));
+		if (ZoneIndex != INDEX_NONE)
+		{
+			const FDialZone& Zone = Definition.Zones[ZoneIndex];
+			const double Center = 0.5 * (static_cast<double>(Zone.Start) + static_cast<double>(Zone.End));
+			const int32 PassIndex = FMath::FloorToInt((Adjusted / Definition.SweepPeriod) - Center + 0.5);
+			if (ZoneIndex != LastHitZoneIndex || PassIndex != LastHitPassIndex)
+			{
+				bHit = true;
+				LastHitZoneIndex = ZoneIndex;
+				LastHitPassIndex = PassIndex;
+			}
+		}
+	}
 	return TOptional<FDialJudgement>(Register(bHit, Adjusted));
 }
 
