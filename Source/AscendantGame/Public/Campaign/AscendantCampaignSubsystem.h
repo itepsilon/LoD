@@ -33,6 +33,60 @@ struct ASCENDANTGAME_API FAscendantSaveSlotSummary
 	FText ActiveEncounterName;
 };
 
+USTRUCT(BlueprintType)
+struct ASCENDANTGAME_API FFieldWorldState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Campaign|Field")
+	bool bHasSavedFieldTransform = false;
+
+	UPROPERTY(BlueprintReadOnly, Category="Campaign|Field")
+	FVector PlayerLocation = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category="Campaign|Field")
+	float PlayerYaw = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Campaign|Field")
+	TSet<FName> OpenedReliquaries;
+
+	UPROPERTY(BlueprintReadOnly, Category="Campaign|Field")
+	TSet<FName> DefeatedGuardians;
+
+	UPROPERTY(BlueprintReadOnly, Category="Campaign|Field")
+	float ThreatMeter = 0.0f;
+};
+
+USTRUCT(BlueprintType)
+struct ASCENDANTGAME_API FFieldReturnContext
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Campaign|Field")
+	bool bActiveFieldEncounter = false;
+
+	UPROPERTY(BlueprintReadOnly, Category="Campaign|Field")
+	bool bPendingReturnToField = false;
+
+	UPROPERTY(BlueprintReadOnly, Category="Campaign|Field")
+	bool bLastBattleWon = false;
+
+	UPROPERTY(BlueprintReadOnly, Category="Campaign|Field")
+	bool bWasMilestoneGuardian = false;
+
+	UPROPERTY(BlueprintReadOnly, Category="Campaign|Field")
+	FName EngagedGuardianId;
+
+	UPROPERTY(BlueprintReadOnly, Category="Campaign|Field")
+	int32 EncounterIndex = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category="Campaign|Field")
+	FVector PreBattleLocation = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category="Campaign|Field")
+	float PreBattleYaw = 0.0f;
+};
+
 UCLASS()
 class ASCENDANTGAME_API UAscendantCampaignSubsystem : public UGameInstanceSubsystem
 {
@@ -54,6 +108,52 @@ public:
 
 	const FCampaignState& GetState() const { return State; }
 	FCampaignState& GetMutableStateForTesting() { return State; }
+
+	const FFieldWorldState& GetFieldState() const { return FieldState; }
+	const FFieldReturnContext& GetFieldReturnContext() const { return FieldReturnContext; }
+
+	UFUNCTION(BlueprintCallable, Category="Campaign|Field")
+	void UpdateFieldTransformAndThreat(const FVector& InLocation, float InYaw, float InThreatMeter);
+
+	UFUNCTION(BlueprintPure, Category="Campaign|Field")
+	bool HasOpenedReliquary(FName InReliquaryId) const;
+
+	bool GrantFieldReliquaryLoot(
+		FName InReliquaryId,
+		const TArray<FBattleInventorySlot>& InItems,
+		int32& OutNeededSlots);
+
+	UFUNCTION(BlueprintPure, Category="Campaign|Field")
+	bool IsGuardianDefeated(FName InGuardianId) const;
+
+	UFUNCTION(BlueprintPure, Category="Campaign|Field")
+	bool IsEncounterIndexUnlocked(int32 InEncounterIndex) const;
+
+	UFUNCTION(BlueprintCallable, Category="Campaign|Field")
+	bool BeginFieldEncounter(
+		int32 InEncounterIndex,
+		FName InGuardianId,
+		bool bInIsMilestoneGuardian,
+		const FVector& InPlayerLocation,
+		float InPlayerYaw);
+
+	UFUNCTION(BlueprintPure, Category="Campaign|Field")
+	bool HasActiveFieldEncounter() const { return FieldReturnContext.bActiveFieldEncounter; }
+
+	UFUNCTION(BlueprintCallable, Category="Campaign|Field")
+	void CompleteFieldBattleVictory();
+
+	UFUNCTION(BlueprintCallable, Category="Campaign|Field")
+	void CompleteFieldBattleDefeatOrRetreat(bool bInWasDefeat);
+
+	UFUNCTION(BlueprintCallable, Category="Campaign|Field")
+	void RequestReturnToField();
+
+	UFUNCTION(BlueprintCallable, Category="Campaign|Field")
+	bool ConsumePendingFieldReturn(FVector& OutSpawnLocation, float& OutSpawnYaw, float& OutGraceSeconds);
+
+	UFUNCTION(BlueprintCallable, Category="Campaign|Field")
+	void ClearFieldReturnContext();
 
 	const UBattleEncounterDefinition* GetActiveEncounterDefinition() const;
 
@@ -98,6 +198,8 @@ private:
 	TObjectPtr<UCampaignDefinition> ActiveCampaignDef;
 
 	FCampaignState State;
+	FFieldWorldState FieldState;
+	FFieldReturnContext FieldReturnContext;
 	TArray<FHeroCampaignSpec> HeroSpecs;
 	TArray<FBattleItemSpec> ItemCatalog;
 	TArray<FBattleInventorySlot> StartingInventory;
