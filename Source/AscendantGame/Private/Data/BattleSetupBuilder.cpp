@@ -1,5 +1,7 @@
 #include "Data/BattleSetupBuilder.h"
+#include "Data/BattleCampaignDefinitions.h"
 #include "Data/BattleDefinitions.h"
+#include "BattleProgression.h"
 #include "BattleSetupValidator.h"
 
 namespace
@@ -10,6 +12,20 @@ namespace
 		{
 			Destination.AddUnique(Error);
 		}
+	}
+
+	void ValidateSetupAndAssist(const FBattleSetup& InSetup, TArray<FString>& OutErrors)
+	{
+		TArray<FString> ValidatorErrors;
+		FBattleSetupValidator::Validate(InSetup, ValidatorErrors);
+		AppendUniqueErrors(ValidatorErrors, OutErrors);
+
+		// Always validate with Timing Assist forced on so toggling Timing Assist mid-battle can never fail.
+		FBattleSetup AssistSetup = InSetup;
+		AssistSetup.Settings.bTimingAssist = true;
+		TArray<FString> AssistErrors;
+		FBattleSetupValidator::Validate(AssistSetup, AssistErrors);
+		AppendUniqueErrors(AssistErrors, OutErrors);
 	}
 }
 
@@ -121,16 +137,10 @@ bool FBattleSetupBuilder::Build(
 		return false;
 	}
 
-	TArray<FString> ValidatorErrors;
-	FBattleSetupValidator::Validate(OutSetup, ValidatorErrors);
-	AppendUniqueErrors(ValidatorErrors, OutErrors);
+	ValidateSetupAndAssist(OutSetup, OutErrors);
 
-	// Always validate with Timing Assist forced on so toggling Timing Assist mid-battle can never fail.
 	FBattleSetup AssistSetup = OutSetup;
 	AssistSetup.Settings.bTimingAssist = true;
-	TArray<FString> AssistErrors;
-	FBattleSetupValidator::Validate(AssistSetup, AssistErrors);
-	AppendUniqueErrors(AssistErrors, OutErrors);
 
 	// Also validate any additional authored Chain Strikes on each party member under Timing Assist.
 	for (int32 PartyIndex = 0; PartyIndex < Encounter.Party.Num(); ++PartyIndex)
@@ -150,5 +160,66 @@ bool FBattleSetupBuilder::Build(
 		}
 	}
 
+	return OutErrors.IsEmpty();
+}
+
+bool FBattleSetupBuilder::BuildForCampaign(
+	const UBattleEncounterDefinition& Encounter,
+	const UCampaignDefinition& CampaignDef,
+	const FCampaignState& CampaignState,
+	const FBattleSettings& Settings,
+	FBattleSetup& OutSetup,
+	TArray<FString>& OutErrors)
+{
+	if (!Build(Encounter, Settings, OutSetup, OutErrors))
+	{
+		return false;
+	}
+
+	TArray<FHeroCampaignSpec> HeroSpecs;
+	TArray<FBattleItemSpec> Catalog;
+	TArray<FBattleInventorySlot> UnusedStarting;
+	TArray<FEncounterCampaignSpec> UnusedEncounters;
+	CampaignDef.BuildCoreSpecs(HeroSpecs, Catalog, UnusedStarting, UnusedEncounters);
+
+	OutSetup.ItemCatalog = MoveTemp(Catalog);
+	OutSetup.Inventory = CampaignState.Inventory;
+
+	for (FCombatantSetup& Combatant : OutSetup.Combatants)
+	{
+		if (Combatant.Side != EBattleSide::Party)
+		{
+			continue;
+		}
+
+		const FHeroProgressState* HeroState = CampaignState.Party.FindByPredicate(
+			[&Combatant](const FHeroProgressState& Entry) { return Entry.HeroId == Combatant.Id; });
+		if (!HeroState)
+		{
+			continue;
+		}
+
+		const int32 CampaignHeroIdx = HeroSpecs.IndexOfByPredicate(
+			[&Combatant](const FHeroCampaignSpec& Spec) { return Spec.HeroId == Combatant.Id; });
+		const FCombatantStats BaseStats = (CampaignHeroIdx != INDEX_NONE)
+			? HeroSpecs[CampaignHeroIdx].BaseStats
+			: Combatant.Stats;
+
+		Combatant.Stats = FBattleProgression::ComputeScaledStats(BaseStats, HeroState->Level);
+		Combatant.InitialHP = FMath::Clamp(HeroState->CurrentHP, 1, Combatant.Stats.MaxHP);
+		Combatant.InitialSpirit = FMath::Clamp(HeroState->CurrentSpirit, 0, BattleRules::MaxSpirit);
+
+		if (CampaignHeroIdx != INDEX_NONE)
+		{
+			if (const UChainStrikeDefinition* ChainDef = CampaignDef.FindChainDefinition(CampaignHeroIdx, HeroState->EquippedChainId))
+			{
+				Combatant.ChainStrike = ChainDef->ToCore();
+			}
+		}
+
+		Combatant.ChainStrikeCompletions = FMath::Max(0, HeroState->ChainCompletions.FindRef(Combatant.ChainStrike.Id));
+	}
+
+	ValidateSetupAndAssist(OutSetup, OutErrors);
 	return OutErrors.IsEmpty();
 }
