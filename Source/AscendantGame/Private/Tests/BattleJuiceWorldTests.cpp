@@ -115,6 +115,8 @@ void FBattleJuiceWorldSpec::Define()
 		Theme->SetSound(EBattleSoundCue::ChainComplete, NewObject<USoundWave>(GetTransientPackage(), TEXT("SW_JuiceChainComplete")));
 		Theme->SetSound(EBattleSoundCue::Defend, NewObject<USoundWave>(GetTransientPackage(), TEXT("SW_JuiceDefend")));
 		Theme->SetSound(EBattleSoundCue::MenuConfirm, NewObject<USoundWave>(GetTransientPackage(), TEXT("SW_JuiceMenuConfirm")));
+		Theme->SetSound(EBattleSoundCue::VictoryStinger, NewObject<USoundWave>(GetTransientPackage(), TEXT("SW_JuiceVictory")));
+		Theme->SetSound(EBattleSoundCue::DefeatStinger, NewObject<USoundWave>(GetTransientPackage(), TEXT("SW_JuiceDefeat")));
 		Theme->SetMusicStems(
 			NewObject<USoundWave>(GetTransientPackage(), TEXT("SW_JuiceMusicBase")),
 			NewObject<USoundWave>(GetTransientPackage(), TEXT("SW_JuiceMusicStrike")),
@@ -124,6 +126,8 @@ void FBattleJuiceWorldSpec::Define()
 
 		UBattleEncounterDefinition* Encounter = MakeTransientEncounter(1, 1, 42);
 		Encounter->Enemies[0]->MaxHP = 900;
+		Encounter->Party[0]->JuiceOverrides.AttackImpactSoundOverride = NewObject<USoundWave>(GetTransientPackage(), TEXT("SW_HeroImpactOverride"));
+		Encounter->Enemies[0]->JuiceOverrides.HitVfxOverride = NewObject<UNiagaraSystem>(GetTransientPackage(), TEXT("NS_EnemyHitOverride"));
 		Encounter->SetJuiceTheme(Theme);
 
 		double FakeNow = 50.0;
@@ -139,6 +143,10 @@ void FBattleJuiceWorldSpec::Define()
 		{
 			return;
 		}
+
+		// Preloaded sounds (8 cue SFX + 3 music stems + 1 hero override = 12) and systems (2 theme + 1 enemy override = 3) are GC-rooted
+		TestEqual(TEXT("Preloaded sounds include theme stems and combatant override"), Audio->GetPreloadedSoundCount(), 12);
+		TestEqual(TEXT("Preloaded VFX systems include theme and combatant override"), Vfx->GetPreloadedSystemCount(), 3);
 
 		Audio->SetUserAudioSettings(75, 80, true);
 		TestEqual(TEXT("Music volume 75"), Audio->GetMusicVolumePercent(), 75);
@@ -212,6 +220,30 @@ void FBattleJuiceWorldSpec::Define()
 
 		Audio->PlayUICue(EBattleSoundCue::MenuConfirm);
 		TestEqual(TEXT("PlayUICue increments MenuConfirm"), Audio->GetTriggeredCueCount(EBattleSoundCue::MenuConfirm), 1);
+
+		// Dispatch VictoryStinger and DefeatStinger cleanly, then verify RestartBattle resets audio/VFX state and keeps preloads rooted
+		FBattleEvent VictoryEvt;
+		VictoryEvt.Type = EBattleEventType::Victory;
+		Audio->HandleBattleEvent(VictoryEvt, Director->GetSimulation());
+		TestEqual(TEXT("VictoryStinger dispatched"), Audio->GetTriggeredCueCount(EBattleSoundCue::VictoryStinger), 1);
+
+		FBattleEvent DefeatEvt;
+		DefeatEvt.Type = EBattleEventType::Defeat;
+		Audio->HandleBattleEvent(DefeatEvt, Director->GetSimulation());
+		TestEqual(TEXT("DefeatStinger dispatched"), Audio->GetTriggeredCueCount(EBattleSoundCue::DefeatStinger), 1);
+
+		Director->RestartBattle();
+		TestEqual(TEXT("RestartBattle resets VictoryStinger count"), Audio->GetTriggeredCueCount(EBattleSoundCue::VictoryStinger), 0);
+		TestEqual(TEXT("RestartBattle resets DefeatStinger count"), Audio->GetTriggeredCueCount(EBattleSoundCue::DefeatStinger), 0);
+		TestEqual(TEXT("RestartBattle resets PerfectHit burst count"), Vfx->GetTriggeredBurstCount(EBattleVfxCue::PerfectHit), 0);
+		TestEqual(TEXT("RestartBattle preserves preloaded sounds"), Audio->GetPreloadedSoundCount(), 12);
+		TestEqual(TEXT("RestartBattle preserves preloaded VFX systems"), Vfx->GetPreloadedSystemCount(), 3);
+
+		// Shutdown releases strong GC references
+		Audio->Shutdown();
+		Vfx->Shutdown(TConstArrayView<TObjectPtr<ABattleCombatantActor>>());
+		TestEqual(TEXT("Shutdown clears preloaded sounds"), Audio->GetPreloadedSoundCount(), 0);
+		TestEqual(TEXT("Shutdown clears preloaded VFX systems"), Vfx->GetPreloadedSystemCount(), 0);
 	});
 }
 

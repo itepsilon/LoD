@@ -27,6 +27,7 @@ public:
 	void PlayUICue(EBattleSoundCue InCue);
 
 	int32 GetTriggeredCueCount(EBattleSoundCue InCue) const;
+	int32 GetPreloadedSoundCount() const { return PreloadedSounds.Num(); }
 	float GetLastPitchMultiplier() const { return LastPitchMultiplier; }
 	FBattleMusicMix GetCurrentMusicMix() const { return CurrentMusicMix; }
 	int32 GetMusicVolumePercent() const { return MusicVolumePercent; }
@@ -39,12 +40,16 @@ private:
 	void DispatchRequests(const TArray<FBattleSoundRequest>& InRequests);
 	void StartMusicStemsIfAvailable();
 	void StopMusicStems();
+	void StopActiveStinger();
 	void ApplyMusicStemVolumes();
 
 	TWeakObjectPtr<UWorld> CachedWorld;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBattleJuiceTheme> ActiveTheme;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USoundBase>> PreloadedSounds;
 
 	TArray<FCombatantJuiceOverrides> CombatantOverrides;
 
@@ -56,6 +61,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> AscendedStemComp;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> ActiveStingerComp;
 
 	FBattleAudioCuePlanner Planner;
 	FBattleMusicMix CurrentMusicMix;

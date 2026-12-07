@@ -25,6 +25,25 @@ void UBattleAudioPlayer::InitializeForEncounter(UWorld* InWorld, const UBattleEn
 		if (ActiveTheme)
 		{
 			ActiveTheme->PreloadAll();
+			for (const TPair<EBattleSoundCue, TSoftObjectPtr<USoundBase>>& Pair : ActiveTheme->Sounds)
+			{
+				if (USoundBase* Sound = ActiveTheme->ResolveSound(Pair.Key))
+				{
+					PreloadedSounds.AddUnique(Sound);
+				}
+			}
+			if (USoundBase* Sound = ActiveTheme->ResolveMusicBase())
+			{
+				PreloadedSounds.AddUnique(Sound);
+			}
+			if (USoundBase* Sound = ActiveTheme->ResolveMusicStrike())
+			{
+				PreloadedSounds.AddUnique(Sound);
+			}
+			if (USoundBase* Sound = ActiveTheme->ResolveMusicAscended())
+			{
+				PreloadedSounds.AddUnique(Sound);
+			}
 		}
 
 		for (const UCombatantDefinition* HeroDef : InEncounter->Party)
@@ -32,6 +51,10 @@ void UBattleAudioPlayer::InitializeForEncounter(UWorld* InWorld, const UBattleEn
 			if (HeroDef)
 			{
 				HeroDef->JuiceOverrides.Preload();
+				if (USoundBase* OverrideSound = HeroDef->JuiceOverrides.ResolveAttackImpactSound())
+				{
+					PreloadedSounds.AddUnique(OverrideSound);
+				}
 				CombatantOverrides.Add(HeroDef->JuiceOverrides);
 			}
 		}
@@ -40,6 +63,10 @@ void UBattleAudioPlayer::InitializeForEncounter(UWorld* InWorld, const UBattleEn
 			if (EnemyDef)
 			{
 				EnemyDef->JuiceOverrides.Preload();
+				if (USoundBase* OverrideSound = EnemyDef->JuiceOverrides.ResolveAttackImpactSound())
+				{
+					PreloadedSounds.AddUnique(OverrideSound);
+				}
 				CombatantOverrides.Add(EnemyDef->JuiceOverrides);
 			}
 		}
@@ -50,8 +77,10 @@ void UBattleAudioPlayer::InitializeForEncounter(UWorld* InWorld, const UBattleEn
 
 void UBattleAudioPlayer::Shutdown()
 {
+	StopActiveStinger();
 	StopMusicStems();
 	ActiveTheme = nullptr;
+	PreloadedSounds.Reset();
 	CombatantOverrides.Reset();
 	Planner.Reset();
 	CurrentMusicMix = FBattleMusicMix();
@@ -121,6 +150,26 @@ void UBattleAudioPlayer::DispatchRequests(const TArray<FBattleSoundRequest>& InR
 		}
 
 		const float FinalVolume = FMath::Max(0.01f, Request.VolumeMultiplier * UserSfxGain);
+		if (Request.Cue == EBattleSoundCue::VictoryStinger || Request.Cue == EBattleSoundCue::DefeatStinger)
+		{
+			StopActiveStinger();
+			if (UAudioComponent* Comp = UGameplayStatics::CreateSound2D(
+				World,
+				Sound,
+				FinalVolume,
+				FMath::Max(0.1f, Request.PitchMultiplier),
+				0.0f,
+				nullptr,
+				false,
+				/*bAutoDestroy=*/true))
+			{
+				Comp->bAllowSpatialization = false;
+				ActiveStingerComp = Comp;
+				Comp->Play(0.0f);
+			}
+			continue;
+		}
+
 		UGameplayStatics::PlaySound2D(
 			World,
 			Sound,
@@ -248,6 +297,16 @@ void UBattleAudioPlayer::StopMusicStems()
 	StopAndClear(BaseStemComp);
 	StopAndClear(StrikeStemComp);
 	StopAndClear(AscendedStemComp);
+}
+
+void UBattleAudioPlayer::StopActiveStinger()
+{
+	if (IsValid(ActiveStingerComp))
+	{
+		ActiveStingerComp->Stop();
+		ActiveStingerComp->DestroyComponent();
+	}
+	ActiveStingerComp = nullptr;
 }
 
 void UBattleAudioPlayer::ApplyMusicStemVolumes()

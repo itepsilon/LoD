@@ -54,6 +54,41 @@ void FBattleVfxCuePlannerSpec::Define()
 			TestEqual(TEXT("Cue is GoodHit"), Bursts[0].Cue, EBattleVfxCue::GoodHit);
 			TestNearlyEqual(TEXT("Good scale is 1x0"), Bursts[0].Scale, 1.0f, 1e-4f);
 		}
+
+		// DialJudged hit spawns GoodHit (scale 1.0, override allowed); miss spawns nothing
+		Bursts.Reset();
+		FBattleEvent DialHitEvt;
+		DialHitEvt.Type = EBattleEventType::DialJudged;
+		DialHitEvt.Source = 0;
+		DialHitEvt.Target = 1;
+		DialHitEvt.bFlag = true;
+		Planner.PlanForEvent(DialHitEvt, Sim, Anchors, Bursts, AuraChanges);
+		if (TestEqual(TEXT("DialJudged hit spawns one burst"), Bursts.Num(), 1))
+		{
+			TestEqual(TEXT("DialJudged cue is GoodHit"), Bursts[0].Cue, EBattleVfxCue::GoodHit);
+			TestNearlyEqual(TEXT("DialJudged scale is 1x0"), Bursts[0].Scale, 1.0f, 1e-4f);
+			TestTrue(TEXT("DialJudged allows HitVfxOverride"), Bursts[0].bAllowHitVfxOverride);
+		}
+
+		Bursts.Reset();
+		FBattleEvent DialMissEvt = DialHitEvt;
+		DialMissEvt.bFlag = false;
+		Planner.PlanForEvent(DialMissEvt, Sim, Anchors, Bursts, AuraChanges);
+		TestEqual(TEXT("DialJudged miss spawns nothing"), Bursts.Num(), 0);
+
+		// Healed spawns HealShimmer at target focus
+		Bursts.Reset();
+		FBattleEvent HealEvt;
+		HealEvt.Type = EBattleEventType::Healed;
+		HealEvt.Source = 0;
+		HealEvt.Target = 0;
+		HealEvt.Amount = 30;
+		Planner.PlanForEvent(HealEvt, Sim, Anchors, Bursts, AuraChanges);
+		if (TestEqual(TEXT("Healed spawns one burst"), Bursts.Num(), 1))
+		{
+			TestEqual(TEXT("Healed cue is HealShimmer"), Bursts[0].Cue, EBattleVfxCue::HealShimmer);
+			TestTrue(TEXT("HealShimmer at target focus"), Bursts[0].Location.Equals(Anchors[0].FocusLocation, 1e-3));
+		}
 	});
 
 	It(TEXT("plans CounterFlash and selects HeavyHit at 20 percent MaxHP threshold on enemy damage"), [this]()
@@ -168,7 +203,19 @@ void FBattleVfxCuePlannerSpec::Define()
 		}
 		TestTrue(TEXT("AscensionAura active"), Planner.IsAuraActive(0, EBattleVfxCue::AscensionAura));
 
-		// EnemyBuffed activates EnemyBuffAura once (refreshing does not emit duplicate) and CombatantDefeated clears all auras + spawns DefeatBurst
+		AuraChanges.Reset();
+		FBattleEvent AscendEndEvt;
+		AscendEndEvt.Type = EBattleEventType::AscensionEnded;
+		AscendEndEvt.Source = 0;
+		Planner.PlanForEvent(AscendEndEvt, Sim, Anchors, Bursts, AuraChanges);
+		TestFalse(TEXT("AscensionAura cleared on AscensionEnded"), Planner.IsAuraActive(0, EBattleVfxCue::AscensionAura));
+		if (TestEqual(TEXT("AscensionEnded emits 1 deactivation change"), AuraChanges.Num(), 1))
+		{
+			TestEqual(TEXT("Deactivated aura is AscensionAura"), AuraChanges[0].AuraCue, EBattleVfxCue::AscensionAura);
+			TestFalse(TEXT("AscensionEnded aura change is inactive"), AuraChanges[0].bActive);
+		}
+
+		// EnemyBuffed activates EnemyBuffAura once, EnemyBuffEnded clears it, and CombatantDefeated clears all auras + spawns DefeatBurst
 		Bursts.Reset();
 		AuraChanges.Reset();
 		FBattleEvent BuffEvt;
@@ -181,6 +228,23 @@ void FBattleVfxCuePlannerSpec::Define()
 		AuraChanges.Reset();
 		Planner.PlanForEvent(BuffEvt, Sim, Anchors, Bursts, AuraChanges);
 		TestEqual(TEXT("Re-buff while active emits 0 duplicate changes"), AuraChanges.Num(), 0);
+
+		AuraChanges.Reset();
+		FBattleEvent BuffEndEvt;
+		BuffEndEvt.Type = EBattleEventType::EnemyBuffEnded;
+		BuffEndEvt.Source = 1;
+		Planner.PlanForEvent(BuffEndEvt, Sim, Anchors, Bursts, AuraChanges);
+		TestFalse(TEXT("EnemyBuffAura cleared on EnemyBuffEnded"), Planner.IsAuraActive(1, EBattleVfxCue::EnemyBuffAura));
+		if (TestEqual(TEXT("EnemyBuffEnded emits 1 deactivation change"), AuraChanges.Num(), 1))
+		{
+			TestEqual(TEXT("Deactivated aura is EnemyBuffAura"), AuraChanges[0].AuraCue, EBattleVfxCue::EnemyBuffAura);
+			TestFalse(TEXT("EnemyBuffEnded aura change is inactive"), AuraChanges[0].bActive);
+		}
+
+		// Re-apply EnemyBuffAura before defeat to verify CombatantDefeated clears active auras
+		AuraChanges.Reset();
+		Planner.PlanForEvent(BuffEvt, Sim, Anchors, Bursts, AuraChanges);
+		TestTrue(TEXT("EnemyBuffAura re-activated before defeat"), Planner.IsAuraActive(1, EBattleVfxCue::EnemyBuffAura));
 
 		Bursts.Reset();
 		AuraChanges.Reset();

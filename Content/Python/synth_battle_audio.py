@@ -171,12 +171,14 @@ def _generate_music_stems(output_dir: str) -> dict[str, str]:
 
             # Stem 3: Ascended (soaring harmonic lead + fifth shimmer)
             lead_f = q_leads[min(3, beat_idx)]
-            lead_env = min(1.0, beat_pos / 0.018) * (0.65 + 0.35 * math.exp(-3.2 * beat_pos))
-            vibrato = 1.0 + 0.0025 * math.sin(TWO_PI * 5.0 * t)
+            beat_release = min(1.0, max(0.0, (0.5 - beat_pos) / 0.012))
+            lead_env = min(1.0, beat_pos / 0.018) * beat_release * (0.65 + 0.35 * math.exp(-3.2 * beat_pos))
+            vib_phase = -(0.0025 * lead_f / 5.0) * (math.cos(TWO_PI * 5.0 * t) - 1.0)
+            lead_phase = TWO_PI * lead_f * t + vib_phase
             lead = 0.22 * lead_env * (
-                math.sin(TWO_PI * lead_f * vibrato * t)
-                + 0.45 * math.sin(TWO_PI * (lead_f * 1.5) * t)
-                + 0.25 * math.sin(TWO_PI * (lead_f * 2.0) * t)
+                math.sin(lead_phase)
+                + 0.45 * math.sin(1.5 * lead_phase)
+                + 0.25 * math.sin(2.0 * lead_phase)
             )
             shimmer_l = lead + 0.08 * math.sin(TWO_PI * (q_pads[0] * 4.0) * t)
             shimmer_r = lead + 0.08 * math.sin(TWO_PI * (q_pads[-1] * 2.0) * t)

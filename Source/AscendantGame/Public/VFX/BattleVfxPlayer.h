@@ -24,6 +24,7 @@ public:
 		TConstArrayView<TObjectPtr<ABattleCombatantActor>> InCombatantActors);
 
 	int32 GetTriggeredBurstCount(EBattleVfxCue InCue) const;
+	int32 GetPreloadedSystemCount() const { return PreloadedSystems.Num(); }
 	bool IsAuraActive(int32 InCombatantIndex, EBattleVfxCue InAuraCue) const;
 
 	static void ApplyTintIfSupported(class UNiagaraComponent* InComponent, const FLinearColor& InTint);
@@ -36,6 +37,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBattleJuiceTheme> ActiveTheme;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UNiagaraSystem>> PreloadedSystems;
 
 	TArray<FCombatantJuiceOverrides> CombatantOverrides;
 	FBattleVfxCuePlanner Planner;

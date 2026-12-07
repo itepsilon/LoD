@@ -10,6 +10,7 @@
 void UBattleVfxPlayer::InitializeForEncounter(UWorld* InWorld, const UBattleEncounterDefinition* InEncounter)
 {
 	CachedWorld = InWorld;
+	PreloadedSystems.Reset();
 	CombatantOverrides.Reset();
 	TriggeredBurstCounts.Reset();
 
@@ -20,6 +21,13 @@ void UBattleVfxPlayer::InitializeForEncounter(UWorld* InWorld, const UBattleEnco
 		if (ActiveTheme)
 		{
 			ActiveTheme->PreloadAll();
+			for (const TPair<EBattleVfxCue, TSoftObjectPtr<UNiagaraSystem>>& Pair : ActiveTheme->Effects)
+			{
+				if (UNiagaraSystem* System = ActiveTheme->ResolveEffect(Pair.Key))
+				{
+					PreloadedSystems.AddUnique(System);
+				}
+			}
 		}
 
 		for (const UCombatantDefinition* HeroDef : InEncounter->Party)
@@ -27,6 +35,10 @@ void UBattleVfxPlayer::InitializeForEncounter(UWorld* InWorld, const UBattleEnco
 			if (HeroDef)
 			{
 				HeroDef->JuiceOverrides.Preload();
+				if (UNiagaraSystem* OverrideVfx = HeroDef->JuiceOverrides.ResolveHitVfx())
+				{
+					PreloadedSystems.AddUnique(OverrideVfx);
+				}
 				CombatantOverrides.Add(HeroDef->JuiceOverrides);
 				++TotalCombatants;
 			}
@@ -36,6 +48,10 @@ void UBattleVfxPlayer::InitializeForEncounter(UWorld* InWorld, const UBattleEnco
 			if (EnemyDef)
 			{
 				EnemyDef->JuiceOverrides.Preload();
+				if (UNiagaraSystem* OverrideVfx = EnemyDef->JuiceOverrides.ResolveHitVfx())
+				{
+					PreloadedSystems.AddUnique(OverrideVfx);
+				}
 				CombatantOverrides.Add(EnemyDef->JuiceOverrides);
 				++TotalCombatants;
 			}
@@ -59,6 +75,7 @@ void UBattleVfxPlayer::Shutdown(TConstArrayView<TObjectPtr<ABattleCombatantActor
 		}
 	}
 	ActiveTheme = nullptr;
+	PreloadedSystems.Reset();
 	CombatantOverrides.Reset();
 	Planner.Reset();
 }

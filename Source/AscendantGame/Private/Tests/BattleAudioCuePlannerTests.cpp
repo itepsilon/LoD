@@ -231,20 +231,130 @@ void FBattleAudioCuePlannerSpec::Define()
 			TestEqual(TEXT("DamageHeavy cue"), Requests[0].Cue, EBattleSoundCue::DamageHeavy);
 		}
 
-		// Victory & Defeat stingers
+		// Victory & Defeat stingers + remaining combat events
 		Requests.Reset();
-		FBattleEvent VictoryEvt;
-		VictoryEvt.Type = EBattleEventType::Victory;
-		Planner.PlanForEvent(VictoryEvt, Sim, Requests);
-		if (TestEqual(TEXT("Victory emits stinger"), Requests.Num(), 1))
+		FBattleEvent BasicChosen;
+		BasicChosen.Type = EBattleEventType::EnemyActionChosen;
+		BasicChosen.Source = 1;
+		BasicChosen.Target = 0;
+		BasicChosen.Index = static_cast<int32>(EEnemyAction::BasicAttack);
+		Planner.PlanForEvent(BasicChosen, Sim, Requests);
+		if (TestEqual(TEXT("BasicAttack emits EnemyAttack"), Requests.Num(), 1))
 		{
-			TestEqual(TEXT("VictoryStinger cue"), Requests[0].Cue, EBattleSoundCue::VictoryStinger);
+			TestEqual(TEXT("EnemyAttack cue"), Requests[0].Cue, EBattleSoundCue::EnemyAttack);
+		}
+
+		auto CheckSingleEventCue = [&](EBattleEventType InType, EBattleSoundCue InExpectedCue, const TCHAR* InLabel)
+		{
+			Requests.Reset();
+			FBattleEvent Evt;
+			Evt.Type = InType;
+			Evt.Source = 0;
+			Evt.Target = 1;
+			Planner.PlanForEvent(Evt, Sim, Requests);
+			if (TestEqual(InLabel, Requests.Num(), 1))
+			{
+				TestEqual(InLabel, Requests[0].Cue, InExpectedCue);
+			}
+		};
+
+		CheckSingleEventCue(EBattleEventType::EnemyBuffed, EBattleSoundCue::EnemyBuff, TEXT("EnemyBuffed emits EnemyBuff"));
+		CheckSingleEventCue(EBattleEventType::Defended, EBattleSoundCue::Defend, TEXT("Defended emits Defend"));
+		CheckSingleEventCue(EBattleEventType::Healed, EBattleSoundCue::Heal, TEXT("Healed emits Heal"));
+		CheckSingleEventCue(EBattleEventType::Ascended, EBattleSoundCue::AscendTransform, TEXT("Ascended emits AscendTransform"));
+		CheckSingleEventCue(EBattleEventType::AscensionEnded, EBattleSoundCue::AscensionEnd, TEXT("AscensionEnded emits AscensionEnd"));
+		CheckSingleEventCue(EBattleEventType::MasteryLevelUp, EBattleSoundCue::MasteryUp, TEXT("MasteryLevelUp emits MasteryUp"));
+		CheckSingleEventCue(EBattleEventType::CombatantDefeated, EBattleSoundCue::CombatantDefeated, TEXT("CombatantDefeated emits CombatantDefeated"));
+		CheckSingleEventCue(EBattleEventType::Victory, EBattleSoundCue::VictoryStinger, TEXT("Victory emits VictoryStinger"));
+		CheckSingleEventCue(EBattleEventType::Defeat, EBattleSoundCue::DefeatStinger, TEXT("Defeat emits DefeatStinger"));
+	});
+
+	It(TEXT("plans DialJudged hits with rising combo pitch misses and resets on AscendedStrike boundaries"), [this]()
+	{
+		FBattleSimulation Sim;
+		Sim.Start(MakeOneVsOne(42));
+		(void)Sim.ConsumeEvents();
+
+		FBattleAudioCuePlanner Planner;
+		TArray<FBattleSoundRequest> Requests;
+
+		FBattleEvent DialBegin;
+		DialBegin.Type = EBattleEventType::AscendedStrikeBegan;
+		DialBegin.Source = 0;
+		DialBegin.Target = 1;
+		Planner.PlanForEvent(DialBegin, Sim, Requests);
+		TestEqual(TEXT("AscendedStrikeBegan emits no sound"), Requests.Num(), 0);
+
+		for (int32 HitIdx = 0; HitIdx < 3; ++HitIdx)
+		{
+			Requests.Reset();
+			FBattleEvent DialHitEvt;
+			DialHitEvt.Type = EBattleEventType::DialJudged;
+			DialHitEvt.Source = 0;
+			DialHitEvt.Target = 1;
+			DialHitEvt.bFlag = true;
+			Planner.PlanForEvent(DialHitEvt, Sim, Requests);
+			if (TestEqual(TEXT("Dial hit emits one cue"), Requests.Num(), 1))
+			{
+				TestEqual(TEXT("Dial hit uses DialHit"), Requests[0].Cue, EBattleSoundCue::DialHit);
+				TestNearlyEqual(
+					TEXT("Dial hit combo pitch rises by 2 semitones"),
+					Requests[0].PitchMultiplier,
+					FBattleAudioCuePlanner::ComboPitchForLandedIndex(HitIdx),
+					1e-4f);
+				TestTrue(TEXT("Dial hit allows AttackImpactSoundOverride"), Requests[0].bAllowAttackOverride);
+			}
+		}
+
+		Requests.Reset();
+		FBattleEvent DialMissEvt;
+		DialMissEvt.Type = EBattleEventType::DialJudged;
+		DialMissEvt.Source = 0;
+		DialMissEvt.Target = 1;
+		DialMissEvt.bFlag = false;
+		Planner.PlanForEvent(DialMissEvt, Sim, Requests);
+		if (TestEqual(TEXT("Dial miss emits one cue"), Requests.Num(), 1))
+		{
+			TestEqual(TEXT("Dial miss uses DialMiss"), Requests[0].Cue, EBattleSoundCue::DialMiss);
+		}
+
+		// AscendedStrikeEnded resets combo pitch back to 1.0
+		Requests.Reset();
+		FBattleEvent DialEnd;
+		DialEnd.Type = EBattleEventType::AscendedStrikeEnded;
+		DialEnd.Source = 0;
+		DialEnd.Target = 1;
+		Planner.PlanForEvent(DialEnd, Sim, Requests);
+		TestEqual(TEXT("AscendedStrikeEnded emits no sound"), Requests.Num(), 0);
+
+		Requests.Reset();
+		FBattleEvent NextDialHit;
+		NextDialHit.Type = EBattleEventType::DialJudged;
+		NextDialHit.Source = 0;
+		NextDialHit.Target = 1;
+		NextDialHit.bFlag = true;
+		Planner.PlanForEvent(NextDialHit, Sim, Requests);
+		if (TestEqual(TEXT("Post-end dial hit emits one cue"), Requests.Num(), 1))
+		{
+			TestNearlyEqual(TEXT("Pitch reset after AscendedStrikeEnded"), Requests[0].PitchMultiplier, 1.0f, 1e-4f);
+		}
+
+		// AscendedStrikeBegan also resets combo pitch back to 1.0
+		Requests.Reset();
+		Planner.PlanForEvent(DialBegin, Sim, Requests);
+		Requests.Reset();
+		Planner.PlanForEvent(NextDialHit, Sim, Requests);
+		if (TestEqual(TEXT("Post-begin dial hit emits one cue"), Requests.Num(), 1))
+		{
+			TestNearlyEqual(TEXT("Pitch reset after AscendedStrikeBegan"), Requests[0].PitchMultiplier, 1.0f, 1e-4f);
 		}
 	});
 
 	It(TEXT("computes 3-stem dynamic music targets and asymmetric attack and release smoothing"), [this]()
 	{
 		FBattleSetup Setup = MakeOneVsOne(42);
+		Setup.Combatants[0].Stats.MaxHP = 2000;
+		Setup.Combatants[1].Stats.MaxHP = 2000;
 		FBattleSimulation Sim;
 		Sim.Start(Setup);
 		(void)Sim.ConsumeEvents();
@@ -262,6 +372,7 @@ void FBattleAudioCuePlannerSpec::Define()
 		const FBattleMusicMix StrikeMix = FBattleAudioCuePlanner::ComputeTargetMusicMix(EBattleFlowState::Striking, Sim);
 		TestNearlyEqual(TEXT("Striking Base 1"), StrikeMix.Base, 1.0f, 1e-4f);
 		TestNearlyEqual(TEXT("Striking Strike 1"), StrikeMix.Strike, 1.0f, 1e-4f);
+		TestNearlyEqual(TEXT("Striking Ascended 0 before Ascend"), StrikeMix.Ascended, 0.0f, 1e-4f);
 
 		const FBattleMusicMix FinishedMix = FBattleAudioCuePlanner::ComputeTargetMusicMix(EBattleFlowState::Finished, Sim);
 		TestNearlyEqual(TEXT("Finished fades Base to 0"), FinishedMix.Base, 0.0f, 1e-4f);
@@ -274,6 +385,32 @@ void FBattleAudioCuePlannerSpec::Define()
 
 		const FBattleMusicMix Released = FBattleAudioCuePlanner::StepMusicMix(StrikeMix, CmdMix, 0.45f);
 		TestNearlyEqual(TEXT("Release half-life reaches 0x5 at 0x45s"), Released.Strike, 0.5f, 1e-3f);
+
+		// Drive hero to 100 SP via real chain strikes and Ascend, then verify Ascended stem targets 1.0
+		int32 GuardTurns = 0;
+		while (Sim.GetCombatant(0).Spirit < BattleRules::MaxSpirit && GuardTurns < 10)
+		{
+			TestEqual(TEXT("Attack starts chain"), Sim.Attack(1), ECommandResult::Ok);
+			Sim.StrikePress(0.8);
+			Sim.StrikePress(1.4);
+			Sim.StrikePress(2.0);
+			(void)Sim.ConsumeEvents();
+			++GuardTurns;
+		}
+		TestTrue(TEXT("Hero reached MaxSpirit"), Sim.GetCombatant(0).Spirit >= BattleRules::MaxSpirit);
+		TestEqual(TEXT("Hero ascends cleanly"), Sim.Ascend(), ECommandResult::Ok);
+		(void)Sim.ConsumeEvents();
+		TestTrue(TEXT("Hero is alive and Ascended"), Sim.GetCombatant(0).IsAlive() && Sim.GetCombatant(0).IsAscended());
+
+		const FBattleMusicMix AscendedCmdMix = FBattleAudioCuePlanner::ComputeTargetMusicMix(EBattleFlowState::AwaitingCommand, Sim);
+		TestNearlyEqual(TEXT("Ascended Command Base 1"), AscendedCmdMix.Base, 1.0f, 1e-4f);
+		TestNearlyEqual(TEXT("Ascended Command Strike 0"), AscendedCmdMix.Strike, 0.0f, 1e-4f);
+		TestNearlyEqual(TEXT("Ascended Command Ascended 1"), AscendedCmdMix.Ascended, 1.0f, 1e-4f);
+
+		const FBattleMusicMix AscendedStrikeMix = FBattleAudioCuePlanner::ComputeTargetMusicMix(EBattleFlowState::Striking, Sim);
+		TestNearlyEqual(TEXT("Ascended Striking Base 1"), AscendedStrikeMix.Base, 1.0f, 1e-4f);
+		TestNearlyEqual(TEXT("Ascended Striking Strike 1"), AscendedStrikeMix.Strike, 1.0f, 1e-4f);
+		TestNearlyEqual(TEXT("Ascended Striking Ascended 1"), AscendedStrikeMix.Ascended, 1.0f, 1e-4f);
 	});
 }
 
