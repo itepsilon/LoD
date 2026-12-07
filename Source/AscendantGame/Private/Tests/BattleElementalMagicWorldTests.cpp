@@ -103,6 +103,7 @@ namespace
 		bool bOrigAutoStrike = false;
 		bool bOrigTimingAssist = false;
 		EAscendCinematicMode OrigCinematicMode = EAscendCinematicMode::Full;
+		float SavedLatencyOffsetMs = 0.0f;
 
 		FScopedUserSettingsIsolation()
 		{
@@ -112,9 +113,11 @@ namespace
 				bOrigAutoStrike = Settings->IsAutoStrikeEnabled();
 				bOrigTimingAssist = Settings->IsTimingAssistEnabled();
 				OrigCinematicMode = Settings->GetAscendCinematicMode();
+				SavedLatencyOffsetMs = Settings->GetInputLatencyOffsetMs();
 				Settings->SetAutoStrikeEnabled(false);
 				Settings->SetTimingAssistEnabled(false);
 				Settings->SetAscendCinematicMode(EAscendCinematicMode::Off);
+				Settings->SetInputLatencyOffsetMs(0.0f);
 			}
 		}
 
@@ -125,6 +128,7 @@ namespace
 				Settings->SetAutoStrikeEnabled(bOrigAutoStrike);
 				Settings->SetTimingAssistEnabled(bOrigTimingAssist);
 				Settings->SetAscendCinematicMode(OrigCinematicMode);
+				Settings->SetInputLatencyOffsetMs(SavedLatencyOffsetMs);
 			}
 		}
 	};

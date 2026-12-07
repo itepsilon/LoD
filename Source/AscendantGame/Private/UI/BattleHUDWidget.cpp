@@ -283,9 +283,9 @@ void UBattleHUDWidget::BindDirector(ABattleDirector* InDirector)
 {
 	if (BoundDirector.Get() == InDirector)
 	{
-		if (LastKnownMP.IsEmpty())
+		if (LastKnownMP.IsEmpty() && InDirector)
 		{
-			SyncInitialMP();
+			SyncInitialMP(InDirector->GetFlowState() == EBattleFlowState::AwaitingCommand);
 		}
 		RefreshAll();
 		UpdateStrikePrompts();
@@ -305,7 +305,7 @@ void UBattleHUDWidget::BindDirector(ABattleDirector* InDirector)
 	CinematicStateHandle = InDirector->OnCinematicStateChanged.AddUObject(this, &UBattleHUDWidget::SetCinematicMode);
 	if (LastKnownMP.IsEmpty())
 	{
-		SyncInitialMP();
+		SyncInitialMP(InDirector->GetFlowState() == EBattleFlowState::AwaitingCommand);
 	}
 	SetCinematicMode(InDirector->IsCinematicActive());
 	RefreshAll();
@@ -339,7 +339,7 @@ void UBattleHUDWidget::UnbindDirector()
 	SetCinematicMode(false);
 }
 
-void UBattleHUDWidget::SyncInitialMP()
+void UBattleHUDWidget::SyncInitialMP(bool bUseLiveMP)
 {
 	LastKnownMP.Reset();
 	const ABattleDirector* ActiveDirector = BoundDirector.Get();
@@ -358,11 +358,15 @@ void UBattleHUDWidget::SyncInitialMP()
 	LastKnownMP.Reserve(NumCombatants);
 	for (int32 Index = 0; Index < NumCombatants; ++Index)
 	{
-		const FCombatantSetup& Setup = Sim.GetCombatant(Index).Setup;
-		const int32 InitialMP = (Setup.Side == EBattleSide::Party)
-			? (Setup.InitialMP != INDEX_NONE ? Setup.InitialMP : Setup.Stats.MaxMP)
-			: 0;
-		LastKnownMP.Add(InitialMP);
+		const FCombatantState& Combatant = Sim.GetCombatant(Index);
+		int32 TrackedMP = 0;
+		if (Combatant.Setup.Side == EBattleSide::Party)
+		{
+			TrackedMP = bUseLiveMP
+				? Combatant.MP
+				: (Combatant.Setup.InitialMP != INDEX_NONE ? Combatant.Setup.InitialMP : Combatant.Setup.Stats.MaxMP);
+		}
+		LastKnownMP.Add(TrackedMP);
 	}
 }
 
@@ -371,7 +375,7 @@ void UBattleHUDWidget::HandlePresentEvent(const FBattleEvent& Event, bool bLive)
 	(void)bLive;
 	if (Event.Type == EBattleEventType::BattleStarted)
 	{
-		SyncInitialMP();
+		SyncInitialMP(false);
 	}
 	SpawnPopupForEvent(Event);
 	RefreshAll();
@@ -602,7 +606,7 @@ void UBattleHUDWidget::SpawnPopupForEvent(const FBattleEvent& Event)
 		}
 		if (!LastKnownMP.IsValidIndex(Event.Source))
 		{
-			SyncInitialMP();
+			SyncInitialMP(false);
 		}
 		if (LastKnownMP.IsValidIndex(Event.Source))
 		{

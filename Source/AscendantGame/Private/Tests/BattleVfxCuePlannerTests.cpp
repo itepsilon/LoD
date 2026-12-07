@@ -392,6 +392,17 @@ void FBattleVfxCuePlannerSpec::Define()
 			TestTrue(TEXT("StatusTicked tint is Ember"), Bursts[0].Tint.Equals(EmberColor, 1e-3f));
 			TestTrue(TEXT("StatusTicked location at target focus"), Bursts[0].Location.Equals(Anchors[3].FocusLocation, 1e-3));
 		}
+
+		// Self-inflicted Burn DamageDealt on an enemy emits 0 VFX bursts (StatusTicked already spawned Ember GoodHit)
+		Bursts.Reset();
+		FBattleEvent SelfBurnDamage;
+		SelfBurnDamage.Type = EBattleEventType::DamageDealt;
+		SelfBurnDamage.Source = 3;
+		SelfBurnDamage.Target = 3;
+		SelfBurnDamage.Amount = 15;
+		SelfBurnDamage.Element = EBattleElement::Ember;
+		Planner.PlanForEvent(SelfBurnDamage, Sim, Anchors, Bursts, AuraChanges);
+		TestEqual(TEXT("Self-inflicted enemy DamageDealt spawns no VFX burst"), Bursts.Num(), 0);
 	});
 
 	It(TEXT("emits AoE SpellCast bursts for targets killed by the cast and skips them on subsequent casts after defeat"), [this]()

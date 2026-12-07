@@ -93,7 +93,7 @@ private:
 	void HandlePresentEvent(const FBattleEvent& Event, bool bLive);
 	void HandleFlowStateChanged(EBattleFlowState NewState);
 	void UpdateStrikePrompts();
-	void SyncInitialMP();
+	void SyncInitialMP(bool bUseLiveMP);
 	void SpawnPopupForEvent(const FBattleEvent& Event);
 	FVector CombatantFocusLocation(int32 CombatantIndex, double ZOffset = 0.0) const;
 	FText ResolveCombatantName(int32 CombatantIndex) const;

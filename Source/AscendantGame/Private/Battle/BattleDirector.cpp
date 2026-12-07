@@ -761,7 +761,7 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 		break;
 
 	case EBattleEventType::DamageDealt:
-		if (TargetActor)
+		if (TargetActor && Event.Source != Event.Target)
 		{
 			const FBattleSimulation& Sim = GetSimulation();
 			bool bHeavy = false;

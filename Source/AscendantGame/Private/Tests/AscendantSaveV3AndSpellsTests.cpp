@@ -252,6 +252,7 @@ void FAscendantSaveV3AndSpellsSpec::Define()
 			TestEqual(TEXT("Migrated v2 Hero 0 MP filled to 100% Lv 3 MaxMP (70)"), Sub->GetState().Party[0].CurrentMP, 70);
 
 			// 4. Synthetic v1 -> v3 migration fills 100% scaled MaxMP
+			Sub->GetMutableStateForTesting().Party[0].CurrentMP = 5;
 			LegacyV2->SaveVersion = 1;
 			TestTrue(TEXT("Saved synthetic v1 to slot 1"), UGameplayStatics::SaveGameToSlot(LegacyV2, Prefix + TEXT("1"), 0));
 			TestTrue(TEXT("LoadFromSlot 1 migrates v1 to v3"), Sub->LoadFromSlot(1));
@@ -259,13 +260,13 @@ void FAscendantSaveV3AndSpellsSpec::Define()
 
 			// 5. Reject SaveVersion 4 and 0 without mutating state
 			LegacyV2->SaveVersion = 4;
-			UGameplayStatics::SaveGameToSlot(LegacyV2, Prefix + TEXT("2"), 0);
+			TestTrue(TEXT("Saved synthetic v4 to slot 2"), UGameplayStatics::SaveGameToSlot(LegacyV2, Prefix + TEXT("2"), 0));
 			TestFalse(TEXT("Version 4 rejected by GetSlotSummary"), Sub->GetSlotSummary(2).bOccupied);
 			TestFalse(TEXT("Version 4 rejected by LoadFromSlot"), Sub->LoadFromSlot(2));
 			TestEqual(TEXT("State unmutated after v4 rejection"), Sub->GetState().Party[0].CurrentMP, 70);
 
 			LegacyV2->SaveVersion = 0;
-			UGameplayStatics::SaveGameToSlot(LegacyV2, Prefix + TEXT("2"), 0);
+			TestTrue(TEXT("Saved synthetic v0 to slot 2"), UGameplayStatics::SaveGameToSlot(LegacyV2, Prefix + TEXT("2"), 0));
 			TestFalse(TEXT("Version 0 rejected by GetSlotSummary"), Sub->GetSlotSummary(2).bOccupied);
 			TestFalse(TEXT("Version 0 rejected by LoadFromSlot"), Sub->LoadFromSlot(2));
 			TestEqual(TEXT("State unmutated after v0 rejection"), Sub->GetState().Party[0].CurrentMP, 70);

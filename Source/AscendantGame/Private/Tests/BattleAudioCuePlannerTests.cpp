@@ -515,6 +515,17 @@ void FBattleAudioCuePlannerSpec::Define()
 			TestNearlyEqual(TEXT("StatusTicked volume 0x75"), Requests[0].VolumeMultiplier, 0.75f, 1e-4f);
 			TestNearlyEqual(TEXT("StatusTicked pitch 1x05"), Requests[0].PitchMultiplier, 1.05f, 1e-4f);
 		}
+
+		// Self-inflicted Burn DamageDealt on an enemy emits 0 audio cues (StatusTicked already played DamageLight)
+		Requests.Reset();
+		FBattleEvent SelfBurnDamage;
+		SelfBurnDamage.Type = EBattleEventType::DamageDealt;
+		SelfBurnDamage.Source = 1;
+		SelfBurnDamage.Target = 1;
+		SelfBurnDamage.Amount = 12;
+		SelfBurnDamage.Element = EBattleElement::Ember;
+		Planner.PlanForEvent(SelfBurnDamage, Sim, Requests);
+		TestEqual(TEXT("Self-inflicted enemy DamageDealt emits no sound"), Requests.Num(), 0);
 	});
 }
 

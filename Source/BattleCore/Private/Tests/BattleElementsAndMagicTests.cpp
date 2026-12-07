@@ -207,10 +207,11 @@ void FBattleElementsAndMagicSpec::Define()
 			TestEqual(TEXT("Rhen MP restored to 60"), Sim.GetCombatant(0).MP, 60);
 
 			// Next Rhen turn: Solar Tempest (AllEnemies, 35 MP) hits GaleFoe (Weak) AND EmberFoe (Resist)
-			while (Sim.GetActiveCombatant() != 0 && !Sim.IsOver())
+			for (int32 Guard = 0; Guard < 32 && Sim.GetActiveCombatant() != 0 && !Sim.IsOver(); ++Guard)
 			{
 				Sim.Defend();
 			}
+			TestEqual(TEXT("Rhen active for Solar Tempest"), Sim.GetActiveCombatant(), 0);
 			Sim.ConsumeEvents();
 			TestEqual(TEXT("Solar Tempest AoE ok"), Sim.CastSpell(1, INDEX_NONE), ECommandResult::Ok);
 			const TArray<FBattleEvent> AoEEvents = Sim.ConsumeEvents();
@@ -295,18 +296,20 @@ void FBattleElementsAndMagicSpec::Define()
 			TestEqual(TEXT("LethalSim start ok"), LethalSim.Start(ExactLethalSetup), ECommandResult::Ok);
 			LethalSim.Ascend(); // Rhen
 			LethalSim.ConsumeEvents();
-			while (LethalSim.GetActiveCombatant() != 0 && !LethalSim.IsOver())
+			for (int32 Guard = 0; Guard < 32 && LethalSim.GetActiveCombatant() != 0 && !LethalSim.IsOver(); ++Guard)
 			{
 				LethalSim.Defend();
 			}
+			TestEqual(TEXT("Rhen active to cast Burn spell"), LethalSim.GetActiveCombatant(), 0);
 			LethalSim.ConsumeEvents();
 			TestEqual(TEXT("Rhen casts Burn spell"), LethalSim.CastSpell(0, 3), ECommandResult::Ok);
 			TArray<FBattleEvent> Events = LethalSim.ConsumeEvents();
-			while (!LethalSim.IsOver() && LethalSim.GetPhase() == EBattlePhase::AwaitingCommand)
+			for (int32 Guard = 0; Guard < 32 && !LethalSim.IsOver() && LethalSim.GetPhase() == EBattlePhase::AwaitingCommand; ++Guard)
 			{
 				LethalSim.Defend();
 				Events.Append(LethalSim.ConsumeEvents());
 			}
+			TestTrue(TEXT("LethalSim finished within guard limit"), LethalSim.IsOver());
 			bool bSawBurnTick = false;
 			for (const FBattleEvent& Ev : Events)
 			{
@@ -383,42 +386,50 @@ void FBattleElementsAndMagicSpec::Define()
 			SunderSetup.Combatants[3].Stats.MaxHP = 2000;
 			SunderSetup.Combatants[0].Stats.Attack = 150;
 
-			auto MeasureRhenAttackAfterIselleAction = [](const FBattleSetup& Setup, bool bApplySunder) -> int32
+			auto MeasureRhenAttackAfterIselleAction = [this](const FBattleSetup& BaseSetup, bool bApplySunder, bool& OutTargetHadSunder) -> int32
 			{
-				FBattleSimulation Sim;
-				Sim.Start(Setup);
-				Sim.Defend(); // Rhen
-				Sim.Ascend(); // Iselle
-				Sim.Defend(); // Brannoc
-				Sim.Defend(); // Rhen
-				Sim.ConsumeEvents();
-				if (bApplySunder)
+				FBattleSetup RunSetup = BaseSetup;
+				if (!bApplySunder)
 				{
-					Sim.CastSpell(1, 3); // TempestLance -> Sunder on enemy 3
+					RunSetup.Combatants[1].Spells[1].InflictStatus = EBattleStatus::None;
 				}
-				else
+
+				FBattleSimulation SunderSim;
+				TestEqual(TEXT("SunderSim start ok"), SunderSim.Start(RunSetup), ECommandResult::Ok);
+				TestEqual(TEXT("Rhen defends"), SunderSim.Defend(), ECommandResult::Ok);
+				TestEqual(TEXT("Iselle ascends"), SunderSim.Ascend(), ECommandResult::Ok);
+				TestEqual(TEXT("Brannoc defends"), SunderSim.Defend(), ECommandResult::Ok);
+				TestEqual(TEXT("Rhen defends before Iselle spell"), SunderSim.Defend(), ECommandResult::Ok);
+				SunderSim.ConsumeEvents();
+				TestEqual(TEXT("Iselle active to cast TempestLance"), SunderSim.GetActiveCombatant(), 1);
+				// Both control and Sunder runs cast TempestLance (1, 3) so RNG variance rolls stay identical
+				TestEqual(TEXT("Iselle casts TempestLance"), SunderSim.CastSpell(1, 3), ECommandResult::Ok);
+				for (int32 SunderGuard = 0; SunderGuard < 32 && SunderSim.GetActiveCombatant() != 0 && !SunderSim.IsOver(); ++SunderGuard)
 				{
-					Sim.Defend();
+					SunderSim.Defend();
 				}
-				while (Sim.GetActiveCombatant() != 0 && !Sim.IsOver())
+				TestEqual(TEXT("Rhen active for follow-up attack"), SunderSim.GetActiveCombatant(), 0);
+				OutTargetHadSunder = SunderSim.GetCombatant(3).HasStatus(EBattleStatus::Sunder);
+				SunderSim.ConsumeEvents();
+				TestEqual(TEXT("Rhen attacks target"), SunderSim.Attack(3), ECommandResult::Ok);
+				SunderSim.AdvanceTime(3.0);
+				for (const FBattleEvent& SunderEv : SunderSim.ConsumeEvents())
 				{
-					Sim.Defend();
-				}
-				Sim.ConsumeEvents();
-				Sim.Attack(3);
-				Sim.AdvanceTime(3.0);
-				for (const FBattleEvent& Ev : Sim.ConsumeEvents())
-				{
-					if (Ev.Type == EBattleEventType::DamageDealt && Ev.Source == 0 && Ev.Target == 3)
+					if (SunderEv.Type == EBattleEventType::DamageDealt && SunderEv.Source == 0 && SunderEv.Target == 3)
 					{
-						return Ev.Amount;
+						return SunderEv.Amount;
 					}
 				}
 				return 0;
 			};
 
-			const int32 UnSunderedDmg = MeasureRhenAttackAfterIselleAction(SunderSetup, false);
-			const int32 SunderedDmg = MeasureRhenAttackAfterIselleAction(SunderSetup, true);
+			bool bControlHadSunder = true;
+			bool bSunderedHadSunder = false;
+			const int32 UnSunderedDmg = MeasureRhenAttackAfterIselleAction(SunderSetup, false, bControlHadSunder);
+			const int32 SunderedDmg = MeasureRhenAttackAfterIselleAction(SunderSetup, true, bSunderedHadSunder);
+			TestFalse(TEXT("Control target does not have Sunder"), bControlHadSunder);
+			TestTrue(TEXT("Sundered target has Sunder before Rhen attacks"), bSunderedHadSunder);
+			TestTrue(TEXT("Un-sundered control attack dealt positive damage"), UnSunderedDmg > 0);
 			TestTrue(TEXT("Sunder increased physical damage against high-defense target"), SunderedDmg > UnSunderedDmg);
 
 			// Verify Haste expires cleanly after 2 turns and restores base EffectiveSpeed
@@ -429,10 +440,11 @@ void FBattleElementsAndMagicSpec::Define()
 			HasteSim.Defend(); // Rhen
 			HasteSim.Ascend(); // Iselle
 			HasteSim.Defend(); // Brannoc
-			while (HasteSim.GetActiveCombatant() != 1)
+			for (int32 Guard = 0; Guard < 32 && HasteSim.GetActiveCombatant() != 1 && !HasteSim.IsOver(); ++Guard)
 			{
 				HasteSim.Defend();
 			}
+			TestEqual(TEXT("Iselle active to cast ZephyrMend"), HasteSim.GetActiveCombatant(), 1);
 			HasteSim.ConsumeEvents();
 			TestEqual(TEXT("Iselle casts ZephyrMend"), HasteSim.CastSpell(0, INDEX_NONE), ECommandResult::Ok);
 			TestEqual(TEXT("Iselle Haste turns is 2 after casting turn"), HasteSim.GetCombatant(1).GetStatusTurns(EBattleStatus::Haste), 2);
@@ -483,6 +495,89 @@ void FBattleElementsAndMagicSpec::Define()
 			TestFalse(TEXT("Iselle was KO'd"), KoSim.GetCombatant(0).IsAlive());
 			TestTrue(TEXT("Iselle ActiveStatuses cleared on KO"), KoSim.GetCombatant(0).ActiveStatuses.IsEmpty());
 			TestEqual(TEXT("Iselle EffectiveSpeed reset on KO"), KoSim.EffectiveSpeed(0), KoSim.GetCombatant(0).Setup.Stats.Speed);
+		});
+
+		It(TEXT("updates PreviewTurnOrder when Haste overtakes a faster combatant and restores order on expiry"), [this]()
+		{
+			// Iselle (0, Speed 18 -> Hasted 23) vs GaleFoe (1, Speed 20): GaleFoe is slightly faster un-hasted, slower while Hasted.
+			FBattleSetup Setup = MakeMagicTestSetup(101);
+			Setup.Combatants.RemoveAt(4); // remove EmberFoe
+			Setup.Combatants.RemoveAt(2); // remove Brannoc
+			Setup.Combatants.RemoveAt(0); // keep Iselle (0) and GaleFoe (1)
+			Setup.Combatants[0].Stats.MaxHP = 2000;
+			Setup.Combatants[0].Stats.Speed = 18;
+			Setup.Combatants[1].Stats.MaxHP = 2000;
+			Setup.Combatants[1].Stats.Attack = 10;
+			Setup.Combatants[1].Stats.Speed = 20;
+
+			auto CountTurns = [](const TArray<int32>& Order, int32 CombatantIndex) -> int32
+			{
+				int32 Count = 0;
+				for (int32 Slot : Order)
+				{
+					if (Slot == CombatantIndex)
+					{
+						++Count;
+					}
+				}
+				return Count;
+			};
+
+			FBattleSimulation Sim;
+			TestEqual(TEXT("Haste overtaking sim start ok"), Sim.Start(Setup), ECommandResult::Ok);
+			TestEqual(TEXT("Iselle active after faster enemy opening turn"), Sim.GetActiveCombatant(), 0);
+			Sim.ConsumeEvents();
+
+			const TArray<int32> PreviewBefore = Sim.PreviewTurnOrder(20);
+			TestEqual(TEXT("PreviewBefore has 20 entries"), PreviewBefore.Num(), 20);
+			TestEqual(TEXT("Faster enemy acts ahead of Iselle before Haste"), PreviewBefore[0], 1);
+			TestTrue(
+				TEXT("Faster enemy has more previewed turns than Iselle before Haste"),
+				CountTurns(PreviewBefore, 1) > CountTurns(PreviewBefore, 0));
+
+			// Ascend Iselle and cast ZephyrMend (Haste 2 turns -> Speed 18 -> 23)
+			TestEqual(TEXT("Iselle ascends"), Sim.Ascend(), ECommandResult::Ok);
+			TestEqual(TEXT("Iselle active to cast ZephyrMend"), Sim.GetActiveCombatant(), 0);
+			TestEqual(TEXT("Iselle casts ZephyrMend"), Sim.CastSpell(0, INDEX_NONE), ECommandResult::Ok);
+			Sim.ConsumeEvents();
+
+			TestTrue(TEXT("Iselle has Haste"), Sim.GetCombatant(0).HasStatus(EBattleStatus::Haste));
+			TestEqual(TEXT("Iselle EffectiveSpeed boosted to 23"), Sim.EffectiveSpeed(0), 23);
+			TestEqual(TEXT("Iselle active on Hasted turn 1"), Sim.GetActiveCombatant(), 0);
+
+			const TArray<int32> PreviewWhileHasted = Sim.PreviewTurnOrder(20);
+			TestEqual(TEXT("PreviewWhileHasted has 20 entries"), PreviewWhileHasted.Num(), 20);
+			TestEqual(TEXT("Hasted Iselle overtakes faster enemy in PreviewTurnOrder"), PreviewWhileHasted[0], 0);
+			TestTrue(
+				TEXT("Hasted Iselle has more previewed turns than enemy"),
+				CountTurns(PreviewWhileHasted, 0) > CountTurns(PreviewWhileHasted, 1));
+
+			// Defend twice so 2-turn Haste expires and reverts timeline speed back to 18
+			bool bSawHasteExpired = false;
+			for (int32 Guard = 0; Guard < 8 && !bSawHasteExpired && !Sim.IsOver(); ++Guard)
+			{
+				TestEqual(TEXT("Iselle defends during Haste"), Sim.Defend(), ECommandResult::Ok);
+				for (const FBattleEvent& Ev : Sim.ConsumeEvents())
+				{
+					if (Ev.Type == EBattleEventType::StatusExpired
+						&& Ev.Target == 0
+						&& Ev.Index == static_cast<int32>(EBattleStatus::Haste))
+					{
+						bSawHasteExpired = true;
+					}
+				}
+			}
+			TestTrue(TEXT("Haste expired cleanly"), bSawHasteExpired);
+			TestFalse(TEXT("Iselle no longer Hasted"), Sim.GetCombatant(0).HasStatus(EBattleStatus::Haste));
+			TestEqual(TEXT("Iselle EffectiveSpeed restored to 18"), Sim.EffectiveSpeed(0), 18);
+
+			const TArray<int32> PreviewAfterExpiry = Sim.PreviewTurnOrder(20);
+			TestEqual(TEXT("PreviewAfterExpiry has 20 entries"), PreviewAfterExpiry.Num(), 20);
+			TestEqual(TEXT("Faster enemy acts ahead of Iselle again after Haste expires"), PreviewAfterExpiry[0], 1);
+			TestTrue(
+				TEXT("Faster enemy regains turn-order share after Haste expires"),
+				CountTurns(PreviewAfterExpiry, 1) > CountTurns(PreviewAfterExpiry, 0));
+			TestTrue(TEXT("PreviewTurnOrder matches original pre-Haste order"), PreviewAfterExpiry == PreviewBefore);
 		});
 	});
 

@@ -228,6 +228,7 @@ void FBattleVfxCuePlanner::PlanForEvent(
 	{
 		const bool bEnemyAttacker = (InEvent.Source >= 0
 			&& InEvent.Source < InSim.NumCombatants()
+			&& InEvent.Source != InEvent.Target
 			&& InSim.GetCombatant(InEvent.Source).Setup.Side == EBattleSide::Enemy);
 		if (bEnemyAttacker)
 		{
