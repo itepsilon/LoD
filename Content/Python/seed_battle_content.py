@@ -9,6 +9,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.append(SCRIPT_DIR)
 
+import synth_battle_arena
 import synth_battle_audio
 import synth_battle_skeletal
 
@@ -292,6 +293,7 @@ def seed_vfx_systems() -> dict[str, unreal.NiagaraSystem]:
 def seed_juice_theme(
     waves: dict[str, unreal.SoundWave],
     vfx: dict[str, unreal.NiagaraSystem],
+    default_ascend_seq: unreal.LevelSequence,
 ) -> unreal.BattleJuiceTheme:
     package_path = "/Game/Battle/Juice"
     asset_name = "DA_Juice_Default"
@@ -353,8 +355,142 @@ def seed_juice_theme(
     for cue, vfx_name in vfx_map:
         theme.set_effect(cue, vfx[vfx_name])
 
+    theme.set_default_ascend_sequence(default_ascend_seq)
     save_asset_checked(theme, f"{package_path}/{asset_name}")
     return theme
+
+
+def load_or_create_material(package_path: str, asset_name: str) -> unreal.Material:
+    full_path = f"{package_path}/{asset_name}"
+    if ASSET_SUBSYSTEM.does_asset_exist(full_path):
+        mat = ASSET_SUBSYSTEM.load_asset(full_path)
+    else:
+        mat = ASSET_TOOLS.create_asset(
+            asset_name,
+            package_path,
+            unreal.Material.static_class(),
+            unreal.MaterialFactoryNew(),
+        )
+    if mat is None or not isinstance(mat, unreal.Material):
+        raise RuntimeError(f"Failed to load or create material {full_path}")
+    return mat
+
+
+def seed_arena_materials() -> dict[str, unreal.Material]:
+    pkg = "/Game/Environment/AstralSanctum"
+    mel = unreal.MaterialEditingLibrary
+
+    # 1. M_Arena_Stone: world-position macro variation into slate BaseColor & Roughness for Lumen GI/Reflections
+    stone = load_or_create_material(pkg, "M_Arena_Stone")
+    mel.delete_all_material_expressions(stone)
+    mel.set_base_material_usage(stone, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES, True)
+
+    wp = mel.create_material_expression(stone, unreal.MaterialExpressionWorldPosition.static_class(), -920, 0)
+    freq = mel.create_material_expression(stone, unreal.MaterialExpressionConstant3Vector.static_class(), -920, 180)
+    freq.set_editor_property("constant", unreal.LinearColor(r=0.0023, g=0.0029, b=0.0037, a=1.0))
+    dot = mel.create_material_expression(stone, unreal.MaterialExpressionDotProduct.static_class(), -680, 60)
+    mel.connect_material_expressions(wp, "", dot, "A")
+    mel.connect_material_expressions(freq, "", dot, "B")
+
+    sine = mel.create_material_expression(stone, unreal.MaterialExpressionSine.static_class(), -520, 60)
+    sine.set_editor_property("period", 1.0)
+    mel.connect_material_expressions(dot, "", sine, "")
+
+    half_mul = mel.create_material_expression(stone, unreal.MaterialExpressionMultiply.static_class(), -380, 60)
+    half_mul.set_editor_property("const_b", 0.5)
+    mel.connect_material_expressions(sine, "", half_mul, "A")
+
+    mask_01 = mel.create_material_expression(stone, unreal.MaterialExpressionAdd.static_class(), -240, 60)
+    mask_01.set_editor_property("const_b", 0.5)
+    mel.connect_material_expressions(half_mul, "", mask_01, "A")
+
+    col_dark = mel.create_material_expression(stone, unreal.MaterialExpressionVectorParameter.static_class(), -520, -240)
+    col_dark.set_editor_property("parameter_name", unreal.Name("BaseColor"))
+    col_dark.set_editor_property("default_value", unreal.LinearColor(r=0.18, g=0.20, b=0.25, a=1.0))
+    col_light = mel.create_material_expression(stone, unreal.MaterialExpressionConstant3Vector.static_class(), -520, -80)
+    col_light.set_editor_property("constant", unreal.LinearColor(r=0.30, g=0.33, b=0.39, a=1.0))
+
+    col_lerp = mel.create_material_expression(stone, unreal.MaterialExpressionLinearInterpolate.static_class(), -120, -140)
+    mel.connect_material_expressions(col_dark, "RGB", col_lerp, "A")
+    mel.connect_material_expressions(col_light, "", col_lerp, "B")
+    mel.connect_material_expressions(mask_01, "", col_lerp, "Alpha")
+    mel.connect_material_property(col_lerp, "", unreal.MaterialProperty.MP_BASE_COLOR)
+
+    rough_lerp = mel.create_material_expression(stone, unreal.MaterialExpressionLinearInterpolate.static_class(), -120, 120)
+    rough_lerp.set_editor_property("const_a", 0.52)
+    rough_lerp.set_editor_property("const_b", 0.78)
+    mel.connect_material_expressions(mask_01, "", rough_lerp, "Alpha")
+    mel.connect_material_property(rough_lerp, "", unreal.MaterialProperty.MP_ROUGHNESS)
+
+    metal_const = mel.create_material_expression(stone, unreal.MaterialExpressionConstant.static_class(), -120, 260)
+    metal_const.set_editor_property("r", 0.08)
+    mel.connect_material_property(metal_const, "", unreal.MaterialProperty.MP_METALLIC)
+
+    errs = list(mel.recompile_material(stone))
+    if errs:
+        raise RuntimeError(f"M_Arena_Stone compile errors: {errs}")
+    save_asset_checked(stone, f"{pkg}/M_Arena_Stone")
+
+    # 2. M_Arena_TrimGold: weathered bronze-gold metallic trim
+    trim = load_or_create_material(pkg, "M_Arena_TrimGold")
+    mel.delete_all_material_expressions(trim)
+    mel.set_base_material_usage(trim, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES, True)
+
+    trim_col = mel.create_material_expression(trim, unreal.MaterialExpressionVectorParameter.static_class(), -420, -120)
+    trim_col.set_editor_property("parameter_name", unreal.Name("BaseColor"))
+    trim_col.set_editor_property("default_value", unreal.LinearColor(r=0.58, g=0.45, b=0.24, a=1.0))
+    mel.connect_material_property(trim_col, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+
+    trim_metal = mel.create_material_expression(trim, unreal.MaterialExpressionConstant.static_class(), -420, 80)
+    trim_metal.set_editor_property("r", 0.78)
+    mel.connect_material_property(trim_metal, "", unreal.MaterialProperty.MP_METALLIC)
+
+    trim_rough = mel.create_material_expression(trim, unreal.MaterialExpressionConstant.static_class(), -420, 200)
+    trim_rough.set_editor_property("r", 0.34)
+    mel.connect_material_property(trim_rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+
+    errs = list(mel.recompile_material(trim))
+    if errs:
+        raise RuntimeError(f"M_Arena_TrimGold compile errors: {errs}")
+    save_asset_checked(trim, f"{pkg}/M_Arena_TrimGold")
+
+    # 3. M_Arena_RuneEmissive: parameterized EmissiveColor * EmissiveStrength for Lumen GI floor/monolith bounce
+    rune = load_or_create_material(pkg, "M_Arena_RuneEmissive")
+    mel.delete_all_material_expressions(rune)
+    mel.set_base_material_usage(rune, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES, True)
+
+    rune_base = mel.create_material_expression(rune, unreal.MaterialExpressionVectorParameter.static_class(), -460, -160)
+    rune_base.set_editor_property("parameter_name", unreal.Name("BaseColor"))
+    rune_base.set_editor_property("default_value", unreal.LinearColor(r=0.14, g=0.26, b=0.44, a=1.0))
+    mel.connect_material_property(rune_base, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+
+    em_col = mel.create_material_expression(rune, unreal.MaterialExpressionVectorParameter.static_class(), -560, 60)
+    em_col.set_editor_property("parameter_name", unreal.Name("EmissiveColor"))
+    em_col.set_editor_property("default_value", unreal.LinearColor(r=0.28, g=0.56, b=0.95, a=1.0))
+
+    em_str = mel.create_material_expression(rune, unreal.MaterialExpressionScalarParameter.static_class(), -560, 260)
+    em_str.set_editor_property("parameter_name", unreal.Name("EmissiveStrength"))
+    em_str.set_editor_property("default_value", 1.4)
+
+    em_mul = mel.create_material_expression(rune, unreal.MaterialExpressionMultiply.static_class(), -260, 120)
+    mel.connect_material_expressions(em_col, "RGB", em_mul, "A")
+    mel.connect_material_expressions(em_str, "", em_mul, "B")
+    mel.connect_material_property(em_mul, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+    rune_rough = mel.create_material_expression(rune, unreal.MaterialExpressionConstant.static_class(), -420, 380)
+    rune_rough.set_editor_property("r", 0.28)
+    mel.connect_material_property(rune_rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+
+    errs = list(mel.recompile_material(rune))
+    if errs:
+        raise RuntimeError(f"M_Arena_RuneEmissive compile errors: {errs}")
+    save_asset_checked(rune, f"{pkg}/M_Arena_RuneEmissive")
+
+    return {
+        "M_Arena_Stone": stone,
+        "M_Arena_TrimGold": trim,
+        "M_Arena_RuneEmissive": rune,
+    }
 
 
 def sha256_file(file_path: str) -> str:
@@ -365,12 +501,15 @@ def sha256_file(file_path: str) -> str:
     return h.hexdigest()
 
 
-def make_interchange_import_params(use_source_name: bool) -> tuple[unreal.ImportAssetParameters, unreal.InterchangeGenericAssetsPipeline]:
+def make_interchange_import_params(
+    use_source_name: bool,
+    build_nanite: bool = False,
+) -> tuple[unreal.ImportAssetParameters, unreal.InterchangeGenericAssetsPipeline]:
     pipeline = unreal.InterchangeGenericAssetsPipeline()
     pipeline.set_editor_property("use_source_name_for_asset", use_source_name)
     mesh_pipeline = pipeline.get_editor_property("mesh_pipeline")
     mesh_pipeline.set_editor_property("create_physics_asset", False)
-    mesh_pipeline.set_editor_property("build_nanite", False)
+    mesh_pipeline.set_editor_property("build_nanite", build_nanite)
     mesh_pipeline.set_editor_property("collision", False)
     mat_pipeline = pipeline.get_editor_property("material_pipeline")
     mat_pipeline.set_editor_property("import_materials", False)
@@ -536,6 +675,109 @@ def seed_anim_sets_and_weapons(
     return anim_sets, weapons
 
 
+def import_arena_mesh(
+    mesh_name: str,
+    glb_path: str,
+    slot_materials: list[unreal.Material],
+) -> unreal.StaticMesh:
+    dest_dir = "/Game/Environment/AstralSanctum"
+    full_path = f"{dest_dir}/{mesh_name}"
+    stamp_path = f"{glb_path}.sha256"
+    digest = sha256_file(glb_path)
+
+    if os.path.isfile(stamp_path) and ASSET_SUBSYSTEM.does_asset_exist(full_path):
+        with open(stamp_path, "r", encoding="utf-8") as f:
+            if f.read().strip() == digest:
+                existing = ASSET_SUBSYSTEM.load_asset(full_path)
+                if isinstance(existing, unreal.StaticMesh):
+                    return existing
+
+    manager = unreal.InterchangeManager.get_interchange_manager_scripted()
+    source_data = unreal.InterchangeManager.create_source_data(glb_path)
+    params, _keep_pipeline_alive = make_interchange_import_params(use_source_name=True, build_nanite=True)
+    imported_objects = manager.import_asset(dest_dir, source_data, params)
+    if not imported_objects:
+        raise RuntimeError(f"Interchange failed importing Nanite arena mesh {glb_path}")
+
+    arena_mesh = None
+    for obj in imported_objects:
+        if isinstance(obj, unreal.StaticMesh):
+            arena_mesh = obj
+            break
+    if arena_mesh is None:
+        raise RuntimeError(f"No StaticMesh imported for {mesh_name}")
+
+    static_mats = list(arena_mesh.get_editor_property("static_materials"))
+    if len(static_mats) < len(slot_materials):
+        raise RuntimeError(f"{mesh_name} imported {len(static_mats)} material slots, expected >= {len(slot_materials)}")
+    for slot_idx, mat in enumerate(slot_materials):
+        arena_mesh.set_material(slot_idx, mat)
+
+    save_asset_checked(arena_mesh, full_path)
+    with open(stamp_path, "w", encoding="utf-8") as f:
+        f.write(digest)
+    return arena_mesh
+
+
+def seed_arena_environment() -> unreal.BattleArenaTheme:
+    arena_mats = seed_arena_materials()
+    seed_dir = os.path.join(unreal.Paths.project_intermediate_dir(), "ArenaSeed")
+    glb_paths = synth_battle_arena.generate_all(seed_dir)
+
+    stone = arena_mats["M_Arena_Stone"]
+    trim = arena_mats["M_Arena_TrimGold"]
+    rune = arena_mats["M_Arena_RuneEmissive"]
+
+    slot_recipes: dict[str, list[unreal.Material]] = {
+        "SM_Arena_Dais": [stone],
+        "SM_Arena_RuneRing": [rune],
+        "SM_Arena_Column": [stone],
+        "SM_Arena_BrokenArch": [trim],
+        "SM_Arena_Balustrade": [stone],
+        "SM_Arena_Brazier": [stone, rune],
+        "SM_Arena_Monolith": [stone, rune],
+    }
+    meshes: dict[str, unreal.StaticMesh] = {}
+    for key in synth_battle_arena.ARENA_MESH_KEYS:
+        meshes[key] = import_arena_mesh(key, glb_paths[key], slot_recipes[key])
+
+    arena_theme = load_or_create_data_asset(
+        "/Game/Battle/Environment",
+        "DA_Arena_AstralSanctum",
+        unreal.BattleArenaTheme,
+    )
+    arena_theme.set_meshes(
+        meshes["SM_Arena_Dais"],
+        meshes["SM_Arena_RuneRing"],
+        meshes["SM_Arena_Column"],
+        meshes["SM_Arena_BrokenArch"],
+        meshes["SM_Arena_Balustrade"],
+        meshes["SM_Arena_Brazier"],
+        meshes["SM_Arena_Monolith"],
+    )
+    arena_theme.set_materials(stone, trim, rune)
+    save_asset_checked(arena_theme, "/Game/Battle/Environment/DA_Arena_AstralSanctum")
+    return arena_theme
+
+
+def seed_ascend_sequences() -> dict[str, unreal.LevelSequence]:
+    pkg = "/Game/Cinematics"
+    specs = [
+        ("LS_Ascend_Default", unreal.BattleAscendCameraProfile.DEFAULT),
+        ("LS_Ascend_Rhen", unreal.BattleAscendCameraProfile.RHEN),
+        ("LS_Ascend_Iselle", unreal.BattleAscendCameraProfile.ISELLE),
+        ("LS_Ascend_Brannoc", unreal.BattleAscendCameraProfile.BRANNOC),
+    ]
+    out: dict[str, unreal.LevelSequence] = {}
+    for asset_name, profile in specs:
+        seq = unreal.BattleSequenceSeedLibrary.create_or_update_ascend_sequence_asset(pkg, asset_name, profile)
+        if seq is None:
+            raise RuntimeError(f"Failed creating LevelSequence {pkg}/{asset_name}")
+        save_asset_checked(seq, f"{pkg}/{asset_name}")
+        out[asset_name] = seq
+    return out
+
+
 def seed_arena_map() -> None:
     map_path = "/Game/Maps/L_BattleArena"
     world = unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
@@ -693,6 +935,9 @@ def main() -> None:
         make_visual(unreal.GreyboxShape.WISP, (0.58, 0.28, 0.82), 1.0),
     )
 
+    ascend_seqs = seed_ascend_sequences()
+    arena_theme = seed_arena_environment()
+
     weapon_socket = unreal.Name("weapon_r")
     weapon_transform = unreal.Transform()
     rhen.set_visual_anim_set(anim_sets["Humanoid"])
@@ -702,6 +947,7 @@ def main() -> None:
         weapon_transform,
         unreal.LinearColor(r=0.86, g=0.88, b=0.94, a=1.0),
     )
+    rhen.set_ascend_sequence_override(ascend_seqs["LS_Ascend_Rhen"])
     save_asset_checked(rhen, "/Game/Battle/Heroes/DA_Hero_Rhen")
 
     iselle.set_visual_anim_set(anim_sets["Humanoid"])
@@ -711,6 +957,7 @@ def main() -> None:
         weapon_transform,
         unreal.LinearColor(r=0.76, g=0.92, b=0.94, a=1.0),
     )
+    iselle.set_ascend_sequence_override(ascend_seqs["LS_Ascend_Iselle"])
     save_asset_checked(iselle, "/Game/Battle/Heroes/DA_Hero_Iselle")
 
     brannoc.set_visual_anim_set(anim_sets["Humanoid"])
@@ -720,6 +967,7 @@ def main() -> None:
         weapon_transform,
         unreal.LinearColor(r=0.78, g=0.72, b=0.58, a=1.0),
     )
+    brannoc.set_ascend_sequence_override(ascend_seqs["LS_Ascend_Brannoc"])
     save_asset_checked(brannoc, "/Game/Battle/Heroes/DA_Hero_Brannoc")
 
     husk_sentry.set_visual_anim_set(anim_sets["Humanoid"])
@@ -734,7 +982,7 @@ def main() -> None:
     # Audio, Niagara VFX & Juice Theme
     waves = seed_audio_waves()
     vfx = seed_vfx_systems()
-    juice_theme = seed_juice_theme(waves, vfx)
+    juice_theme = seed_juice_theme(waves, vfx, ascend_seqs["LS_Ascend_Default"])
 
     # Prologue Encounter
     encounter_package = "/Game/Battle/Encounters"
@@ -749,6 +997,7 @@ def main() -> None:
     encounter.set_editor_property("randomize_seed", True)
     encounter.set_editor_property("seed", 0)
     encounter.set_juice_theme(juice_theme)
+    encounter.set_arena_theme(arena_theme)
     save_asset_checked(encounter, f"{encounter_package}/{encounter_name}")
 
     seed_arena_map()

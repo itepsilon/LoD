@@ -1,13 +1,19 @@
 #include "Data/BattleDefinitions.h"
+#include "Data/BattleArenaTheme.h"
 #include "Data/BattleJuiceTheme.h"
 #include "Data/BattleSetupBuilder.h"
 #include "Data/CombatantAnimSet.h"
+#include "Cinematics/BattleSequenceSeedLibrary.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "LevelSequence.h"
+#include "Materials/MaterialInterface.h"
+#include "MovieScene.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundWave.h"
+#include "Tracks/MovieSceneCameraCutTrack.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "UObject/UObjectGlobals.h"
@@ -373,6 +379,100 @@ void FBattleContentSpec::Define()
 			TestEqual(TEXT("Husk Sentry uses Humanoid anim set"), Encounter->Enemies[0]->Visual.ResolveAnimSet(), const_cast<UCombatantAnimSet*>(HumanoidSet));
 			TestEqual(TEXT("Ironhide Brute uses Brute anim set"), Encounter->Enemies[1]->Visual.ResolveAnimSet(), const_cast<UCombatantAnimSet*>(BruteSet));
 			TestEqual(TEXT("Mirror Wisp uses Wisp anim set"), Encounter->Enemies[2]->Visual.ResolveAnimSet(), const_cast<UCombatantAnimSet*>(WispSet));
+		}
+	});
+
+	It(TEXT("loads Nanite Astral Sanctum arena kit Lumen materials and per-hero Sequencer Ascension cinematics"), [this]()
+	{
+		const UBattleEncounterDefinition* Encounter = LoadObject<UBattleEncounterDefinition>(
+			nullptr,
+			TEXT("/Game/Battle/Encounters/DA_Encounter_Prologue.DA_Encounter_Prologue"));
+		const UBattleArenaTheme* ArenaTheme = LoadObject<UBattleArenaTheme>(
+			nullptr,
+			TEXT("/Game/Battle/Environment/DA_Arena_AstralSanctum.DA_Arena_AstralSanctum"));
+		const UBattleJuiceTheme* JuiceTheme = LoadObject<UBattleJuiceTheme>(
+			nullptr,
+			TEXT("/Game/Battle/Juice/DA_Juice_Default.DA_Juice_Default"));
+		if (!TestNotNull(TEXT("DA_Encounter_Prologue loaded"), Encounter)
+			|| !TestNotNull(TEXT("DA_Arena_AstralSanctum loaded"), ArenaTheme)
+			|| !TestNotNull(TEXT("DA_Juice_Default loaded"), JuiceTheme))
+		{
+			return;
+		}
+
+		TestEqual(TEXT("Prologue encounter links DA_Arena_AstralSanctum"), Encounter->ResolveArenaTheme(), const_cast<UBattleArenaTheme*>(ArenaTheme));
+
+		UStaticMesh* ArenaMeshes[] = {
+			ArenaTheme->ResolveDaisMesh(),
+			ArenaTheme->ResolveRuneRingMesh(),
+			ArenaTheme->ResolveColumnMesh(),
+			ArenaTheme->ResolveBrokenArchMesh(),
+			ArenaTheme->ResolveBalustradeMesh(),
+			ArenaTheme->ResolveBrazierMesh(),
+			ArenaTheme->ResolveMonolithMesh()
+		};
+		for (int32 MeshIdx = 0; MeshIdx < static_cast<int32>(UE_ARRAY_COUNT(ArenaMeshes)); ++MeshIdx)
+		{
+			UStaticMesh* Mesh = ArenaMeshes[MeshIdx];
+			if (TestNotNull(FString::Printf(TEXT("Arena mesh %d resolved"), MeshIdx), Mesh))
+			{
+				TestTrue(
+					FString::Printf(TEXT("Arena mesh %s has Nanite enabled"), *Mesh->GetName()),
+					Mesh->GetNaniteSettings().bEnabled);
+			}
+		}
+
+		if (ArenaTheme->ResolveBrazierMesh() && ArenaTheme->ResolveMonolithMesh())
+		{
+			TestTrue(TEXT("SM_Arena_Brazier has 2 material slots"), ArenaTheme->ResolveBrazierMesh()->GetStaticMaterials().Num() >= 2);
+			TestTrue(TEXT("SM_Arena_Monolith has 2 material slots"), ArenaTheme->ResolveMonolithMesh()->GetStaticMaterials().Num() >= 2);
+		}
+
+		TestNotNull(TEXT("M_Arena_Stone resolved"), ArenaTheme->ResolveStoneMaterial());
+		TestNotNull(TEXT("M_Arena_TrimGold resolved"), ArenaTheme->ResolveTrimMaterial());
+		TestNotNull(TEXT("M_Arena_RuneEmissive resolved"), ArenaTheme->ResolveRuneEmissiveMaterial());
+
+		const TCHAR* SequencePaths[4] = {
+			TEXT("/Game/Cinematics/LS_Ascend_Default.LS_Ascend_Default"),
+			TEXT("/Game/Cinematics/LS_Ascend_Rhen.LS_Ascend_Rhen"),
+			TEXT("/Game/Cinematics/LS_Ascend_Iselle.LS_Ascend_Iselle"),
+			TEXT("/Game/Cinematics/LS_Ascend_Brannoc.LS_Ascend_Brannoc")
+		};
+		ULevelSequence* LoadedSeqs[4] = { nullptr, nullptr, nullptr, nullptr };
+		const FVector HeroAimRegion(30.0, 0.0, 128.0);
+		for (int32 SeqIdx = 0; SeqIdx < 4; ++SeqIdx)
+		{
+			LoadedSeqs[SeqIdx] = LoadObject<ULevelSequence>(nullptr, SequencePaths[SeqIdx]);
+			if (!TestNotNull(FString::Printf(TEXT("Sequence %d loaded"), SeqIdx), LoadedSeqs[SeqIdx]))
+			{
+				continue;
+			}
+			const UMovieScene* MS = LoadedSeqs[SeqIdx]->GetMovieScene();
+			if (TestNotNull(FString::Printf(TEXT("Sequence %d MovieScene valid"), SeqIdx), MS))
+			{
+				TestEqual(
+					FString::Printf(TEXT("Sequence %d has 3 camera cuts"), SeqIdx),
+					MS->GetCameraCutTrack() ? MS->GetCameraCutTrack()->GetAllSections().Num() : 0,
+					3);
+			}
+			FTransform MidShotXf = FTransform::Identity;
+			if (TestTrue(
+				FString::Printf(TEXT("Sequence %d evaluates Shot 2 camera"), SeqIdx),
+				UBattleSequenceSeedLibrary::EvaluateShotCameraTransform(LoadedSeqs[SeqIdx], 1.35, MidShotXf)))
+			{
+				const FVector ToHero = (HeroAimRegion - MidShotXf.GetLocation()).GetSafeNormal();
+				TestTrue(
+					FString::Printf(TEXT("Sequence %d Shot 2 aims at hero"), SeqIdx),
+					FVector::DotProduct(MidShotXf.GetRotation().GetForwardVector(), ToHero) > 0.88);
+			}
+		}
+
+		TestEqual(TEXT("JuiceTheme links LS_Ascend_Default"), JuiceTheme->ResolveDefaultAscendSequence(), LoadedSeqs[0]);
+		if (Encounter->Party.Num() == 3 && Encounter->Party[0] && Encounter->Party[1] && Encounter->Party[2])
+		{
+			TestEqual(TEXT("Rhen links LS_Ascend_Rhen"), Encounter->Party[0]->ResolveAscendSequence(), LoadedSeqs[1]);
+			TestEqual(TEXT("Iselle links LS_Ascend_Iselle"), Encounter->Party[1]->ResolveAscendSequence(), LoadedSeqs[2]);
+			TestEqual(TEXT("Brannoc links LS_Ascend_Brannoc"), Encounter->Party[2]->ResolveAscendSequence(), LoadedSeqs[3]);
 		}
 	});
 }
