@@ -1089,6 +1089,9 @@ void FBattleContentSpec::Define()
 			// Phase 0: 1.00 Astral
 			TestNearlyEqual(TEXT("Phase 0 MaxHPPercentThreshold"), Sovereign->BossPhases[0].MaxHPPercentThreshold, 1.00f, 1e-4f);
 			TestEqual(TEXT("Phase 0 Element is Astral"), Sovereign->BossPhases[0].Element, EBattleElementType::Astral);
+			TestNearlyEqual(TEXT("Phase 0 BasicWeight"), Sovereign->BossPhases[0].BasicWeight, 0.45f, 1e-4f);
+			TestNearlyEqual(TEXT("Phase 0 StrongWeight"), Sovereign->BossPhases[0].StrongWeight, 0.35f, 1e-4f);
+			TestNearlyEqual(TEXT("Phase 0 BuffWeight"), Sovereign->BossPhases[0].BuffWeight, 0.20f, 1e-4f);
 			TestNearlyEqual(TEXT("Phase 0 JudgmentWeight"), Sovereign->BossPhases[0].JudgmentWeight, 0.00f, 1e-4f);
 			TestNearlyEqual(TEXT("Phase 0 CounterChance"), Sovereign->BossPhases[0].CounterChance, 0.25f, 1e-4f);
 			TestEqual(TEXT("Phase 0 StrongAttackStatus"), Sovereign->BossPhases[0].StrongAttackStatus, EBattleStatusType::Sunder);
@@ -1098,6 +1101,9 @@ void FBattleContentSpec::Define()
 			// Phase 1: 0.65 Ember
 			TestNearlyEqual(TEXT("Phase 1 MaxHPPercentThreshold"), Sovereign->BossPhases[1].MaxHPPercentThreshold, 0.65f, 1e-4f);
 			TestEqual(TEXT("Phase 1 Element is Ember"), Sovereign->BossPhases[1].Element, EBattleElementType::Ember);
+			TestNearlyEqual(TEXT("Phase 1 BasicWeight"), Sovereign->BossPhases[1].BasicWeight, 0.25f, 1e-4f);
+			TestNearlyEqual(TEXT("Phase 1 StrongWeight"), Sovereign->BossPhases[1].StrongWeight, 0.35f, 1e-4f);
+			TestNearlyEqual(TEXT("Phase 1 BuffWeight"), Sovereign->BossPhases[1].BuffWeight, 0.10f, 1e-4f);
 			TestNearlyEqual(TEXT("Phase 1 JudgmentWeight"), Sovereign->BossPhases[1].JudgmentWeight, 0.30f, 1e-4f);
 			TestNearlyEqual(TEXT("Phase 1 CounterChance"), Sovereign->BossPhases[1].CounterChance, 0.35f, 1e-4f);
 			TestEqual(TEXT("Phase 1 StrongAttackStatus"), Sovereign->BossPhases[1].StrongAttackStatus, EBattleStatusType::Burn);
@@ -1107,6 +1113,9 @@ void FBattleContentSpec::Define()
 			// Phase 2: 0.30 Eclipse
 			TestNearlyEqual(TEXT("Phase 2 MaxHPPercentThreshold"), Sovereign->BossPhases[2].MaxHPPercentThreshold, 0.30f, 1e-4f);
 			TestEqual(TEXT("Phase 2 Element is Eclipse"), Sovereign->BossPhases[2].Element, EBattleElementType::Eclipse);
+			TestNearlyEqual(TEXT("Phase 2 BasicWeight"), Sovereign->BossPhases[2].BasicWeight, 0.15f, 1e-4f);
+			TestNearlyEqual(TEXT("Phase 2 StrongWeight"), Sovereign->BossPhases[2].StrongWeight, 0.35f, 1e-4f);
+			TestNearlyEqual(TEXT("Phase 2 BuffWeight"), Sovereign->BossPhases[2].BuffWeight, 0.10f, 1e-4f);
 			TestNearlyEqual(TEXT("Phase 2 JudgmentWeight"), Sovereign->BossPhases[2].JudgmentWeight, 0.40f, 1e-4f);
 			TestNearlyEqual(TEXT("Phase 2 CounterChance"), Sovereign->BossPhases[2].CounterChance, 0.45f, 1e-4f);
 			TestEqual(TEXT("Phase 2 StrongAttackStatus"), Sovereign->BossPhases[2].StrongAttackStatus, EBattleStatusType::Sunder);
@@ -1144,13 +1153,33 @@ void FBattleContentSpec::Define()
 				static_cast<const UEnemyDefinition*>(SovereignEnc->Enemies[0].Get()),
 				Sovereign);
 		}
-		if (Campaign->Encounters.Num() >= 4)
+		if (TestTrue(TEXT("Campaign has at least 4 encounters"), Campaign->Encounters.Num() >= 4))
 		{
 			TestEqual(
 				TEXT("Campaign encounter 3 links DA_Encounter_SanctumSovereign"),
 				static_cast<const UBattleEncounterDefinition*>(Campaign->Encounters[3].Encounter.Get()),
 				SovereignEnc);
 			TestEqual(TEXT("Campaign encounter 3 RecommendedLevel is 5"), Campaign->Encounters[3].RecommendedLevel, 5);
+			const TArray<FCampaignItemStackDef>& Drops = Campaign->Encounters[3].GuaranteedDrops;
+			TestEqual(TEXT("Campaign encounter 3 has 3 guaranteed consumable drops"), Drops.Num(), 3);
+			TestTrue(
+				TEXT("Campaign encounter 3 drops 2x StarwellElixir"),
+				Drops.ContainsByPredicate([](const FCampaignItemStackDef& Drop)
+				{
+					return Drop.Item && Drop.Item->EffectiveId() == TEXT("StarwellElixir") && Drop.Quantity == 2;
+				}));
+			TestTrue(
+				TEXT("Campaign encounter 3 drops 1x DawnsparkBalm"),
+				Drops.ContainsByPredicate([](const FCampaignItemStackDef& Drop)
+				{
+					return Drop.Item && Drop.Item->EffectiveId() == TEXT("DawnsparkBalm") && Drop.Quantity == 1;
+				}));
+			TestTrue(
+				TEXT("Campaign encounter 3 drops 1x MoondewPhial"),
+				Drops.ContainsByPredicate([](const FCampaignItemStackDef& Drop)
+				{
+					return Drop.Item && Drop.Item->EffectiveId() == TEXT("MoondewPhial") && Drop.Quantity == 1;
+				}));
 		}
 
 #if WITH_EDITOR
@@ -1205,7 +1234,7 @@ void FBattleContentSpec::Define()
 					Errors.Num(),
 					0);
 
-				if (Setup.Combatants.Num() == 4)
+				if (TestEqual(TEXT("Sovereign finale setup has 4 combatants"), Setup.Combatants.Num(), 4))
 				{
 					const FCombatantSetup& RhenSetup = Setup.Combatants[0];
 					const FCombatantStats RhenScaled = FBattleProgression::ComputeScaledStats(HeroSpecs[0].BaseStats, TestLv);

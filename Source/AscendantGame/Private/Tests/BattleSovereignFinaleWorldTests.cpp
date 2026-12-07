@@ -419,7 +419,8 @@ void FBattleSovereignFinaleWorldSpec::Define()
 
 		TestTrue(TEXT("Observed BossPhaseShifted into Phase II"), bSawPhase2Event);
 		TestEqual(TEXT("BossBanner updated to Phase II Ember"), BossBanner->GetPhaseBadgeText().ToString(), FString(TEXT("PHASE II • EMBER")));
-		if (const ABattleCombatantActor* BossActor = Director->GetCombatantActor(2))
+		const ABattleCombatantActor* BossActor = Director->GetCombatantActor(2);
+		if (TestNotNull(TEXT("Phase II boss actor valid"), BossActor))
 		{
 			TestTrue(
 				TEXT("Sovereign 3D body tint shifted to Ember crimson-gold"),

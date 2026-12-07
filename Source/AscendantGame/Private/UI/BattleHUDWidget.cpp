@@ -518,9 +518,8 @@ void UBattleHUDWidget::HandlePresentEvent(const FBattleEvent& Event, bool bLive)
 		break;
 
 	case EBattleEventType::BossPhaseShifted:
-		if (Event.Source != INDEX_NONE && (PresentedBossIndex == INDEX_NONE || Event.Source == PresentedBossIndex))
+		if (PresentedBossIndex != INDEX_NONE && Event.Source == PresentedBossIndex)
 		{
-			PresentedBossIndex = Event.Source;
 			PresentedBossPhase = FMath::Max(1, Event.Amount);
 			PresentedBossElement = Event.Element;
 			bPresentedBossWindup = false;

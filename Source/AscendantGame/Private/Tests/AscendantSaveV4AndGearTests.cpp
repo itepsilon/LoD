@@ -360,10 +360,13 @@ void FAscendantSaveV4AndGearSpec::Define()
 			FBattleSetup Setup;
 			TArray<FString> Errors;
 			TestTrue(TEXT("Boss setup builds cleanly"), Sub->BuildActiveBattleSetup(FBattleSettings(), Setup, Errors));
-			TestTrue(TEXT("Enemy combatant marked IsBoss"), Setup.Combatants[2].IsBoss());
-			TestEqual(TEXT("Boss has 3 phases"), Setup.Combatants[2].BossPhases.Num(), 3);
-			TestNearlyEqual(TEXT("Boss judgment multiplier 1x45"), Setup.Combatants[2].BossJudgment.DamageMultiplier, 1.45f, 1e-4f);
-			TestEqual(TEXT("Boss judgment cooldown 2"), Setup.Combatants[2].BossJudgment.CooldownTurns, 2);
+			if (TestEqual(TEXT("Setup has 3 combatants"), Setup.Combatants.Num(), 3))
+			{
+				TestTrue(TEXT("Enemy combatant marked IsBoss"), Setup.Combatants[2].IsBoss());
+				TestEqual(TEXT("Boss has 3 phases"), Setup.Combatants[2].BossPhases.Num(), 3);
+				TestNearlyEqual(TEXT("Boss judgment multiplier 1x45"), Setup.Combatants[2].BossJudgment.DamageMultiplier, 1.45f, 1e-4f);
+				TestEqual(TEXT("Boss judgment cooldown 2"), Setup.Combatants[2].BossJudgment.CooldownTurns, 2);
+			}
 
 			FBattleSimulation DummySim;
 			FVictorySummary Summary;
