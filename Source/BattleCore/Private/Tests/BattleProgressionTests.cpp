@@ -191,6 +191,127 @@ void FBattleProgressionSpec::Define()
 		TestEqual(TEXT("Sanitized EquippedChainId falls back to EmberRush"), State.Party[0].EquippedChainId, FName(TEXT("EmberRush")));
 		TestEqual(TEXT("Sanitized pouch pruned unknown item and clamped to 32"), FBattleProgression::TotalPouchCount(State.Inventory), 32);
 	});
+
+	It(TEXT("scales MaxMP unlocks Lv 3 spells carries MP across Victory restores MP in Camp and sanitizes legacy MP"), [this]()
+	{
+		FHeroCampaignSpec RhenSpec;
+		RhenSpec.HeroId = TEXT("Rhen");
+		RhenSpec.BaseStats = FCombatantStats{ 420, 46, 18, 11, 60 };
+		RhenSpec.Chains = { { TEXT("EmberRush"), 1 }, { TEXT("TwinFang"), 2 } };
+		RhenSpec.Spells = { { TEXT("CinderFlare"), 1 }, { TEXT("SolarTempest"), 3 } };
+
+		const FCombatantStats ZeroMPBase{ 100, 10, 10, 10, 0 };
+		TestEqual(TEXT("Zero base MaxMP stays 0 at Lv 5"), FBattleProgression::ComputeScaledStats(ZeroMPBase, 5).MaxMP, 0);
+
+		const FCombatantStats Lv1Stats = FBattleProgression::ComputeScaledStats(RhenSpec.BaseStats, 1);
+		const FCombatantStats Lv3Stats = FBattleProgression::ComputeScaledStats(RhenSpec.BaseStats, 3);
+		TestEqual(TEXT("Lv 1 MaxMP is 60"), Lv1Stats.MaxMP, 60);
+		TestEqual(TEXT("Lv 3 MaxMP scales +16% to 70"), Lv3Stats.MaxMP, 70);
+
+		const TArray<FBattleItemSpec> Catalog = {
+			FBattleItemSpec{ TEXT("MoondewPhial"), EBattleItemEffect::RestoreMP, 40 }
+		};
+		FCampaignState State = FBattleProgression::MakeInitialState(
+			{ RhenSpec },
+			{ { TEXT("MoondewPhial"), 2 } });
+
+		TestEqual(TEXT("Initial CurrentMP equals Lv 1 MaxMP"), State.Party[0].CurrentMP, 60);
+		TestTrue(TEXT("CinderFlare unlocked at Lv 1"), FBattleProgression::IsSpellUnlocked(RhenSpec, State.Party[0], TEXT("CinderFlare")));
+		TestFalse(TEXT("SolarTempest locked at Lv 1"), FBattleProgression::IsSpellUnlocked(RhenSpec, State.Party[0], TEXT("SolarTempest")));
+
+		// Camp RestoreMP rejected at full MP, succeeds when MP spent, clamps to MaxMP
+		TestFalse(TEXT("MoondewPhial rejected at full MP"), FBattleProgression::CanUseCampItem(State, { RhenSpec }, Catalog, 0, 0));
+		State.Party[0].CurrentMP = 15;
+		TestTrue(TEXT("MoondewPhial usable at 15/60 MP"), FBattleProgression::CanUseCampItem(State, { RhenSpec }, Catalog, 0, 0));
+		TestTrue(TEXT("UseCampItem MoondewPhial succeeds"), FBattleProgression::UseCampItem(State, { RhenSpec }, Catalog, 0, 0));
+		TestEqual(TEXT("MP restored from 15 to 55"), State.Party[0].CurrentMP, 55);
+		TestEqual(TEXT("Pouch quantity decremented to 1"), State.Inventory[0].Quantity, 1);
+		TestTrue(TEXT("UseCampItem second MoondewPhial succeeds at 55/60 MP"), FBattleProgression::UseCampItem(State, { RhenSpec }, Catalog, 0, 0));
+		TestEqual(TEXT("MP clamped to 60 on second MoondewPhial"), State.Party[0].CurrentMP, 60);
+		TestEqual(TEXT("Depleted MoondewPhial slot removed"), State.Inventory.Num(), 0);
+
+		// Camp RestoreMP rejected for zero-MaxMP hero
+		FHeroCampaignSpec ZeroMPSpec;
+		ZeroMPSpec.HeroId = TEXT("Construct");
+		ZeroMPSpec.BaseStats = ZeroMPBase;
+		const FCampaignState ZeroMPState = FBattleProgression::MakeInitialState({ ZeroMPSpec }, { { TEXT("MoondewPhial"), 1 } });
+		TestFalse(TEXT("MoondewPhial rejected when hero has 0 MaxMP"), FBattleProgression::CanUseCampItem(ZeroMPState, { ZeroMPSpec }, Catalog, 0, 0));
+
+		// RestAtCamp restores full HP and full MP
+		State.Party[0].CurrentHP = 100;
+		State.Party[0].CurrentMP = 10;
+		FBattleProgression::RestAtCamp(State, { RhenSpec });
+		TestEqual(TEXT("RestAtCamp restored full HP"), State.Party[0].CurrentHP, 420);
+		TestEqual(TEXT("RestAtCamp restored full MP"), State.Party[0].CurrentMP, 60);
+
+		// Battle Victory carries MP and unlocks Lv 3 spell SolarTempest
+		FBattleSetup BattleSetup;
+		BattleSetup.Settings.Seed = 5;
+		BattleSetup.Settings.bAutoStrike = true;
+		FCombatantSetup HeroSetup;
+		HeroSetup.Id = TEXT("Rhen");
+		HeroSetup.Side = EBattleSide::Party;
+		HeroSetup.Stats = Lv1Stats;
+		HeroSetup.InitialHP = 420;
+		HeroSetup.InitialMP = 25;
+		HeroSetup.ChainStrike.Id = TEXT("EmberRush");
+		HeroSetup.ChainStrike.Beats.Add(FBeatDefinition{ 0.5, 0.05, 0.12, 1.0f, 10 });
+		HeroSetup.AscendedStrike.SweepPeriod = 1.0;
+		HeroSetup.AscendedStrike.Zones.Add(FDialZone{ 0.2f, 0.3f });
+		HeroSetup.AscendedStrike.MaxPresses = 3;
+		HeroSetup.AscendedStrike.MoveMultiplier = 0.8f;
+		FCombatantSetup EnemySetup;
+		EnemySetup.Id = TEXT("Dummy");
+		EnemySetup.Side = EBattleSide::Enemy;
+		EnemySetup.Stats = FCombatantStats{ 1, 1, 0, 1, 0 };
+		EnemySetup.Behavior.BasicWeight = 1.0f;
+		EnemySetup.XPReward = 400;
+		BattleSetup.Combatants = { HeroSetup, EnemySetup };
+
+		FBattleSimulation Sim;
+		TestEqual(TEXT("Start ok"), Sim.Start(BattleSetup), ECommandResult::Ok);
+		Sim.Attack(1);
+		Sim.AdvanceTime(2.0);
+		TestEqual(TEXT("Battle won"), Sim.GetPhase(), EBattlePhase::Victory);
+
+		FVictorySummary Summary;
+		FBattleProgression::ApplyBattleVictory(State, { RhenSpec }, Sim, 400, {}, TEXT("OuterSteps"), Summary);
+		TestEqual(TEXT("Rhen reached Lv 3"), State.Party[0].Level, 3);
+		TestEqual(TEXT("CurrentMP carried 25 + 10 level-up delta = 35"), State.Party[0].CurrentMP, 35);
+		TestEqual(TEXT("Unlocked 1 spell at Lv 3"), Summary.HeroDeltas[0].UnlockedSpells.Num(), 1);
+		if (Summary.HeroDeltas[0].UnlockedSpells.Num() == 1)
+		{
+			TestEqual(TEXT("Unlocked SolarTempest"), Summary.HeroDeltas[0].UnlockedSpells[0], FName(TEXT("SolarTempest")));
+		}
+
+		// ApplyBattleVictory missing-combatant path clamps CurrentMP and adds level-up MaxMP delta
+		FHeroCampaignSpec IselleSpec;
+		IselleSpec.HeroId = TEXT("Iselle");
+		IselleSpec.BaseStats = FCombatantStats{ 330, 38, 12, 15, 75 };
+		IselleSpec.Chains = { { TEXT("NeedleDance"), 1 } };
+		IselleSpec.Spells = { { TEXT("GaleBlade"), 1 }, { TEXT("TempestHymn"), 3 } };
+		FCampaignState TwoHeroState = FBattleProgression::MakeInitialState({ RhenSpec, IselleSpec }, {});
+		TwoHeroState.Party[1].CurrentMP = 20;
+		FVictorySummary TwoHeroSummary;
+		FBattleProgression::ApplyBattleVictory(TwoHeroState, { RhenSpec, IselleSpec }, Sim, 400, {}, TEXT("OuterSteps"), TwoHeroSummary);
+		const int32 IselleLv1MaxMP = FBattleProgression::ComputeScaledStats(IselleSpec.BaseStats, 1).MaxMP;
+		const int32 IselleLv3MaxMP = FBattleProgression::ComputeScaledStats(IselleSpec.BaseStats, 3).MaxMP;
+		TestEqual(TEXT("Bench hero Iselle kept 20 MP plus level-up MaxMP delta"), TwoHeroState.Party[1].CurrentMP, 20 + (IselleLv3MaxMP - IselleLv1MaxMP));
+		TestTrue(TEXT("Bench hero Iselle unlocked Lv 3 TempestHymn"), TwoHeroSummary.HeroDeltas[1].UnlockedSpells.Contains(TEXT("TempestHymn")));
+
+		// SanitizeLoadedState fills -1 MP to 100% MaxMP, clamps >MaxMP, and initializes missing heroes to Lv 1 MaxMP
+		State.Party[0].CurrentMP = -1;
+		FBattleProgression::SanitizeLoadedState(State, { RhenSpec }, Catalog, { { TEXT("OuterSteps"), 1, {} } });
+		TestEqual(TEXT("Negative CurrentMP sanitized to 100% Lv 3 MaxMP"), State.Party[0].CurrentMP, Lv3Stats.MaxMP);
+
+		State.Party[0].CurrentMP = 9999;
+		FBattleProgression::SanitizeLoadedState(State, { RhenSpec }, Catalog, { { TEXT("OuterSteps"), 1, {} } });
+		TestEqual(TEXT("Excessive CurrentMP clamped to MaxMP"), State.Party[0].CurrentMP, Lv3Stats.MaxMP);
+
+		FCampaignState MissingHeroState;
+		FBattleProgression::SanitizeLoadedState(MissingHeroState, { RhenSpec }, Catalog, { { TEXT("OuterSteps"), 1, {} } });
+		TestEqual(TEXT("Missing hero initialized with Lv 1 MaxMP"), MissingHeroState.Party[0].CurrentMP, Lv1Stats.MaxMP);
+	});
 }
 
 #endif
