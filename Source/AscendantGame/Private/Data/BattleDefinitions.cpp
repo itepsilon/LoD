@@ -50,6 +50,24 @@ const UChainStrikeDefinition* UCombatantDefinition::GetEquippedChainStrike() con
 	return ChainStrikes.IsValidIndex(EquippedChainStrike) ? ChainStrikes[EquippedChainStrike].Get() : nullptr;
 }
 
+void UBattleEncounterDefinition::SetJuiceTheme(UBattleJuiceTheme* InTheme)
+{
+	JuiceTheme = TSoftObjectPtr<UBattleJuiceTheme>(InTheme);
+}
+
+UBattleJuiceTheme* UBattleEncounterDefinition::ResolveJuiceTheme() const
+{
+	if (JuiceTheme.IsNull())
+	{
+		return nullptr;
+	}
+	if (UBattleJuiceTheme* Existing = JuiceTheme.Get())
+	{
+		return Existing;
+	}
+	return JuiceTheme.LoadSynchronous();
+}
+
 #if WITH_EDITOR
 
 namespace

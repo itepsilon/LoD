@@ -5,6 +5,7 @@
 #include "Engine/DataAsset.h"
 #include "Engine/SkeletalMesh.h"
 #include "UObject/SoftObjectPtr.h"
+#include "Data/BattleJuiceTheme.h"
 #include "BattleTypes.h"
 #include "BattleDefinitions.generated.h"
 
@@ -156,6 +157,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
 	FCombatantVisualSpec Visual;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Juice")
+	FCombatantJuiceOverrides JuiceOverrides;
+
 	const UChainStrikeDefinition* GetEquippedChainStrike() const;
 
 #if WITH_EDITOR
@@ -205,6 +209,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
 	FCombatantVisualSpec Visual;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Juice")
+	FCombatantJuiceOverrides JuiceOverrides;
+
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
@@ -227,6 +234,14 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Encounter", meta=(EditCondition="!bRandomizeSeed"))
 	int32 Seed = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Presentation")
+	TSoftObjectPtr<UBattleJuiceTheme> JuiceTheme;
+
+	UFUNCTION(BlueprintCallable, Category="Presentation")
+	void SetJuiceTheme(UBattleJuiceTheme* InTheme);
+
+	UBattleJuiceTheme* ResolveJuiceTheme() const;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
