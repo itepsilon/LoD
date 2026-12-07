@@ -72,3 +72,17 @@ Run through this checklist in the Unreal Editor (`L_BattleArena`, PIE or Standal
 - [ ] **Per-Hero 3-Shot Sequencer Ascension Cinematics:** Fill Spirit to `100 SP` on **Rhen**, **Iselle**, and **Brannoc** and trigger **Ascend** on each; confirm `2.35:1` letterbox bars + `"Confirm / Back: Skip"` appear while tactical HUD panels tuck away, each hero plays a distinct 3-shot camera sequence centered on their party slot (`0`, `1`, or `2`), and tactical HUD + `ABattleCameraRig` restore seamlessly when the sequence finishes.
 - [ ] **Instant Skip & Options Modes (`Full` / `Short` / `Off`):** Trigger **Ascend** and press `Enter`/`SpaceBar`/`Escape` (or Gamepad `Cross`/`Circle`) mid-sequence to confirm instant skip with zero stuck holds or letterbox bars; then open **Options → Ascension Cinematics** and verify `Short` (`~1.2 s` accelerated playback) and `Off` (skips Sequencer cut, keeping the compact `0.55 s` burst).
 - [ ] **Reactive Ascension Arena Mood & 60 fps Budget:** Confirm the sanctum sky deepens and floor/monolith runes surge with the Ascended hero's signature tint throughout active Ascended turns before easing back to twilight slate when Ascension ends, holding **60 fps** (`Frame` ≤ **16.6 ms**) at `2560×1440` (`stat unit`).
+
+## 14. Party Progression, Consumable Pouch, Camp Menu & Save/Load
+- [ ] **In-Battle Item Sub-Menu & Revive:** During `AwaitingCommand`, select **Item** in the 4-command battle menu (`Attack`, `Defend`, `Item`, `Ascend`) and test:
+  - [ ] `Sunleaf Tonic` heals a damaged living ally (`+180 HP`), plays `Heal` SFX + `HealShimmer` VFX, and decrements the Pouch count.
+  - [ ] `Cinder Draught` grants `+50 Spirit` to an ally toward Ascension.
+  - [ ] `Dawnspark Balm` targets a KO'd hero, revives them at `50% Max HP`, and cleanly transitions them out of `DefeatCollapse` back into `Idle` and turn-order rotation.
+  - [ ] `Sanctum Mist` heals all living allies (`+160 HP` each) without reviving KO'd heroes.
+- [ ] **Rich Victory Reward Summary:** Clear **Outer Steps** (`200 XP`) and confirm the Victory screen reports `Lv 1 -> Lv 2`, stat deltas (`HP / ATK / DEF / SPD`), newly unlocked Lv 2 Chain Strikes (`Twin Fang`, `Gale Thread`, `Quarry Breaker`), persistent Chain Mastery rank progress, guaranteed item drops (`2× Sunleaf Tonic`, `1× Cinder Draught`), and Pouch capacity enforcement (`32/32` cap).
+- [ ] **4-Tab Camp & Party Modal & Retreat to Camp:**
+  - [ ] Open **Camp & Party** from Victory (or open **Options** mid-battle and confirm **Retreat to Camp** — verifying pre-battle HP, Spirit, and Pouch quantities are untouched).
+  - [ ] **Party & Chains:** Equip newly unlocked Lv 2 / Lv 4 Chain Strikes (`Twin Fang` / `Skyfall Edge`, `Gale Thread` / `Aether Spiral`, `Quarry Breaker` / `Titan Sunder`) and verify Mastery rank progress displays accurately.
+  - [ ] **Pouch & Rest:** Use a healing item from the Pouch on an injured hero, then trigger **Rest at Camp** to restore the party to `100% HP` and `0 SP`.
+  - [ ] **Encounters:** Verify **Colonnade Wardens** unlocks after clearing **Outer Steps** and **Shattered Dais Vanguard** unlocks after clearing **Colonnade Wardens**, and launch all 3 tiers cleanly.
+  - [ ] **Save / Load:** Save to Slots 1–3, start a **New Campaign** (or alter state), load back from a slot, and verify party levels, XP, HP, equipped chains, Mastery counts, Pouch inventory, and cleared/active encounters restore accurately.

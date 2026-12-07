@@ -1,8 +1,10 @@
 #include "Data/BattleDefinitions.h"
 #include "Data/BattleArenaTheme.h"
+#include "Data/BattleCampaignDefinitions.h"
 #include "Data/BattleJuiceTheme.h"
 #include "Data/BattleSetupBuilder.h"
 #include "Data/CombatantAnimSet.h"
+#include "BattleProgression.h"
 #include "Cinematics/BattleSequenceSeedLibrary.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
@@ -476,6 +478,83 @@ void FBattleContentSpec::Define()
 			TestEqual(TEXT("Rhen links LS_Ascend_Rhen"), Encounter->Party[0]->ResolveAscendSequence(), LoadedSeqs[1]);
 			TestEqual(TEXT("Iselle links LS_Ascend_Iselle"), Encounter->Party[1]->ResolveAscendSequence(), LoadedSeqs[2]);
 			TestEqual(TEXT("Brannoc links LS_Ascend_Brannoc"), Encounter->Party[2]->ResolveAscendSequence(), LoadedSeqs[3]);
+		}
+	});
+
+	It(TEXT("loads DA_Campaign_Sanctum five consumables nine Chain Strikes and three escalating encounters valid through Lv 10"), [this]()
+	{
+		const UCampaignDefinition* Campaign = LoadObject<UCampaignDefinition>(
+			nullptr,
+			TEXT("/Game/Battle/Campaign/DA_Campaign_Sanctum.DA_Campaign_Sanctum"));
+		if (!TestNotNull(TEXT("DA_Campaign_Sanctum loaded"), Campaign))
+		{
+			return;
+		}
+
+		TestEqual(TEXT("Campaign has 3 heroes"), Campaign->Heroes.Num(), 3);
+		TestEqual(TEXT("Campaign has 5 consumable items"), Campaign->Items.Num(), 5);
+		TestEqual(TEXT("Campaign has 3 escalating encounters"), Campaign->Encounters.Num(), 3);
+
+		for (int32 HeroIdx = 0; HeroIdx < Campaign->Heroes.Num(); ++HeroIdx)
+		{
+			const FHeroCampaignEntry& Entry = Campaign->Heroes[HeroIdx];
+			TestNotNull(FString::Printf(TEXT("Campaign hero %d valid"), HeroIdx), Entry.Hero.Get());
+			TestEqual(FString::Printf(TEXT("Campaign hero %d has 3 Chain Strike unlocks"), HeroIdx), Entry.ChainUnlocks.Num(), 3);
+			if (Entry.ChainUnlocks.Num() == 3)
+			{
+				TestEqual(TEXT("Chain 0 unlocks at Lv 1"), Entry.ChainUnlocks[0].UnlockLevel, 1);
+				TestEqual(TEXT("Chain 1 unlocks at Lv 2"), Entry.ChainUnlocks[1].UnlockLevel, 2);
+				TestEqual(TEXT("Chain 2 unlocks at Lv 4"), Entry.ChainUnlocks[2].UnlockLevel, 4);
+			}
+		}
+
+		TArray<FHeroCampaignSpec> HeroSpecs;
+		TArray<FBattleItemSpec> Catalog;
+		TArray<FBattleInventorySlot> StartInv;
+		TArray<FEncounterCampaignSpec> EncSpecs;
+		Campaign->BuildCoreSpecs(HeroSpecs, Catalog, StartInv, EncSpecs);
+		TestEqual(TEXT("Starting pouch has 9 total items"), FBattleProgression::TotalPouchCount(StartInv), 9);
+
+		// Validate all 3 encounters at Lv 1, Lv 2, Lv 4, and Lv 10 with Timing Assist on and off
+		const int32 TestLevels[] = { 1, 2, 4, 10 };
+		for (int32 EncIdx = 0; EncIdx < Campaign->Encounters.Num(); ++EncIdx)
+		{
+			const UBattleEncounterDefinition* Enc = Campaign->Encounters[EncIdx].Encounter;
+			if (!TestNotNull(FString::Printf(TEXT("Campaign encounter %d valid"), EncIdx), Enc))
+			{
+				continue;
+			}
+			for (int32 TestLv : TestLevels)
+			{
+				FCampaignState State = FBattleProgression::MakeInitialState(HeroSpecs, StartInv);
+				for (int32 H = 0; H < State.Party.Num(); ++H)
+				{
+					State.Party[H].Level = TestLv;
+					State.Party[H].XP = FBattleProgression::XPForLevel(TestLv);
+					State.Party[H].CurrentHP = FBattleProgression::ComputeScaledStats(HeroSpecs[H].BaseStats, TestLv).MaxHP;
+					// Equip highest unlocked chain for this level
+					for (const FChainUnlockEntry& CE : HeroSpecs[H].Chains)
+					{
+						if (TestLv >= CE.UnlockLevel)
+						{
+							State.Party[H].EquippedChainId = CE.ChainId;
+						}
+					}
+				}
+
+				for (bool bAssist : { false, true })
+				{
+					FBattleSettings Settings;
+					Settings.Seed = 11 + EncIdx;
+					Settings.bTimingAssist = bAssist;
+					FBattleSetup Setup;
+					TArray<FString> Errors;
+					TestTrue(
+						FString::Printf(TEXT("Enc %d valid at Lv %d (Assist=%d)"), EncIdx, TestLv, bAssist ? 1 : 0),
+						FBattleSetupBuilder::BuildForCampaign(*Enc, *Campaign, State, Settings, Setup, Errors));
+					TestEqual(FString::Printf(TEXT("Enc %d Lv %d (Assist=%d) zero errors"), EncIdx, TestLv, bAssist ? 1 : 0), Errors.Num(), 0);
+				}
+			}
 		}
 	});
 }
