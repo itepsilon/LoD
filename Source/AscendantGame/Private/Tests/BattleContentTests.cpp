@@ -10,6 +10,7 @@
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "LevelSequence.h"
 #include "Materials/MaterialInterface.h"
 #include "MovieScene.h"
@@ -553,6 +554,40 @@ void FBattleContentSpec::Define()
 						FString::Printf(TEXT("Enc %d valid at Lv %d (Assist=%d)"), EncIdx, TestLv, bAssist ? 1 : 0),
 						FBattleSetupBuilder::BuildForCampaign(*Enc, *Campaign, State, Settings, Setup, Errors));
 					TestEqual(FString::Printf(TEXT("Enc %d Lv %d (Assist=%d) zero errors"), EncIdx, TestLv, bAssist ? 1 : 0), Errors.Num(), 0);
+				}
+			}
+		}
+	});
+
+	It(TEXT("loads L_SanctumApproach map L_BattleArena map and all four Nanite SM_Field meshes"), [this]()
+	{
+		TestTrue(TEXT("L_SanctumApproach package exists"), FPackageName::DoesPackageExist(TEXT("/Game/Maps/L_SanctumApproach")));
+		TestTrue(TEXT("L_BattleArena package exists"), FPackageName::DoesPackageExist(TEXT("/Game/Maps/L_BattleArena")));
+
+		const TCHAR* FieldMeshPaths[] = {
+			TEXT("/Game/Environment/AstralSanctum/SM_Field_Walkway.SM_Field_Walkway"),
+			TEXT("/Game/Environment/AstralSanctum/SM_Field_Staircase.SM_Field_Staircase"),
+			TEXT("/Game/Environment/AstralSanctum/SM_Field_Reliquary.SM_Field_Reliquary"),
+			TEXT("/Game/Environment/AstralSanctum/SM_Field_ThreatSigil.SM_Field_ThreatSigil")
+		};
+		for (int32 Idx = 0; Idx < static_cast<int32>(UE_ARRAY_COUNT(FieldMeshPaths)); ++Idx)
+		{
+			const TCHAR* MeshPath = FieldMeshPaths[Idx];
+			const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, MeshPath);
+			if (TestNotNull(FString::Printf(TEXT("Field mesh loaded: %s"), MeshPath), Mesh))
+			{
+				TestTrue(FString::Printf(TEXT("Field mesh has valid render data: %s"), MeshPath), Mesh->GetRenderData() != nullptr);
+				TestTrue(FString::Printf(TEXT("Field mesh has Nanite enabled: %s"), MeshPath), Mesh->GetNaniteSettings().bEnabled);
+				if (Idx <= 1)
+				{
+					const UBodySetup* BodySetup = Mesh->GetBodySetup();
+					if (TestNotNull(FString::Printf(TEXT("Field mesh has BodySetup: %s"), MeshPath), BodySetup))
+					{
+						TestEqual(
+							FString::Printf(TEXT("Field mesh uses complex collision as simple: %s"), MeshPath),
+							BodySetup->CollisionTraceFlag,
+							ECollisionTraceFlag::CTF_UseComplexAsSimple);
+					}
 				}
 			}
 		}

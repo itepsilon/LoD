@@ -12,6 +12,7 @@ if SCRIPT_DIR not in sys.path:
 import synth_battle_arena
 import synth_battle_audio
 import synth_battle_skeletal
+import synth_field_props
 
 
 ASSET_TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
@@ -717,13 +718,14 @@ def import_arena_mesh(
     mesh_name: str,
     glb_path: str,
     slot_materials: list[unreal.Material],
+    use_complex_as_simple: bool = False,
 ) -> unreal.StaticMesh:
     dest_dir = "/Game/Environment/AstralSanctum"
     full_path = f"{dest_dir}/{mesh_name}"
     stamp_path = f"{glb_path}.sha256"
     digest = sha256_file(glb_path)
     slot_names = ",".join(m.get_name() for m in slot_materials)
-    stamp_value = f"{digest}:{slot_names}"
+    stamp_value = f"{digest}:{slot_names}:complex" if use_complex_as_simple else f"{digest}:{slot_names}"
 
     if os.path.isfile(stamp_path) and ASSET_SUBSYSTEM.does_asset_exist(full_path):
         with open(stamp_path, "r", encoding="utf-8") as f:
@@ -753,14 +755,24 @@ def import_arena_mesh(
     for slot_idx, mat in enumerate(slot_materials):
         arena_mesh.set_material(slot_idx, mat)
 
+    if use_complex_as_simple:
+        body_setup = arena_mesh.get_editor_property("body_setup")
+        if body_setup is None:
+            raise RuntimeError(f"{mesh_name} has no body_setup for CTF_USE_COMPLEX_AS_SIMPLE")
+        body_setup.set_editor_property(
+            "collision_trace_flag",
+            unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE,
+        )
+
     save_asset_checked(arena_mesh, full_path)
     with open(stamp_path, "w", encoding="utf-8") as f:
         f.write(stamp_value)
     return arena_mesh
 
 
-def seed_arena_environment() -> unreal.BattleArenaTheme:
-    arena_mats = seed_arena_materials()
+def seed_arena_environment(arena_mats: dict[str, unreal.Material] | None = None) -> unreal.BattleArenaTheme:
+    if arena_mats is None:
+        arena_mats = seed_arena_materials()
     seed_dir = os.path.join(unreal.Paths.project_intermediate_dir(), "ArenaSeed")
     glb_paths = synth_battle_arena.generate_all(seed_dir)
 
@@ -800,6 +812,32 @@ def seed_arena_environment() -> unreal.BattleArenaTheme:
     return arena_theme
 
 
+def seed_field_props(arena_mats: dict[str, unreal.Material]) -> dict[str, unreal.StaticMesh]:
+    seed_dir = os.path.join(unreal.Paths.project_intermediate_dir(), "FieldSeed")
+    glb_paths = synth_field_props.generate_all(seed_dir)
+
+    stone = arena_mats["M_Arena_Stone"]
+    trim = arena_mats["M_Arena_TrimGold"]
+    rune = arena_mats["M_Arena_RuneEmissive"]
+
+    slot_recipes: dict[str, tuple[list[unreal.Material], bool]] = {
+        "SM_Field_Walkway": ([stone, trim], True),
+        "SM_Field_Staircase": ([stone, trim], True),
+        "SM_Field_Reliquary": ([stone, rune], False),
+        "SM_Field_ThreatSigil": ([rune], False),
+    }
+    meshes: dict[str, unreal.StaticMesh] = {}
+    for key in synth_field_props.FIELD_MESH_KEYS:
+        slot_mats, use_complex = slot_recipes[key]
+        meshes[key] = import_arena_mesh(
+            key,
+            glb_paths[key],
+            slot_mats,
+            use_complex_as_simple=use_complex,
+        )
+    return meshes
+
+
 def seed_ascend_sequences() -> dict[str, unreal.LevelSequence]:
     pkg = "/Game/Cinematics"
     specs = [
@@ -823,8 +861,28 @@ def seed_arena_map() -> None:
     world = unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
     if world is None:
         raise RuntimeError("Failed to create blank map for L_BattleArena")
+    world.get_world_settings().set_editor_property(
+        "default_game_mode",
+        unreal.AscendantBattleGameMode.static_class(),
+    )
     # If L_BattleArena was previously saved (or loaded as EditorStartupMap before new_blank_map),
     # delete the old package now that the editor world points at the new untitled world.
+    if ASSET_SUBSYSTEM.does_asset_exist(map_path):
+        if not ASSET_SUBSYSTEM.delete_asset(map_path):
+            raise RuntimeError(f"Failed to replace existing map {map_path}")
+    if not unreal.EditorLoadingAndSavingUtils.save_map(world, map_path):
+        raise RuntimeError(f"Failed to save map {map_path}")
+
+
+def seed_field_map() -> None:
+    map_path = "/Game/Maps/L_SanctumApproach"
+    world = unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
+    if world is None:
+        raise RuntimeError("Failed to create blank map for L_SanctumApproach")
+    world.get_world_settings().set_editor_property(
+        "default_game_mode",
+        unreal.AscendantFieldGameMode.static_class(),
+    )
     if ASSET_SUBSYSTEM.does_asset_exist(map_path):
         if not ASSET_SUBSYSTEM.delete_asset(map_path):
             raise RuntimeError(f"Failed to replace existing map {map_path}")
@@ -1038,7 +1096,9 @@ def main() -> None:
     )
 
     ascend_seqs = seed_ascend_sequences()
-    arena_theme = seed_arena_environment()
+    arena_mats = seed_arena_materials()
+    arena_theme = seed_arena_environment(arena_mats)
+    seed_field_props(arena_mats)
 
     weapon_socket = unreal.Name("weapon_r")
     weapon_transform = unreal.Transform()
@@ -1215,6 +1275,7 @@ def main() -> None:
     save_asset_checked(campaign, "/Game/Battle/Campaign/DA_Campaign_Sanctum")
 
     seed_arena_map()
+    seed_field_map()
     unreal.log_warning("SEED OK")
 
 
