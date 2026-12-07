@@ -281,6 +281,10 @@ void FBattleAudioCuePlanner::PlanForEvent(
 		OutRequests.Add(MakeCue(EBattleSoundCue::DamageLight, 0.75f, 1.05f));
 		break;
 
+	case EBattleEventType::StatusResisted:
+		OutRequests.Add(MakeCue(EBattleSoundCue::Defend, 0.85f, 1.18f));
+		break;
+
 	case EBattleEventType::Ascended:
 		OutRequests.Add(MakeCue(EBattleSoundCue::AscendTransform, 1.0f));
 		break;

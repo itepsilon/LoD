@@ -55,7 +55,8 @@ namespace
 
 	FString FormatLootSummaryText(
 		const UCampaignDefinition* InCampaignDef,
-		const TArray<FBattleInventorySlot>& InItems)
+		const TArray<FBattleInventorySlot>& InItems,
+		const TArray<FName>& InGearIds = {})
 	{
 		TArray<FString> Parts;
 		for (const FBattleInventorySlot& Slot : InItems)
@@ -76,6 +77,25 @@ namespace
 				}
 			}
 			Parts.Add(BattleText::Format(TEXT("Camp_ItemRow"), { ItemName, FText::AsNumber(Slot.Quantity) }).ToString());
+		}
+		for (const FName GearId : InGearIds)
+		{
+			if (GearId.IsNone())
+			{
+				continue;
+			}
+			FText GearName = FText::FromName(GearId);
+			if (InCampaignDef)
+			{
+				if (const UBattleGearDefinition* GearDef = InCampaignDef->FindGearDefinition(GearId))
+				{
+					if (!GearDef->DisplayName.IsEmpty())
+					{
+						GearName = GearDef->DisplayName;
+					}
+				}
+			}
+			Parts.Add(GearName.ToString());
 		}
 		return FString::Join(Parts, TEXT(", "));
 	}
@@ -339,6 +359,28 @@ void AFieldPlayerController::SyncFieldHudAndHeroState()
 	if (AFieldHeroCharacter* Hero = GetFieldHero())
 	{
 		Hero->SetThreatVisual(ThreatModel.GetTier(), ThreatModel.GetThreatMeter());
+		if (const UAscendantCampaignSubsystem* Sub = GetCampaignSubsystem())
+		{
+			if (const UCampaignDefinition* CampaignDef = Sub->GetCampaignDefinition())
+			{
+				FLinearColor DesiredTint(0.86f, 0.88f, 0.94f, 1.0f);
+				if (!CampaignDef->Heroes.IsEmpty() && CampaignDef->Heroes[0].Hero)
+				{
+					DesiredTint = CampaignDef->Heroes[0].Hero->Visual.WeaponTint;
+				}
+				if (!Sub->GetState().Party.IsEmpty())
+				{
+					if (const UBattleGearDefinition* WeaponDef = CampaignDef->FindGearDefinition(Sub->GetState().Party[0].EquippedGear.WeaponId))
+					{
+						if (WeaponDef->bOverrideWeaponTint)
+						{
+							DesiredTint = WeaponDef->WeaponTint;
+						}
+					}
+				}
+				Hero->SetWeaponTint(DesiredTint);
+			}
+		}
 	}
 
 	if (HUDWidget)
@@ -789,13 +831,16 @@ void AFieldPlayerController::HandleReliquaryInteract(AFieldReliquaryActor* InRel
 	}
 
 	int32 NeededSlots = 0;
-	if (Sub->GrantFieldReliquaryLoot(InReliquary->GetReliquaryId(), InReliquary->GetContents(), NeededSlots))
+	if (Sub->GrantFieldReliquaryLoot(InReliquary->GetReliquaryId(), InReliquary->GetContents(), NeededSlots, InReliquary->GetGearItems()))
 	{
 		InReliquary->SetOpenedState(true);
 		PlayUISound(EBattleSoundCue::MenuConfirm);
 		if (HUDWidget)
 		{
-			const FString SummaryStr = FormatLootSummaryText(Sub->GetCampaignDefinition(), InReliquary->GetContents());
+			const FString SummaryStr = FormatLootSummaryText(
+				Sub->GetCampaignDefinition(),
+				InReliquary->GetContents(),
+				InReliquary->GetGearItems());
 			HUDWidget->ShowToast(BattleText::Format(TEXT("Field_Toast_ReliquaryOpened"), { FText::FromString(SummaryStr) }));
 		}
 	}

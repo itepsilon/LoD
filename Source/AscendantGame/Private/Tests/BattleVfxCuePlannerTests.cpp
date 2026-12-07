@@ -529,6 +529,38 @@ void FBattleVfxCuePlannerSpec::Define()
 		}
 		TestTrue(TEXT("Processed second SpellCast event"), bSawSecondSpellCast);
 	});
+
+	It(TEXT("plans ShieldAuraTint GoodHit burst for StatusResisted"), [this]()
+	{
+		FBattleSimulation Sim;
+		Sim.Start(MakeOneVsOne(42));
+		(void)Sim.ConsumeEvents();
+
+		TArray<FBattleVfxCombatantAnchor> Anchors;
+		Anchors.Add(FBattleVfxCombatantAnchor{ FVector(-300.0, 0.0, 0.0), FVector(-300.0, 0.0, 135.0), FLinearColor::Red });
+		Anchors.Add(FBattleVfxCombatantAnchor{ FVector(300.0, 0.0, 0.0), FVector(300.0, 0.0, 135.0), FLinearColor::Blue });
+
+		FBattleVfxCuePlanner Planner;
+		Planner.Reset(2);
+
+		FBattleEvent Evt;
+		Evt.Type = EBattleEventType::StatusResisted;
+		Evt.Source = 1;
+		Evt.Target = 0;
+		Evt.Index = static_cast<int32>(EBattleStatus::Burn);
+
+		TArray<FBattleVfxSpawnRequest> Bursts;
+		TArray<FBattleAuraChange> AuraChanges;
+		Planner.PlanForEvent(Evt, Sim, Anchors, Bursts, AuraChanges);
+		if (TestEqual(TEXT("StatusResisted emits one VFX burst"), Bursts.Num(), 1))
+		{
+			TestEqual(TEXT("StatusResisted uses GoodHit cue"), Bursts[0].Cue, EBattleVfxCue::GoodHit);
+			TestTrue(TEXT("StatusResisted uses ShieldAuraTint"), Bursts[0].Tint.Equals(FLinearColor(0.35f, 0.68f, 0.98f), 1e-3f));
+			TestNearlyEqual(TEXT("StatusResisted scale 0x90"), Bursts[0].Scale, 0.90f, 1e-4f);
+			TestTrue(TEXT("StatusResisted spawns at target focus"), Bursts[0].Location.Equals(Anchors[0].FocusLocation, 1e-3));
+			TestEqual(TEXT("StatusResisted target is 0"), Bursts[0].TargetCombatant, 0);
+		}
+	});
 }
 
 #endif

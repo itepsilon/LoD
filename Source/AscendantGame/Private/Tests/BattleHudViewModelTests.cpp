@@ -254,6 +254,22 @@ void FBattleHudViewModelSpec::Define()
 				TestFalse(TEXT("Enemy not active after battle ends"), PostEnemy[0].bActive);
 			}
 		});
+
+		It(TEXT("formats StatusPlainName without trailing bang and ElementDisplayName cleanly"), [this]()
+		{
+			BattleText::RegisterStringTable();
+			TestEqual(TEXT("Burn plain name strips bang"), FBattleHudViewModel::StatusPlainName(EBattleStatus::Burn).ToString(), FString(TEXT("BURN")));
+			TestEqual(TEXT("Sunder plain name"), FBattleHudViewModel::StatusPlainName(EBattleStatus::Sunder).ToString(), FString(TEXT("SUNDER")));
+			TestEqual(TEXT("Barrier plain name"), FBattleHudViewModel::StatusPlainName(EBattleStatus::Barrier).ToString(), FString(TEXT("BARRIER")));
+			TestEqual(TEXT("Haste plain name"), FBattleHudViewModel::StatusPlainName(EBattleStatus::Haste).ToString(), FString(TEXT("HASTE")));
+			TestEqual(TEXT("None status plain name is empty"), FBattleHudViewModel::StatusPlainName(EBattleStatus::None).ToString(), FString());
+			TestEqual(TEXT("Stone element name"), FBattleHudViewModel::ElementDisplayName(EBattleElement::Stone).ToString(), FString(TEXT("Stone")));
+			TestEqual(TEXT("Ember element name"), FBattleHudViewModel::ElementDisplayName(EBattleElement::Ember).ToString(), FString(TEXT("Ember")));
+			TestEqual(TEXT("Gale element name"), FBattleHudViewModel::ElementDisplayName(EBattleElement::Gale).ToString(), FString(TEXT("Gale")));
+			TestEqual(TEXT("Astral element name"), FBattleHudViewModel::ElementDisplayName(EBattleElement::Astral).ToString(), FString(TEXT("Astral")));
+			TestEqual(TEXT("Eclipse element name"), FBattleHudViewModel::ElementDisplayName(EBattleElement::Eclipse).ToString(), FString(TEXT("Eclipse")));
+			TestEqual(TEXT("None element name is empty"), FBattleHudViewModel::ElementDisplayName(EBattleElement::None).ToString(), FString());
+		});
 	});
 
 	Describe(TEXT("UBattleHUDWidget"), [this]()

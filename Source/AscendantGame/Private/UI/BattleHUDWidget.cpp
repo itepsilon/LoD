@@ -598,6 +598,20 @@ void UBattleHUDWidget::SpawnPopupForEvent(const FBattleEvent& Event)
 		break;
 	}
 
+	case EBattleEventType::StatusResisted:
+	{
+		const EBattleStatus ResistedStatus = static_cast<EBattleStatus>(Event.Index);
+		const FText PlainName = FBattleHudViewModel::StatusPlainName(ResistedStatus);
+		if (!PlainName.IsEmpty())
+		{
+			PopupLayerWidget->AddPopup(
+				BattleText::Format(TEXT("Popup_StatusImmune"), { PlainName }),
+				CombatantFocusLocation(Event.Target, 36.0),
+				EBattlePopupStyle::Resist);
+		}
+		break;
+	}
+
 	case EBattleEventType::MPChanged:
 	{
 		if (Event.Source < 0)
