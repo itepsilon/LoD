@@ -254,7 +254,7 @@ bool FBattleSetupValidator::Validate(const FBattleSetup& Setup, TArray<FString>&
 					{
 						OutErrors.Add(FString::Printf(TEXT("%s: BossPhases[0].MaxHPPercentThreshold must be 1.0"), *Label));
 					}
-					PrevThreshold = PhaseSpec.MaxHPPercentThreshold;
+					PrevThreshold = 1.0f;
 				}
 				else
 				{

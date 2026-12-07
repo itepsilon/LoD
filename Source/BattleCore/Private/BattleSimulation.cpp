@@ -1026,6 +1026,19 @@ void FBattleSimulation::RunEnemyTurn(int32 EnemyIndex)
 {
 	FCombatantState& Enemy = Combatants[EnemyIndex];
 
+	auto FinishEnemyTurnStatuses = [this, EnemyIndex, &Enemy]()
+	{
+		if (Enemy.BuffTurnsRemaining > 0)
+		{
+			--Enemy.BuffTurnsRemaining;
+			if (Enemy.BuffTurnsRemaining == 0)
+			{
+				Emit(EBattleEventType::EnemyBuffEnded, EnemyIndex);
+			}
+		}
+		TickCombatantStatuses(EnemyIndex);
+	};
+
 	if (Enemy.bJudgmentCharged)
 	{
 		Enemy.bJudgmentCharged = false;
@@ -1058,26 +1071,19 @@ void FBattleSimulation::RunEnemyTurn(int32 EnemyIndex)
 			}
 		}
 
-		if (Enemy.BuffTurnsRemaining > 0)
-		{
-			--Enemy.BuffTurnsRemaining;
-			if (Enemy.BuffTurnsRemaining == 0)
-			{
-				Emit(EBattleEventType::EnemyBuffEnded, EnemyIndex);
-			}
-		}
-		TickCombatantStatuses(EnemyIndex);
+		FinishEnemyTurnStatuses();
 		CheckBattleEnd();
 		return;
 	}
 
-	if (Enemy.JudgmentCooldownTurns > 0)
+	const bool bOnJudgmentCooldown = (Enemy.JudgmentCooldownTurns > 0);
+	if (bOnJudgmentCooldown)
 	{
 		--Enemy.JudgmentCooldownTurns;
 	}
 
-	const float EffectiveJudgmentWeight = (Enemy.Setup.IsBoss()
-		&& Enemy.JudgmentCooldownTurns == 0
+	const float EffectiveJudgmentWeight = (!bOnJudgmentCooldown
+		&& Enemy.Setup.IsBoss()
 		&& Enemy.Setup.BossPhases.IsValidIndex(Enemy.BossPhaseIndex))
 		? Enemy.Setup.BossPhases[Enemy.BossPhaseIndex].JudgmentWeight
 		: 0.0f;
@@ -1086,20 +1092,10 @@ void FBattleSimulation::RunEnemyTurn(int32 EnemyIndex)
 
 	if (Action == EEnemyAction::JudgmentWindup)
 	{
-		FBattleEvent& Chosen = Emit(EBattleEventType::EnemyActionChosen, EnemyIndex, INDEX_NONE);
-		Chosen.Index = static_cast<int32>(Action);
 		Enemy.bJudgmentCharged = true;
 		FBattleEvent& Windup = Emit(EBattleEventType::BossJudgmentWindup, EnemyIndex, INDEX_NONE, 0);
 		Windup.Element = Enemy.GetActiveElement();
-		if (Enemy.BuffTurnsRemaining > 0)
-		{
-			--Enemy.BuffTurnsRemaining;
-			if (Enemy.BuffTurnsRemaining == 0)
-			{
-				Emit(EBattleEventType::EnemyBuffEnded, EnemyIndex);
-			}
-		}
-		TickCombatantStatuses(EnemyIndex);
+		FinishEnemyTurnStatuses();
 		return;
 	}
 
@@ -1138,15 +1134,7 @@ void FBattleSimulation::RunEnemyTurn(int32 EnemyIndex)
 			ApplyStatus(EnemyIndex, Target, StrongStatus, BattleRules::DefaultStatusTurns);
 		}
 	}
-	if (Enemy.BuffTurnsRemaining > 0)
-	{
-		--Enemy.BuffTurnsRemaining;
-		if (Enemy.BuffTurnsRemaining == 0)
-		{
-			Emit(EBattleEventType::EnemyBuffEnded, EnemyIndex);
-		}
-	}
-	TickCombatantStatuses(EnemyIndex);
+	FinishEnemyTurnStatuses();
 	CheckBattleEnd();
 }
 

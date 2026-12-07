@@ -7,7 +7,7 @@
  * Field usage per event type (unused fields keep their defaults):
  *  BattleStarted        -
  *  TurnStarted          Source = acting combatant
- *  EnemyActionChosen    Source = enemy, Target = targeted hero (or INDEX_NONE for Buff / JudgmentWindup), Index = (int32)EEnemyAction
+ *  EnemyActionChosen    Source = enemy, Target = targeted hero (or INDEX_NONE for Buff), Index = (int32)EEnemyAction
  *  EnemyBuffed          Source = enemy, Amount = buff turns
  *  EnemyBuffEnded       Source = enemy
  *  ChainStrikeBegan     Source = hero, Target = enemy, Amount = beat count

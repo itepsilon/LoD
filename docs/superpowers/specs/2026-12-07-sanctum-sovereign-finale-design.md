@@ -109,8 +109,8 @@ Add three `EBattleEventType` enumerators:
      - For each living party combatant `AllyIdx`: computes `ComputeDamage(EnemyIndex, AllyIdx, Enemy.Setup.BossJudgment.DamageMultiplier, 1.0f, JudgmentElement, &Affinity)`, calls `ApplyDamage(EnemyIndex, AllyIdx, Damage, JudgmentElement, Affinity)`, and if `Combatants[AllyIdx].IsAlive() && JudgmentStatus != EBattleStatus::None`, calls `ApplyStatus(EnemyIndex, AllyIdx, JudgmentStatus, BattleRules::DefaultStatusTurns)`.
      - Decrements `Enemy.BuffTurnsRemaining` (emitting `EnemyBuffEnded` on zero), calls `TickCombatantStatuses(EnemyIndex)`, calls `CheckBattleEnd()`, and returns.
   2. **Otherwise (Standard / Windup Turn):**
-     - If `Enemy.JudgmentCooldownTurns > 0`, decrements `--Enemy.JudgmentCooldownTurns`.
-     - Computes `EffectiveJudgmentWeight = (Enemy.Setup.IsBoss() && Enemy.JudgmentCooldownTurns == 0 && Enemy.Setup.BossPhases.IsValidIndex(Enemy.BossPhaseIndex)) ? Enemy.Setup.BossPhases[Enemy.BossPhaseIndex].JudgmentWeight : 0.0f`.
+     - Captures `const bool bOnJudgmentCooldown = (Enemy.JudgmentCooldownTurns > 0);` and if `bOnJudgmentCooldown`, decrements `--Enemy.JudgmentCooldownTurns`.
+     - Computes `EffectiveJudgmentWeight = (!bOnJudgmentCooldown && Enemy.Setup.IsBoss() && Enemy.Setup.BossPhases.IsValidIndex(Enemy.BossPhaseIndex)) ? Enemy.Setup.BossPhases[Enemy.BossPhaseIndex].JudgmentWeight : 0.0f` (enforcing `CooldownTurns` full non-Judgment boss turns after unleashing).
      - Calls `FBattleEnemyBrain::ChooseAction(Enemy.GetActiveBehavior(), Stream, EffectiveJudgmentWeight)`.
      - When `Action == EEnemyAction::JudgmentWindup`: sets `Enemy.bJudgmentCharged = true`, emits `BossJudgmentWindup(EnemyIndex, INDEX_NONE, 0)` with `.Element = Enemy.GetActiveElement()`, ticks `BuffTurnsRemaining` / `TickCombatantStatuses(EnemyIndex)`, and returns.
      - Otherwise executes `Buff`, `BasicAttack`, or `StrongAttack` using `GetActiveElement()` and `GetActiveStrongAttackStatus()`.
