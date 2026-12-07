@@ -36,6 +36,7 @@ namespace BattleRules
 	inline constexpr float SunderDefenseMultiplier = 0.70f;
 	inline constexpr float HasteSpeedMultiplier = 1.30f;
 	inline constexpr int32 DefaultStatusTurns = 2;
+	inline constexpr float ElementWardDamageMultiplier = 0.65f;
 }
 
 enum class EBattleItemEffect : uint8
@@ -142,12 +143,26 @@ struct FEnemyBehavior
 	float CounterChance = 0.0f;
 };
 
+struct BATTLECORE_API FCombatantPassives
+{
+	uint8 WardElementMask = 0;
+	uint8 ImmuneStatusMask = 0;
+	float SpiritGainMultiplier = 1.0f;
+	float SpellPowerMultiplier = 1.0f;
+
+	bool HasElementWard(EBattleElement InElement) const;
+	void AddElementWard(EBattleElement InElement);
+	bool IsImmuneToStatus(EBattleStatus InStatus) const;
+	void AddStatusImmunity(EBattleStatus InStatus);
+};
+
 struct FCombatantSetup
 {
 	FName Id;
 	EBattleSide Side = EBattleSide::Party;
 	FCombatantStats Stats;
 	EBattleElement Element = EBattleElement::None;
+	FCombatantPassives Passives;
 
 	// Party only
 	FChainStrikeDefinition ChainStrike;

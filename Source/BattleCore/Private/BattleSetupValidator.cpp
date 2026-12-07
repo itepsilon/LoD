@@ -191,6 +191,14 @@ bool FBattleSetupValidator::Validate(const FBattleSetup& Setup, TArray<FString>&
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s: MaxMP must not be negative"), *Label));
 		}
+		if (!FMath::IsFinite(Combatant.Passives.SpiritGainMultiplier) || Combatant.Passives.SpiritGainMultiplier < 1.0f)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: Passives.SpiritGainMultiplier must be finite and >= 1.0"), *Label));
+		}
+		if (!FMath::IsFinite(Combatant.Passives.SpellPowerMultiplier) || Combatant.Passives.SpellPowerMultiplier < 1.0f)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: Passives.SpellPowerMultiplier must be finite and >= 1.0"), *Label));
+		}
 
 		if (Combatant.Side == EBattleSide::Party)
 		{
