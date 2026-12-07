@@ -423,6 +423,25 @@ void UBattleResultsWidget::ShowCampaignVictory(
 		}
 	}
 
+	for (const FName GearId : InSummary.GrantedGearIds)
+	{
+		if (!GearId.IsNone())
+		{
+			FText GearName = FText::FromName(GearId);
+			if (InCampaignDef)
+			{
+				if (const UBattleGearDefinition* GearDef = InCampaignDef->FindGearDefinition(GearId))
+				{
+					if (!GearDef->DisplayName.IsEmpty())
+					{
+						GearName = GearDef->DisplayName;
+					}
+				}
+			}
+			Lines.Add(BattleText::Format(TEXT("Victory_GearDrop"), { GearName }).ToString());
+		}
+	}
+
 	if (InSummary.OverflowItemCount > 0)
 	{
 		Lines.Add(BattleText::Format(TEXT("Victory_PouchFull"), { FText::AsNumber(InSummary.OverflowItemCount) }).ToString());

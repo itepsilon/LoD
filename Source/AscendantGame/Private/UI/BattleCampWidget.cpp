@@ -11,6 +11,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Data/BattleCampaignDefinitions.h"
 #include "Data/BattleDefinitions.h"
+#include "UI/BattleHudViewModel.h"
 #include "UI/BattleText.h"
 #include "UI/BattleUIStyle.h"
 
@@ -74,6 +75,60 @@ namespace
 		return FText::FromName(ItemId);
 	}
 
+	FText ResolveGearDisplayName(const UCampaignDefinition* CampaignDef, FName GearId)
+	{
+		if (CampaignDef)
+		{
+			if (const UBattleGearDefinition* GearDef = CampaignDef->FindGearDefinition(GearId))
+			{
+				if (!GearDef->DisplayName.IsEmpty())
+				{
+					return GearDef->DisplayName;
+				}
+			}
+		}
+		return FText::FromName(GearId);
+	}
+
+	FText ResolveGearSlotDisplayName(EBattleGearSlot InSlot)
+	{
+		switch (InSlot)
+		{
+		case EBattleGearSlot::Weapon:
+			return BattleText::Get(TEXT("Gear_Slot_Weapon"));
+		case EBattleGearSlot::Armor:
+			return BattleText::Get(TEXT("Gear_Slot_Armor"));
+		case EBattleGearSlot::Relic:
+			return BattleText::Get(TEXT("Gear_Slot_Relic"));
+		}
+		return FText::GetEmpty();
+	}
+
+	FText TitleCaseStatusName(EBattleStatus InStatus)
+	{
+		FString Plain = FBattleHudViewModel::StatusPlainName(InStatus).ToString();
+		if (!Plain.IsEmpty())
+		{
+			Plain = Plain.ToLower();
+			Plain[0] = FChar::ToUpper(Plain[0]);
+		}
+		return FText::FromString(MoveTemp(Plain));
+	}
+
+	FText FormatArmoryStatDelta(int32 CurrentVal, int32 CandidateVal)
+	{
+		const int32 Delta = CandidateVal - CurrentVal;
+		if (Delta > 0)
+		{
+			return FText::FromString(FString::Printf(TEXT("%d -> %d (+%d)"), CurrentVal, CandidateVal, Delta));
+		}
+		if (Delta < 0)
+		{
+			return FText::FromString(FString::Printf(TEXT("%d -> %d (%d)"), CurrentVal, CandidateVal, Delta));
+		}
+		return FText::FromString(FString::Printf(TEXT("%d"), CurrentVal));
+	}
+
 	FText ResolveEncounterDisplayName(const UCampaignDefinition* CampaignDef, int32 EncounterIndex, FName FallbackId)
 	{
 		if (CampaignDef && CampaignDef->Encounters.IsValidIndex(EncounterIndex))
@@ -113,7 +168,7 @@ void UBattleCampWidget::NativeOnInitialized()
 	}
 
 	USizeBox* CardSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("CampCardSize"));
-	CardSize->SetWidthOverride(760.0f);
+	CardSize->SetWidthOverride(840.0f);
 	WidgetTree->RootWidget = CardSize;
 
 	UBorder* CardBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("CampCardBorder"));
@@ -149,7 +204,7 @@ void UBattleCampWidget::NativeOnInitialized()
 		CapSlot->SetVerticalAlignment(VAlign_Center);
 	}
 
-	// 4 Tab buttons
+	// 5 Tab buttons
 	UHorizontalBox* TabBar = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TabBar"));
 	if (UVerticalBoxSlot* TabBarSlot = OuterBox->AddChildToVerticalBox(TabBar))
 	{
@@ -158,6 +213,7 @@ void UBattleCampWidget::NativeOnInitialized()
 
 	static const TCHAR* TabKeys[FBattleCampModel::NumTabs] = {
 		TEXT("Camp_Tab_Party"),
+		TEXT("Camp_Tab_Armory"),
 		TEXT("Camp_Tab_Pouch"),
 		TEXT("Camp_Tab_Encounters"),
 		TEXT("Camp_Tab_SaveLoad")
@@ -406,9 +462,11 @@ void UBattleCampWidget::ShowCamp(const FBattleCampModel& Model, const UAscendant
 	TArray<FBattleItemSpec> Catalog;
 	TArray<FBattleInventorySlot> UnusedStartingInv;
 	TArray<FEncounterCampaignSpec> Encounters;
+	TArray<FBattleGearSpec> GearCatalog;
+	TArray<FBattleArmorySlot> UnusedStartingArmory;
 	if (CampaignDef)
 	{
-		CampaignDef->BuildCoreSpecs(Heroes, Catalog, UnusedStartingInv, Encounters);
+		CampaignDef->BuildCoreSpecs(Heroes, Catalog, UnusedStartingInv, Encounters, GearCatalog, UnusedStartingArmory);
 	}
 
 	// Tabs
@@ -488,7 +546,11 @@ void UBattleCampWidget::ShowCamp(const FBattleCampModel& Model, const UAscendant
 		{
 			const FHeroProgressState& HeroState = State.Party[HeroIdx];
 			const FHeroCampaignSpec& HeroSpec = Heroes[HeroIdx];
-			const FCombatantStats ScaledStats = FBattleProgression::ComputeScaledStats(HeroSpec.BaseStats, HeroState.Level);
+			const FCombatantStats ScaledStats = FBattleProgression::ComputeEffectiveStats(
+				HeroSpec.BaseStats,
+				HeroState.Level,
+				HeroState.EquippedGear,
+				GearCatalog);
 			const FText HeroName = ResolveHeroDisplayName(CampaignDef, HeroIdx, HeroState.HeroId);
 			const FText EquippedName = ResolveChainDisplayName(CampaignDef, HeroIdx, HeroState.EquippedChainId);
 
@@ -522,7 +584,11 @@ void UBattleCampWidget::ShowCamp(const FBattleCampModel& Model, const UAscendant
 		{
 			const FHeroProgressState& SelHero = State.Party[SelectedRow];
 			const FHeroCampaignSpec& SelSpec = Heroes[SelectedRow];
-			const FCombatantStats Stats = FBattleProgression::ComputeScaledStats(SelSpec.BaseStats, SelHero.Level);
+			const FCombatantStats Stats = FBattleProgression::ComputeEffectiveStats(
+				SelSpec.BaseStats,
+				SelHero.Level,
+				SelHero.EquippedGear,
+				GearCatalog);
 			const FText StatsLine = BattleText::Format(
 				TEXT("Camp_HeroStats"),
 				{
@@ -598,6 +664,147 @@ void UBattleCampWidget::ShowCamp(const FBattleCampModel& Model, const UAscendant
 		break;
 	}
 
+	case EBattleCampTab::Armory:
+	{
+		for (int32 RowIdx = 0; RowIdx < RowCount; ++RowIdx)
+		{
+			const int32 HeroIdx = RowIdx / 3;
+			const EBattleGearSlot GearSlot = static_cast<EBattleGearSlot>(RowIdx % 3);
+			const FHeroProgressState& HeroState = State.Party[HeroIdx];
+			const FText HeroName = ResolveHeroDisplayName(CampaignDef, HeroIdx, HeroState.HeroId);
+			const FText SlotName = ResolveGearSlotDisplayName(GearSlot);
+			const FName EquippedGearId = HeroState.EquippedGear.GetSlot(GearSlot);
+
+			FDisplayRowData& RowData = DisplayRows.AddDefaulted_GetRef();
+			RowData.Label = BattleText::Format(TEXT("Camp_ArmoryRow"), { HeroName, SlotName });
+			RowData.Badge = EquippedGearId.IsNone()
+				? BattleText::Get(TEXT("Camp_GearEmpty"))
+				: ResolveGearDisplayName(CampaignDef, EquippedGearId);
+			RowData.bEnabled = true;
+		}
+
+		if (RowCount > 0)
+		{
+			const int32 HeroIdx = SelectedRow / 3;
+			const EBattleGearSlot GearSlot = static_cast<EBattleGearSlot>(SelectedRow % 3);
+			if (State.Party.IsValidIndex(HeroIdx) && Heroes.IsValidIndex(HeroIdx))
+			{
+				const FHeroProgressState& HeroState = State.Party[HeroIdx];
+				const FHeroCampaignSpec& HeroSpec = Heroes[HeroIdx];
+				const FName CurrentEquippedId = HeroState.EquippedGear.GetSlot(GearSlot);
+				const TArray<FName> SubOptions = FBattleCampModel::BuildArmorySubOptions(SelectedRow, State, Heroes, GearCatalog);
+
+				for (const FName OptGearId : SubOptions)
+				{
+					FDisplaySubData& SubData = DisplaySubs.AddDefaulted_GetRef();
+					if (OptGearId.IsNone())
+					{
+						SubData.Label = BattleText::Get(TEXT("Camp_GearUnequip"));
+						SubData.bEnabled = !HeroState.EquippedGear.RelicId.IsNone();
+					}
+					else
+					{
+						SubData.Label = ResolveGearDisplayName(CampaignDef, OptGearId);
+						if (OptGearId == CurrentEquippedId)
+						{
+							SubData.Badge = BattleText::Get(TEXT("Camp_Equipped"));
+							SubData.bEnabled = true;
+						}
+						else if (FBattleProgression::GetAvailableGearCount(State, OptGearId, HeroIdx) <= 0)
+						{
+							SubData.Badge = BattleText::Get(TEXT("Camp_GearInUse"));
+							SubData.bEnabled = false;
+						}
+						else
+						{
+							SubData.bEnabled = true;
+						}
+					}
+				}
+
+				if (!SubOptions.IsEmpty())
+				{
+					const int32 SelSub = FMath::Clamp(Model.GetSelectedSubIndex(), 0, SubOptions.Num() - 1);
+					const FName CandidateId = SubOptions[SelSub];
+
+					FString Line1;
+					if (CandidateId.IsNone())
+					{
+						Line1 = BattleText::Get(TEXT("Camp_GearUnequip")).ToString();
+					}
+					else
+					{
+						const UBattleGearDefinition* GearDef = CampaignDef ? CampaignDef->FindGearDefinition(CandidateId) : nullptr;
+						Line1 = (GearDef && !GearDef->Description.IsEmpty())
+							? GearDef->Description.ToString()
+							: ResolveGearDisplayName(CampaignDef, CandidateId).ToString();
+
+						TArray<FString> PassiveParts;
+						if (const FBattleGearSpec* GearSpec = GearCatalog.FindByPredicate(
+							[CandidateId](const FBattleGearSpec& S) { return S.Id == CandidateId; }))
+						{
+							if (GearSpec->WardElement != EBattleElement::None)
+							{
+								PassiveParts.Add(BattleText::Format(
+									TEXT("Passive_ElemWard"),
+									{ FBattleHudViewModel::ElementDisplayName(GearSpec->WardElement) }).ToString());
+							}
+							if (GearSpec->ImmuneStatus != EBattleStatus::None)
+							{
+								PassiveParts.Add(BattleText::Format(
+									TEXT("Passive_StatusImmune"),
+									{ TitleCaseStatusName(GearSpec->ImmuneStatus) }).ToString());
+							}
+							if (GearSpec->SpiritGainBonus > KINDA_SMALL_NUMBER)
+							{
+								const int32 SpiritPct = FMath::RoundToInt(GearSpec->SpiritGainBonus * 100.0f);
+								PassiveParts.Add(BattleText::Format(
+									TEXT("Passive_SpiritSurge"),
+									{ FText::AsNumber(SpiritPct) }).ToString());
+							}
+							if (GearSpec->SpellPowerBonus > KINDA_SMALL_NUMBER)
+							{
+								const int32 SpellPct = FMath::RoundToInt(GearSpec->SpellPowerBonus * 100.0f);
+								PassiveParts.Add(BattleText::Format(
+									TEXT("Passive_SpellFocus"),
+									{ FText::AsNumber(SpellPct) }).ToString());
+							}
+						}
+						if (!PassiveParts.IsEmpty())
+						{
+							Line1 += FString::Printf(TEXT("  |  %s"), *FString::Join(PassiveParts, TEXT(", ")));
+						}
+					}
+
+					const FCombatantStats CurStats = FBattleProgression::ComputeEffectiveStats(
+						HeroSpec.BaseStats,
+						HeroState.Level,
+						HeroState.EquippedGear,
+						GearCatalog);
+					FHeroGearLoadout PreviewLoadout = HeroState.EquippedGear;
+					PreviewLoadout.SetSlot(GearSlot, CandidateId);
+					const FCombatantStats CandStats = FBattleProgression::ComputeEffectiveStats(
+						HeroSpec.BaseStats,
+						HeroState.Level,
+						PreviewLoadout,
+						GearCatalog);
+
+					const FText Line2 = BattleText::Format(
+						TEXT("Camp_ArmoryPreview"),
+						{
+							FormatArmoryStatDelta(CurStats.MaxHP, CandStats.MaxHP),
+							FormatArmoryStatDelta(CurStats.MaxMP, CandStats.MaxMP),
+							FormatArmoryStatDelta(CurStats.Attack, CandStats.Attack),
+							FormatArmoryStatDelta(CurStats.Defense, CandStats.Defense),
+							FormatArmoryStatDelta(CurStats.Speed, CandStats.Speed)
+						});
+					ComputedDetailText = FText::FromString(FString::Printf(TEXT("%s\n%s"), *Line1, *Line2.ToString()));
+				}
+			}
+		}
+		break;
+	}
+
 	case EBattleCampTab::PouchRest:
 	{
 		// Row 0: Rest at Camp
@@ -617,13 +824,13 @@ void UBattleCampWidget::ShowCamp(const FBattleCampModel& Model, const UAscendant
 			const FBattleItemSpec* Spec = Catalog.FindByPredicate([&Slot](const FBattleItemSpec& S) { return S.Id == Slot.ItemId; });
 			if (Spec && Spec->Effect == EBattleItemEffect::PartyHealHP)
 			{
-				bAnyUsable = FBattleProgression::CanUseCampItem(State, Heroes, Catalog, SlotIdx, INDEX_NONE);
+				bAnyUsable = FBattleProgression::CanUseCampItem(State, Heroes, Catalog, SlotIdx, INDEX_NONE, GearCatalog);
 			}
 			else if (Spec && (Spec->Effect == EBattleItemEffect::HealHP || Spec->Effect == EBattleItemEffect::RestoreMP))
 			{
 				for (int32 HeroIdx = 0; HeroIdx < State.Party.Num(); ++HeroIdx)
 				{
-					if (FBattleProgression::CanUseCampItem(State, Heroes, Catalog, SlotIdx, HeroIdx))
+					if (FBattleProgression::CanUseCampItem(State, Heroes, Catalog, SlotIdx, HeroIdx, GearCatalog))
 					{
 						bAnyUsable = true;
 						break;
@@ -657,14 +864,18 @@ void UBattleCampWidget::ShowCamp(const FBattleCampModel& Model, const UAscendant
 					for (int32 HeroIdx = 0; HeroIdx < State.Party.Num() && HeroIdx < Heroes.Num(); ++HeroIdx)
 					{
 						const FHeroProgressState& HeroState = State.Party[HeroIdx];
-						const FCombatantStats Stats = FBattleProgression::ComputeScaledStats(Heroes[HeroIdx].BaseStats, HeroState.Level);
+						const FCombatantStats Stats = FBattleProgression::ComputeEffectiveStats(
+							Heroes[HeroIdx].BaseStats,
+							HeroState.Level,
+							HeroState.EquippedGear,
+							GearCatalog);
 						const FText HeroName = ResolveHeroDisplayName(CampaignDef, HeroIdx, HeroState.HeroId);
 
 						FDisplaySubData& SubData = DisplaySubs.AddDefaulted_GetRef();
 						SubData.Label = BattleText::Format(
 							TEXT("Camp_ItemHealTarget"),
 							{ HeroName, FText::AsNumber(HeroState.CurrentHP), FText::AsNumber(Stats.MaxHP) });
-						SubData.bEnabled = FBattleProgression::CanUseCampItem(State, Heroes, Catalog, SlotIdx, HeroIdx);
+						SubData.bEnabled = FBattleProgression::CanUseCampItem(State, Heroes, Catalog, SlotIdx, HeroIdx, GearCatalog);
 					}
 				}
 				else if (Spec && Spec->Effect == EBattleItemEffect::RestoreMP)
@@ -672,14 +883,18 @@ void UBattleCampWidget::ShowCamp(const FBattleCampModel& Model, const UAscendant
 					for (int32 HeroIdx = 0; HeroIdx < State.Party.Num() && HeroIdx < Heroes.Num(); ++HeroIdx)
 					{
 						const FHeroProgressState& HeroState = State.Party[HeroIdx];
-						const FCombatantStats Stats = FBattleProgression::ComputeScaledStats(Heroes[HeroIdx].BaseStats, HeroState.Level);
+						const FCombatantStats Stats = FBattleProgression::ComputeEffectiveStats(
+							Heroes[HeroIdx].BaseStats,
+							HeroState.Level,
+							HeroState.EquippedGear,
+							GearCatalog);
 						const FText HeroName = ResolveHeroDisplayName(CampaignDef, HeroIdx, HeroState.HeroId);
 
 						FDisplaySubData& SubData = DisplaySubs.AddDefaulted_GetRef();
 						SubData.Label = BattleText::Format(
 							TEXT("Camp_ItemRestoreMPTarget"),
 							{ HeroName, FText::AsNumber(HeroState.CurrentMP), FText::AsNumber(Stats.MaxMP) });
-						SubData.bEnabled = FBattleProgression::CanUseCampItem(State, Heroes, Catalog, SlotIdx, HeroIdx);
+						SubData.bEnabled = FBattleProgression::CanUseCampItem(State, Heroes, Catalog, SlotIdx, HeroIdx, GearCatalog);
 					}
 				}
 			}
@@ -724,6 +939,16 @@ void UBattleCampWidget::ShowCamp(const FBattleCampModel& Model, const UAscendant
 			{
 				const FText DropName = ResolveItemDisplayName(CampaignDef, Drop.ItemId);
 				DropParts.Add(BattleText::Format(TEXT("Victory_DropItem"), { FText::AsNumber(Drop.Quantity), DropName }).ToString());
+			}
+			if (!State.ClearedEncounters.Contains(SelEnc.EncounterId))
+			{
+				for (const FName GearId : SelEnc.FirstClearGearDrops)
+				{
+					if (!GearId.IsNone())
+					{
+						DropParts.Add(ResolveGearDisplayName(CampaignDef, GearId).ToString());
+					}
+				}
 			}
 			const FText SelEncName = ResolveEncounterDisplayName(CampaignDef, SelectedRow, SelEnc.EncounterId);
 			const FString StatusStr = !FBattleProgression::IsEncounterUnlocked(State, Encounters, SelectedRow)

@@ -11,6 +11,52 @@ namespace
 	}
 }
 
+TArray<FName> FBattleCampModel::BuildArmorySubOptions(
+	int32 InRowIndex,
+	const FCampaignState& InState,
+	const TArray<FHeroCampaignSpec>& InHeroes,
+	const TArray<FBattleGearSpec>& InGearCatalog)
+{
+	TArray<FName> Options;
+	if (InRowIndex < 0)
+	{
+		return Options;
+	}
+	const int32 HeroIdx = InRowIndex / 3;
+	const EBattleGearSlot Slot = static_cast<EBattleGearSlot>(InRowIndex % 3);
+	if (!InState.Party.IsValidIndex(HeroIdx) || !InHeroes.IsValidIndex(HeroIdx))
+	{
+		return Options;
+	}
+
+	if (Slot == EBattleGearSlot::Relic)
+	{
+		Options.Add(NAME_None);
+	}
+
+	const FName HeroId = InHeroes[HeroIdx].HeroId;
+	for (const FBattleGearSpec& Spec : InGearCatalog)
+	{
+		if (Spec.Id.IsNone() || Spec.Slot != Slot)
+		{
+			continue;
+		}
+		if (!Spec.RestrictedHeroId.IsNone() && Spec.RestrictedHeroId != HeroId)
+		{
+			continue;
+		}
+		if (FBattleProgression::GetOwnedGearCount(InState.Armory, Spec.Id) <= 0)
+		{
+			continue;
+		}
+		if (!Options.Contains(Spec.Id))
+		{
+			Options.Add(Spec.Id);
+		}
+	}
+	return Options;
+}
+
 void FBattleCampModel::Open(EBattleCampTab InInitialTab)
 {
 	ActiveTab = InInitialTab;
@@ -52,6 +98,8 @@ int32 FBattleCampModel::GetRowCount(
 	{
 	case EBattleCampTab::PartyChains:
 		return FMath::Min(InState.Party.Num(), InHeroes.Num());
+	case EBattleCampTab::Armory:
+		return FMath::Min(InState.Party.Num(), InHeroes.Num()) * 3;
 	case EBattleCampTab::PouchRest:
 		return 1 + InState.Inventory.Num();
 	case EBattleCampTab::Encounters:
@@ -66,12 +114,15 @@ int32 FBattleCampModel::GetSubOptionCount(
 	int32 RowIndex,
 	const FCampaignState& InState,
 	const TArray<FHeroCampaignSpec>& InHeroes,
-	const TArray<FBattleItemSpec>& InCatalog) const
+	const TArray<FBattleItemSpec>& InCatalog,
+	const TArray<FBattleGearSpec>& InGearCatalog) const
 {
 	switch (ActiveTab)
 	{
 	case EBattleCampTab::PartyChains:
 		return InHeroes.IsValidIndex(RowIndex) ? InHeroes[RowIndex].Chains.Num() : 0;
+	case EBattleCampTab::Armory:
+		return BuildArmorySubOptions(RowIndex, InState, InHeroes, InGearCatalog).Num();
 	case EBattleCampTab::PouchRest:
 	{
 		if (RowIndex <= 0)
@@ -103,9 +154,11 @@ void FBattleCampModel::MoveRow(
 	const FCampaignState& InState,
 	const TArray<FHeroCampaignSpec>& InHeroes,
 	const TArray<FBattleItemSpec>& InCatalog,
-	const TArray<FEncounterCampaignSpec>& InEncounters)
+	const TArray<FEncounterCampaignSpec>& InEncounters,
+	const TArray<FBattleGearSpec>& InGearCatalog)
 {
 	(void)InCatalog;
+	(void)InGearCatalog;
 	const int32 RowCount = GetRowCount(InState, InHeroes, InEncounters);
 	if (RowCount <= 0 || Delta == 0)
 	{
@@ -127,7 +180,8 @@ void FBattleCampModel::SelectRow(
 	const FCampaignState& InState,
 	const TArray<FHeroCampaignSpec>& InHeroes,
 	const TArray<FBattleItemSpec>& InCatalog,
-	const TArray<FEncounterCampaignSpec>& InEncounters)
+	const TArray<FEncounterCampaignSpec>& InEncounters,
+	const TArray<FBattleGearSpec>& InGearCatalog)
 {
 	const int32 RowCount = GetRowCount(InState, InHeroes, InEncounters);
 	if (InRowIndex < 0 || InRowIndex >= RowCount)
@@ -141,7 +195,7 @@ void FBattleCampModel::SelectRow(
 	}
 	else
 	{
-		ClampSelection(InState, InHeroes, InCatalog, InEncounters);
+		ClampSelection(InState, InHeroes, InCatalog, InEncounters, InGearCatalog);
 	}
 }
 
@@ -150,10 +204,11 @@ void FBattleCampModel::MoveSubOption(
 	const FCampaignState& InState,
 	const TArray<FHeroCampaignSpec>& InHeroes,
 	const TArray<FBattleItemSpec>& InCatalog,
-	const TArray<FEncounterCampaignSpec>& InEncounters)
+	const TArray<FEncounterCampaignSpec>& InEncounters,
+	const TArray<FBattleGearSpec>& InGearCatalog)
 {
 	(void)InEncounters;
-	const int32 SubCount = GetSubOptionCount(SelectedRow, InState, InHeroes, InCatalog);
+	const int32 SubCount = GetSubOptionCount(SelectedRow, InState, InHeroes, InCatalog, InGearCatalog);
 	if (SubCount <= 0 || Delta == 0)
 	{
 		return;
@@ -168,9 +223,10 @@ void FBattleCampModel::SelectSubOption(
 	int32 InSubIndex,
 	const FCampaignState& InState,
 	const TArray<FHeroCampaignSpec>& InHeroes,
-	const TArray<FBattleItemSpec>& InCatalog)
+	const TArray<FBattleItemSpec>& InCatalog,
+	const TArray<FBattleGearSpec>& InGearCatalog)
 {
-	const int32 SubCount = GetSubOptionCount(SelectedRow, InState, InHeroes, InCatalog);
+	const int32 SubCount = GetSubOptionCount(SelectedRow, InState, InHeroes, InCatalog, InGearCatalog);
 	if (InSubIndex >= 0 && InSubIndex < SubCount)
 	{
 		SelectedSubIndex = InSubIndex;
@@ -181,12 +237,13 @@ void FBattleCampModel::ClampSelection(
 	const FCampaignState& InState,
 	const TArray<FHeroCampaignSpec>& InHeroes,
 	const TArray<FBattleItemSpec>& InCatalog,
-	const TArray<FEncounterCampaignSpec>& InEncounters)
+	const TArray<FEncounterCampaignSpec>& InEncounters,
+	const TArray<FBattleGearSpec>& InGearCatalog)
 {
 	const int32 RowCount = GetRowCount(InState, InHeroes, InEncounters);
 	SelectedRow = (RowCount > 0) ? FMath::Clamp(SelectedRow, 0, RowCount - 1) : 0;
 
-	const int32 SubCount = GetSubOptionCount(SelectedRow, InState, InHeroes, InCatalog);
+	const int32 SubCount = GetSubOptionCount(SelectedRow, InState, InHeroes, InCatalog, InGearCatalog);
 	SelectedSubIndex = (SubCount > 0) ? FMath::Clamp(SelectedSubIndex, 0, SubCount - 1) : 0;
 }
 
@@ -194,7 +251,8 @@ FBattleCampAction FBattleCampModel::Confirm(
 	const FCampaignState& InState,
 	const TArray<FHeroCampaignSpec>& InHeroes,
 	const TArray<FBattleItemSpec>& InCatalog,
-	const TArray<FEncounterCampaignSpec>& InEncounters) const
+	const TArray<FEncounterCampaignSpec>& InEncounters,
+	const TArray<FBattleGearSpec>& InGearCatalog) const
 {
 	FBattleCampAction OutAction;
 
@@ -221,6 +279,39 @@ FBattleCampAction FBattleCampModel::Confirm(
 		OutAction.PrimaryIndex = SelectedRow;
 		OutAction.SecondaryIndex = SelectedSubIndex;
 		OutAction.TargetId = ChainId;
+		return OutAction;
+	}
+
+	case EBattleCampTab::Armory:
+	{
+		if (SelectedRow < 0)
+		{
+			return OutAction;
+		}
+		const int32 HeroIdx = SelectedRow / 3;
+		const EBattleGearSlot Slot = static_cast<EBattleGearSlot>(SelectedRow % 3);
+		if (!InState.Party.IsValidIndex(HeroIdx) || !InHeroes.IsValidIndex(HeroIdx))
+		{
+			return OutAction;
+		}
+		const TArray<FName> Options = BuildArmorySubOptions(SelectedRow, InState, InHeroes, InGearCatalog);
+		if (!Options.IsValidIndex(SelectedSubIndex))
+		{
+			return OutAction;
+		}
+		const FName CandidateId = Options[SelectedSubIndex];
+		if (CandidateId.IsNone() && InState.Party[HeroIdx].EquippedGear.RelicId.IsNone())
+		{
+			return OutAction;
+		}
+		if (!FBattleProgression::CanEquipGear(InState, InHeroes, InGearCatalog, HeroIdx, Slot, CandidateId))
+		{
+			return OutAction;
+		}
+		OutAction.Type = EBattleCampActionType::EquipGear;
+		OutAction.PrimaryIndex = HeroIdx;
+		OutAction.SecondaryIndex = static_cast<int32>(Slot);
+		OutAction.TargetId = CandidateId;
 		return OutAction;
 	}
 
@@ -256,7 +347,7 @@ FBattleCampAction FBattleCampModel::Confirm(
 			TargetHeroIndex = SelectedSubIndex;
 		}
 
-		if (!FBattleProgression::CanUseCampItem(InState, InHeroes, InCatalog, SlotIndex, TargetHeroIndex))
+		if (!FBattleProgression::CanUseCampItem(InState, InHeroes, InCatalog, SlotIndex, TargetHeroIndex, InGearCatalog))
 		{
 			return OutAction;
 		}

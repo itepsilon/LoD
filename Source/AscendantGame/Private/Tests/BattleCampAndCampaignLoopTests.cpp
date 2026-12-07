@@ -155,7 +155,9 @@ void FBattleCampModelSpec::Define()
 		TestEqual(TEXT("Confirm equips TwinFang"), EquipAct.Type, EBattleCampActionType::EquipChain);
 		TestEqual(TEXT("EquipChain targets TwinFang"), EquipAct.TargetId, FName(TEXT("TwinFang")));
 
-		// Switch to PouchRest -> Row 0 = Rest at Camp
+		// Switch to Armory -> Switch to PouchRest -> Row 0 = Rest at Camp
+		Camp.SwitchTab(1);
+		TestEqual(TEXT("Switched to Armory"), Camp.GetActiveTab(), EBattleCampTab::Armory);
 		Camp.SwitchTab(1);
 		TestEqual(TEXT("Switched to PouchRest"), Camp.GetActiveTab(), EBattleCampTab::PouchRest);
 		const FBattleCampAction RestAct = Camp.Confirm(State, Heroes, Catalog, Encounters);
@@ -436,10 +438,10 @@ void FBattleCampaignLoopSpec::Define()
 		Results->MoveSelection(1);
 		TestEqual(TEXT("Campaign Defeat wraps to Retry 0"), Results->GetSelectedActionIndex(), 0);
 
-		// Render all 4 Camp tabs
+		// Render all 5 Camp tabs
 		FBattleCampModel CampModel;
 		CampModel.Open();
-		for (int32 TabIdx = 0; TabIdx < 4; ++TabIdx)
+		for (int32 TabIdx = 0; TabIdx < FBattleCampModel::NumTabs; ++TabIdx)
 		{
 			CampWidget->ShowCamp(CampModel, *Sub);
 			CampModel.SwitchTab(1);
@@ -592,7 +594,7 @@ void FBattleCampaignLoopSpec::Define()
 		PC->HandleConfirm();
 		TestEqual(TEXT("TwinFang_Ctrl equipped via controller Camp confirm"), Sub->GetState().Party[0].EquippedChainId, FName(TEXT("TwinFang_Ctrl")));
 
-		PC->SwitchCampTab(3); // SaveLoad
+		PC->SwitchCampTab(4); // SaveLoad
 		PC->HandleConfirm();  // Save slot 0
 		TestTrue(TEXT("Slot 0 saved from controller Camp"), Sub->GetSlotSummary(0).bOccupied);
 
@@ -719,7 +721,7 @@ void FBattleCampaignLoopSpec::Define()
 
 		// Mutate HP to test UseCampItem and RestAtCamp via Camp widget click paths
 		Sub->GetMutableStateForTesting().Party[0].CurrentHP = 10;
-		Hud->GetCampWidget()->OnTabClicked.Broadcast(1); // PouchRest
+		Hud->GetCampWidget()->OnTabClicked.Broadcast(2); // PouchRest
 		TestEqual(TEXT("Switched to PouchRest via click"), PC->GetCampModel().GetActiveTab(), EBattleCampTab::PouchRest);
 		Hud->GetCampWidget()->OnRowClicked.Broadcast(1); // Select SunleafTonic
 		Hud->GetCampWidget()->OnSubActionClicked.Broadcast(0); // Use on Hero 0 (10 -> 50)
@@ -749,7 +751,7 @@ void FBattleCampaignLoopSpec::Define()
 		PC->HandleConfirm();
 		TestEqual(TEXT("Camp reopened via RetreatToCamp"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
 
-		Hud->GetCampWidget()->OnTabClicked.Broadcast(3); // SaveLoad
+		Hud->GetCampWidget()->OnTabClicked.Broadcast(4); // SaveLoad
 		Hud->GetCampWidget()->OnSubActionClicked.Broadcast(0); // Save slot 0
 		TestTrue(TEXT("Slot 0 saved"), Sub->GetSlotSummary(0).bOccupied);
 
@@ -839,7 +841,7 @@ void FBattleCampaignLoopSpec::Define()
 		PC->OnNavigate(0, 8);
 		PC->HandleConfirm();
 		TestEqual(TEXT("Camp visible after RetreatToCamp"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
-		PC->SwitchCampTab(1); // PouchRest (Row 0 = Rest at Camp)
+		PC->SwitchCampTab(2); // PouchRest (Row 0 = Rest at Camp)
 		PC->HandleConfirm();  // RestAtCamp -> 420 HP
 		TestEqual(TEXT("Camp Rest healed subsystem state to 420 HP"), Sub->GetState().Party[0].CurrentHP, 420);
 
@@ -857,7 +859,7 @@ void FBattleCampaignLoopSpec::Define()
 		PC->OnOptions();
 		PC->OnNavigate(0, 8);
 		PC->HandleConfirm();
-		PC->SwitchCampTab(3); // SaveLoad
+		PC->SwitchCampTab(4); // SaveLoad
 		PC->OnNavigate(1, 0); // Sub 1 = Load
 		PC->HandleConfirm();  // Load slot 0 (250 HP)
 		TestEqual(TEXT("Loaded 250 HP into subsystem"), Sub->GetState().Party[0].CurrentHP, 250);
@@ -892,7 +894,7 @@ void FBattleCampaignLoopSpec::Define()
 		// Open Camp from Victory Results -> New Campaign -> Back -> relaunches cleanly instead of returning to stale Results
 		Hud->GetResultsWidget()->OnIndexClicked.Broadcast(1);
 		TestEqual(TEXT("Camp opened from Results"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
-		Hud->GetCampWidget()->OnTabClicked.Broadcast(3); // SaveLoad
+		Hud->GetCampWidget()->OnTabClicked.Broadcast(4); // SaveLoad
 		Hud->GetCampWidget()->OnRowClicked.Broadcast(3); // New Campaign
 		PC->HandleBack();
 		TestEqual(TEXT("Camp collapsed after New Campaign close"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::Collapsed);

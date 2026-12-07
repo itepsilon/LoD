@@ -427,9 +427,11 @@ void UFieldHUDWidget::RefreshPartyStrip(const UAscendantCampaignSubsystem& InSub
 	TArray<FBattleItemSpec> UnusedCatalog;
 	TArray<FBattleInventorySlot> UnusedStartInv;
 	TArray<FEncounterCampaignSpec> UnusedEncounters;
+	TArray<FBattleGearSpec> GearCatalog;
+	TArray<FBattleArmorySlot> UnusedStartArmory;
 	if (CampaignDef)
 	{
-		CampaignDef->BuildCoreSpecs(HeroSpecs, UnusedCatalog, UnusedStartInv, UnusedEncounters);
+		CampaignDef->BuildCoreSpecs(HeroSpecs, UnusedCatalog, UnusedStartInv, UnusedEncounters, GearCatalog, UnusedStartArmory);
 	}
 
 	EnsurePartyRowPoolSize(State.Party.Num());
@@ -462,9 +464,13 @@ void UFieldHUDWidget::RefreshPartyStrip(const UAscendantCampaignSubsystem& InSub
 		int32 MaxMP = FMath::Max(0, HeroState.CurrentMP);
 		if (HeroSpecs.IsValidIndex(Idx))
 		{
-			const FCombatantStats ScaledStats = FBattleProgression::ComputeScaledStats(HeroSpecs[Idx].BaseStats, HeroState.Level);
-			MaxHP = FMath::Max(1, ScaledStats.MaxHP);
-			MaxMP = FMath::Max(0, ScaledStats.MaxMP);
+			const FCombatantStats EffectiveStats = FBattleProgression::ComputeEffectiveStats(
+				HeroSpecs[Idx].BaseStats,
+				HeroState.Level,
+				HeroState.EquippedGear,
+				GearCatalog);
+			MaxHP = FMath::Max(1, EffectiveStats.MaxHP);
+			MaxMP = FMath::Max(0, EffectiveStats.MaxMP);
 		}
 
 		FText HeroName = FText::FromName(HeroState.HeroId);

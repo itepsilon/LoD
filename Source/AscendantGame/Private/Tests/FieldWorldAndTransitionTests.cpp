@@ -408,7 +408,8 @@ void FFieldWorldLoopSpec::Define()
 		PC->OpenCampModal();
 		TestTrue(TEXT("Camp modal opened"), PC->IsCampModalOpen());
 		TestTrue(TEXT("Hero frozen while Camp open"), Hero->IsMovementFrozen());
-		// Switch to SaveLoad tab (PartyChains -> PouchRest -> Encounters -> SaveLoad)
+		// Switch to SaveLoad tab (PartyChains -> Armory -> PouchRest -> Encounters -> SaveLoad)
+		PC->SwitchCampTab(1);
 		PC->SwitchCampTab(1);
 		PC->SwitchCampTab(1);
 		PC->SwitchCampTab(1);
@@ -897,7 +898,7 @@ void FFieldBattleReturnSpec::Define()
 		BattlePC->OnNavigate(1, 0);
 		BattlePC->HandleConfirm();
 		TestEqual(TEXT("Camp opened from field Victory Results"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
-		Hud->GetCampWidget()->OnTabClicked.Broadcast(1); // PouchRest
+		Hud->GetCampWidget()->OnTabClicked.Broadcast(2); // PouchRest
 		Hud->GetCampWidget()->OnRowClicked.Broadcast(0); // Rest
 		Hud->GetCampWidget()->OnCloseClicked.Broadcast();
 		TestFalse(TEXT("Closing Camp without loading does not travel yet"), bReturnedToField);
@@ -930,7 +931,7 @@ void FFieldBattleReturnSpec::Define()
 		TestEqual(TEXT("Reached Victory 3"), Director->GetSimulation().GetPhase(), EBattlePhase::Victory);
 		Hud->GetResultsWidget()->OnIndexClicked.Broadcast(1); // Camp & Party
 		TestEqual(TEXT("Camp opened for LoadSlot"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
-		Hud->GetCampWidget()->OnTabClicked.Broadcast(3); // SaveLoad
+		Hud->GetCampWidget()->OnTabClicked.Broadcast(4); // SaveLoad
 		Hud->GetCampWidget()->OnSubActionClicked.Broadcast(1); // Load Slot 0 (Row 0 already selected)
 		Hud->GetCampWidget()->OnCloseClicked.Broadcast();
 		TestTrue(TEXT("Closing Camp after LoadSlot triggered field travel"), bReturnedToField);
@@ -1123,7 +1124,7 @@ void FFieldBattleReturnSpec::Define()
 		// Open Camp from Defeat Results -> Encounters tab -> launch Encounter 0
 		Hud->GetResultsWidget()->OnIndexClicked.Broadcast(1);
 		TestEqual(TEXT("Camp opened from Defeat Results"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
-		Hud->GetCampWidget()->OnTabClicked.Broadcast(2); // Encounters
+		Hud->GetCampWidget()->OnTabClicked.Broadcast(3); // Encounters
 		Hud->GetCampWidget()->OnRowClicked.Broadcast(0); // Launch Encounter 0
 
 		TestEqual(TEXT("Camp closed on encounter launch"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::Collapsed);
