@@ -4,8 +4,10 @@
 #include "Animation/AnimSequence.h"
 #include "Engine/DataAsset.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "UObject/SoftObjectPtr.h"
 #include "Data/BattleJuiceTheme.h"
+#include "Data/CombatantAnimSet.h"
 #include "BattleTypes.h"
 #include "BattleDefinitions.generated.h"
 
@@ -90,12 +92,34 @@ struct ASCENDANTGAME_API FCombatantVisualSpec
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
 	float Scale = 1.0f;
 
-	/** Optional: UE5 mannequin or other skeletal mesh. When unset, a primitive grey-box figure is built. */
+	/** Optional: data-driven skeletal rig and animation set. Takes precedence over legacy SkeletalMesh/IdleAnimation. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
+	TSoftObjectPtr<UCombatantAnimSet> AnimSet;
+
+	/** Optional: standalone skeletal mesh when AnimSet is unset. When both are unset, a primitive grey-box figure is built. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
 	TSoftObjectPtr<USkeletalMesh> SkeletalMesh;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
 	TSoftObjectPtr<UAnimSequence> IdleAnimation;
+
+	/** Optional: signature weapon mesh attached to WeaponSocketName on the skeletal mesh. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
+	TSoftObjectPtr<UStaticMesh> WeaponMesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
+	FName WeaponSocketName = TEXT("weapon_r");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
+	FTransform WeaponRelativeTransform = FTransform::Identity;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
+	FLinearColor WeaponTint = FLinearColor(0.78f, 0.80f, 0.85f);
+
+	UCombatantAnimSet* ResolveAnimSet() const;
+	USkeletalMesh* ResolveSkeletalMesh() const;
+	UAnimSequence* ResolveIdleAnimation() const;
+	UStaticMesh* ResolveWeaponMesh() const;
 };
 
 UCLASS(BlueprintType)
@@ -162,6 +186,16 @@ public:
 
 	const UChainStrikeDefinition* GetEquippedChainStrike() const;
 
+	UFUNCTION(BlueprintCallable, Category="Visual")
+	void SetVisualAnimSet(UCombatantAnimSet* InAnimSet);
+
+	UFUNCTION(BlueprintCallable, Category="Visual")
+	void SetVisualWeapon(
+		UStaticMesh* InWeaponMesh,
+		FName InSocketName,
+		const FTransform& InRelativeTransform,
+		const FLinearColor& InWeaponTint);
+
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
@@ -211,6 +245,16 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Juice")
 	FCombatantJuiceOverrides JuiceOverrides;
+
+	UFUNCTION(BlueprintCallable, Category="Visual")
+	void SetVisualAnimSet(UCombatantAnimSet* InAnimSet);
+
+	UFUNCTION(BlueprintCallable, Category="Visual")
+	void SetVisualWeapon(
+		UStaticMesh* InWeaponMesh,
+		FName InSocketName,
+		const FTransform& InRelativeTransform,
+		const FLinearColor& InWeaponTint);
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;

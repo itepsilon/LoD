@@ -45,9 +45,73 @@ FChainStrikeDefinition UChainStrikeDefinition::ToCore() const
 	return Core;
 }
 
+namespace
+{
+	void AssignVisualWeapon(
+		FCombatantVisualSpec& InVisual,
+		UStaticMesh* InWeaponMesh,
+		FName InSocketName,
+		const FTransform& InRelativeTransform,
+		const FLinearColor& InWeaponTint)
+	{
+		InVisual.WeaponMesh = TSoftObjectPtr<UStaticMesh>(InWeaponMesh);
+		InVisual.WeaponSocketName = InSocketName;
+		InVisual.WeaponRelativeTransform = InRelativeTransform;
+		InVisual.WeaponTint = InWeaponTint;
+	}
+}
+
+UCombatantAnimSet* FCombatantVisualSpec::ResolveAnimSet() const
+{
+	return AscendantAnimData::ResolveSoftAssetQuietly(AnimSet);
+}
+
+USkeletalMesh* FCombatantVisualSpec::ResolveSkeletalMesh() const
+{
+	return AscendantAnimData::ResolveSoftAssetQuietly(SkeletalMesh);
+}
+
+UAnimSequence* FCombatantVisualSpec::ResolveIdleAnimation() const
+{
+	return AscendantAnimData::ResolveSoftAssetQuietly(IdleAnimation);
+}
+
+UStaticMesh* FCombatantVisualSpec::ResolveWeaponMesh() const
+{
+	return AscendantAnimData::ResolveSoftAssetQuietly(WeaponMesh);
+}
+
 const UChainStrikeDefinition* UCombatantDefinition::GetEquippedChainStrike() const
 {
 	return ChainStrikes.IsValidIndex(EquippedChainStrike) ? ChainStrikes[EquippedChainStrike].Get() : nullptr;
+}
+
+void UCombatantDefinition::SetVisualAnimSet(UCombatantAnimSet* InAnimSet)
+{
+	Visual.AnimSet = TSoftObjectPtr<UCombatantAnimSet>(InAnimSet);
+}
+
+void UCombatantDefinition::SetVisualWeapon(
+	UStaticMesh* InWeaponMesh,
+	FName InSocketName,
+	const FTransform& InRelativeTransform,
+	const FLinearColor& InWeaponTint)
+{
+	AssignVisualWeapon(Visual, InWeaponMesh, InSocketName, InRelativeTransform, InWeaponTint);
+}
+
+void UEnemyDefinition::SetVisualAnimSet(UCombatantAnimSet* InAnimSet)
+{
+	Visual.AnimSet = TSoftObjectPtr<UCombatantAnimSet>(InAnimSet);
+}
+
+void UEnemyDefinition::SetVisualWeapon(
+	UStaticMesh* InWeaponMesh,
+	FName InSocketName,
+	const FTransform& InRelativeTransform,
+	const FLinearColor& InWeaponTint)
+{
+	AssignVisualWeapon(Visual, InWeaponMesh, InSocketName, InRelativeTransform, InWeaponTint);
 }
 
 void UBattleEncounterDefinition::SetJuiceTheme(UBattleJuiceTheme* InTheme)
