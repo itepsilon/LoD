@@ -26,6 +26,8 @@ ECommandResult FBattleSimulation::Start(const FBattleSetup& Setup, TArray<FStrin
 	ChainRun.Reset();
 	DialRun.Reset();
 	Settings = Setup.Settings;
+	ItemCatalog = Setup.ItemCatalog;
+	Inventory = Setup.Inventory;
 	Stream.Initialize(Settings.Seed);
 	Active = INDEX_NONE;
 	StrikeTarget = INDEX_NONE;
@@ -36,7 +38,10 @@ ECommandResult FBattleSimulation::Start(const FBattleSetup& Setup, TArray<FStrin
 	{
 		FCombatantState& State = Combatants.AddDefaulted_GetRef();
 		State.Setup = CombatantSetup;
-		State.HP = CombatantSetup.Stats.MaxHP;
+		State.HP = (CombatantSetup.Side == EBattleSide::Party && CombatantSetup.InitialHP != INDEX_NONE)
+			? CombatantSetup.InitialHP
+			: CombatantSetup.Stats.MaxHP;
+		State.Spirit = (CombatantSetup.Side == EBattleSide::Party) ? CombatantSetup.InitialSpirit : 0;
 		State.ChainStrikeCompletions = CombatantSetup.ChainStrikeCompletions;
 		Timeline.AddCombatant(CombatantSetup.Stats.Speed, CombatantSetup.Side == EBattleSide::Party);
 	}
@@ -68,6 +73,109 @@ const FAscendedStrikeRun* FBattleSimulation::GetActiveDialRun() const
 	return (Phase == EBattlePhase::AscendedStrike && DialRun.IsSet()) ? &DialRun.GetValue() : nullptr;
 }
 
+const FBattleItemSpec* FBattleSimulation::FindItemSpec(FName InItemId) const
+{
+	const int32 Index = FindItemCatalogIndex(InItemId);
+	return (Index != INDEX_NONE) ? &ItemCatalog[Index] : nullptr;
+}
+
+int32 FBattleSimulation::FindItemCatalogIndex(FName InItemId) const
+{
+	if (InItemId.IsNone())
+	{
+		return INDEX_NONE;
+	}
+	for (int32 Index = 0; Index < ItemCatalog.Num(); ++Index)
+	{
+		if (ItemCatalog[Index].Id == InItemId)
+		{
+			return Index;
+		}
+	}
+	return INDEX_NONE;
+}
+
+bool FBattleSimulation::CanUseItemOnTarget(int32 InSlotIndex, int32 InTargetIndex) const
+{
+	if (!Inventory.IsValidIndex(InSlotIndex) || Inventory[InSlotIndex].Quantity <= 0)
+	{
+		return false;
+	}
+	const FBattleItemSpec* Spec = FindItemSpec(Inventory[InSlotIndex].ItemId);
+	if (!Spec)
+	{
+		return false;
+	}
+
+	if (Spec->Effect == EBattleItemEffect::PartyHealHP)
+	{
+		if (InTargetIndex != INDEX_NONE
+			&& (!Combatants.IsValidIndex(InTargetIndex) || Combatants[InTargetIndex].Setup.Side != EBattleSide::Party))
+		{
+			return false;
+		}
+		for (const FCombatantState& Ally : Combatants)
+		{
+			if (Ally.Setup.Side == EBattleSide::Party && Ally.IsAlive() && Ally.HP < Ally.Setup.Stats.MaxHP)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	if (!Combatants.IsValidIndex(InTargetIndex) || Combatants[InTargetIndex].Setup.Side != EBattleSide::Party)
+	{
+		return false;
+	}
+	const FCombatantState& Target = Combatants[InTargetIndex];
+	switch (Spec->Effect)
+	{
+	case EBattleItemEffect::HealHP:
+		return Target.IsAlive() && Target.HP < Target.Setup.Stats.MaxHP;
+	case EBattleItemEffect::RestoreSpirit:
+		return Target.IsAlive() && !Target.IsAscended() && Target.Spirit < BattleRules::MaxSpirit;
+	case EBattleItemEffect::ReviveAlly:
+		return !Target.IsAlive();
+	case EBattleItemEffect::PartyHealHP:
+		return false;
+	}
+	return false;
+}
+
+bool FBattleSimulation::HasAnyUsableItem() const
+{
+	for (int32 SlotIdx = 0; SlotIdx < Inventory.Num(); ++SlotIdx)
+	{
+		const FBattleInventorySlot& Slot = Inventory[SlotIdx];
+		if (Slot.Quantity <= 0)
+		{
+			continue;
+		}
+		const FBattleItemSpec* Spec = FindItemSpec(Slot.ItemId);
+		if (!Spec)
+		{
+			continue;
+		}
+		if (Spec->Effect == EBattleItemEffect::PartyHealHP)
+		{
+			if (CanUseItemOnTarget(SlotIdx, INDEX_NONE))
+			{
+				return true;
+			}
+			continue;
+		}
+		for (int32 TargetIdx = 0; TargetIdx < Combatants.Num(); ++TargetIdx)
+		{
+			if (CanUseItemOnTarget(SlotIdx, TargetIdx))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 ECommandResult FBattleSimulation::UpdateAccessibility(double InputLatencyOffset, bool bTimingAssist, bool bAutoStrike)
 {
 	if (Phase != EBattlePhase::AwaitingCommand)
@@ -85,6 +193,8 @@ ECommandResult FBattleSimulation::UpdateAccessibility(double InputLatencyOffset,
 	CandidateSetup.Settings.InputLatencyOffset = InputLatencyOffset;
 	CandidateSetup.Settings.bTimingAssist = bTimingAssist;
 	CandidateSetup.Settings.bAutoStrike = bAutoStrike;
+	CandidateSetup.ItemCatalog = ItemCatalog;
+	CandidateSetup.Inventory = Inventory;
 
 	TArray<FString> ValidationErrors;
 	if (!FBattleSetupValidator::Validate(CandidateSetup, ValidationErrors))
@@ -238,6 +348,87 @@ ECommandResult FBattleSimulation::Defend()
 	if (Restored > 0)
 	{
 		Emit(EBattleEventType::Healed, Active, Active, Restored);
+	}
+
+	EndPartyTurn(true);
+	return ECommandResult::Ok;
+}
+
+ECommandResult FBattleSimulation::UseItem(int32 InSlotIndex, int32 InTargetIndex)
+{
+	if (Phase != EBattlePhase::AwaitingCommand)
+	{
+		return ECommandResult::WrongPhase;
+	}
+	if (!Inventory.IsValidIndex(InSlotIndex) || Inventory[InSlotIndex].Quantity <= 0)
+	{
+		return ECommandResult::InvalidItem;
+	}
+	const int32 CatalogIdx = FindItemCatalogIndex(Inventory[InSlotIndex].ItemId);
+	if (CatalogIdx == INDEX_NONE)
+	{
+		return ECommandResult::InvalidItem;
+	}
+	if (!CanUseItemOnTarget(InSlotIndex, InTargetIndex))
+	{
+		return ECommandResult::InvalidTarget;
+	}
+
+	const FBattleItemSpec Spec = ItemCatalog[CatalogIdx];
+	--Inventory[InSlotIndex].Quantity;
+	if (Inventory[InSlotIndex].Quantity <= 0)
+	{
+		Inventory.RemoveAt(InSlotIndex);
+	}
+
+	const int32 EventTarget = (Spec.Effect == EBattleItemEffect::PartyHealHP) ? INDEX_NONE : InTargetIndex;
+	FBattleEvent& UsedEvent = Emit(EBattleEventType::ItemUsed, Active, EventTarget);
+	UsedEvent.Index = CatalogIdx;
+
+	switch (Spec.Effect)
+	{
+	case EBattleItemEffect::HealHP:
+	{
+		FCombatantState& TargetState = Combatants[InTargetIndex];
+		const int32 Restored = FMath::Min(Spec.Potency, TargetState.Setup.Stats.MaxHP - TargetState.HP);
+		TargetState.HP += Restored;
+		if (Restored > 0)
+		{
+			Emit(EBattleEventType::Healed, Active, InTargetIndex, Restored);
+		}
+		break;
+	}
+	case EBattleItemEffect::RestoreSpirit:
+		AddSpirit(InTargetIndex, Spec.Potency);
+		break;
+	case EBattleItemEffect::ReviveAlly:
+	{
+		FCombatantState& TargetState = Combatants[InTargetIndex];
+		const int32 Restored = FMath::Clamp(
+			FMath::RoundToInt(static_cast<float>(TargetState.Setup.Stats.MaxHP) * (static_cast<float>(Spec.Potency) / 100.0f)),
+			1,
+			TargetState.Setup.Stats.MaxHP);
+		TargetState.HP = Restored;
+		TargetState.bDefending = false;
+		Timeline.SetAlive(InTargetIndex, true);
+		Emit(EBattleEventType::Revived, Active, InTargetIndex, Restored);
+		break;
+	}
+	case EBattleItemEffect::PartyHealHP:
+		for (int32 Idx = 0; Idx < Combatants.Num(); ++Idx)
+		{
+			FCombatantState& Ally = Combatants[Idx];
+			if (Ally.Setup.Side == EBattleSide::Party && Ally.IsAlive() && Ally.HP < Ally.Setup.Stats.MaxHP)
+			{
+				const int32 Restored = FMath::Min(Spec.Potency, Ally.Setup.Stats.MaxHP - Ally.HP);
+				Ally.HP += Restored;
+				if (Restored > 0)
+				{
+					Emit(EBattleEventType::Healed, Active, Idx, Restored);
+				}
+			}
+		}
+		break;
 	}
 
 	EndPartyTurn(true);
