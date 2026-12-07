@@ -251,12 +251,19 @@ void UBattleHUDWidget::NativeOnInitialized()
 	CampWidget = WidgetTree->ConstructWidget<UBattleCampWidget>(UBattleCampWidget::StaticClass(), TEXT("CampWidget"));
 	CampWidget->SetVisibility(ESlateVisibility::Collapsed);
 	CenterInModalOverlay(*ModalLayer, CampWidget);
+
+	// Full-screen HitTestInvisible arrival transition overlay (topmost on RootCanvas)
+	TransitionOverlay = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BattleTransitionOverlay"));
+	TransitionOverlay->SetBrush(FSlateColorBrush(FLinearColor(1.0f, 0.96f, 0.86f, 0.0f)));
+	TransitionOverlay->SetVisibility(ESlateVisibility::Collapsed);
+	FillCanvasLayer(*RootCanvas, TransitionOverlay, 100);
 }
 
 void UBattleHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	UpdateStrikePrompts();
+	AdvanceArrivalFade(InDeltaTime);
 
 	if (CalibrationWidget && CalibrationWidget->GetVisibility() != ESlateVisibility::Collapsed)
 	{
@@ -612,7 +619,8 @@ void UBattleHUDWidget::ShowCampaignResults(
 	const FVictorySummary& InSummary,
 	const UCampaignDefinition* InCampaignDef,
 	bool bInHasNextEncounter,
-	int32 InSelectedButton)
+	int32 InSelectedButton,
+	bool bInReturnToField)
 {
 	if (ModalBackdrop)
 	{
@@ -624,16 +632,16 @@ void UBattleHUDWidget::ShowCampaignResults(
 		ResultsWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		if (bVictory)
 		{
-			ResultsWidget->ShowCampaignVictory(InSummary, InCampaignDef, bInHasNextEncounter, InSelectedButton);
+			ResultsWidget->ShowCampaignVictory(InSummary, InCampaignDef, bInHasNextEncounter, InSelectedButton, bInReturnToField);
 		}
 		else
 		{
-			ResultsWidget->ShowCampaignDefeat(InSelectedButton);
+			ResultsWidget->ShowCampaignDefeat(InSelectedButton, bInReturnToField);
 		}
 	}
 }
 
-void UBattleHUDWidget::ShowOptions(const FBattleOptionsModel& Model)
+void UBattleHUDWidget::ShowOptions(const FBattleOptionsModel& Model, bool bInFieldEncounter)
 {
 	if (ModalBackdrop)
 	{
@@ -643,7 +651,7 @@ void UBattleHUDWidget::ShowOptions(const FBattleOptionsModel& Model)
 	if (OptionsWidget)
 	{
 		OptionsWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-		OptionsWidget->ShowModel(Model);
+		OptionsWidget->ShowModel(Model, bInFieldEncounter);
 	}
 }
 
@@ -731,6 +739,65 @@ void UBattleHUDWidget::SetCinematicMode(bool bInActive)
 	{
 		RefreshAll();
 	}
+}
+
+void UBattleHUDWidget::ApplyTransitionOverlayVisual()
+{
+	if (!TransitionOverlay)
+	{
+		return;
+	}
+
+	if (TransitionOverlayAlpha <= 0.001f)
+	{
+		TransitionOverlayAlpha = 0.0f;
+		ArrivalFadeDurationSeconds = 0.0f;
+		ArrivalFadeRemainingSeconds = 0.0f;
+		TransitionOverlay->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+
+	FLinearColor EffectiveColor = TransitionOverlayColor;
+	EffectiveColor.A = TransitionOverlayAlpha;
+	TransitionOverlay->SetBrushColor(EffectiveColor);
+	TransitionOverlay->SetVisibility(ESlateVisibility::HitTestInvisible);
+}
+
+void UBattleHUDWidget::StartArrivalFadeIn(float DurationSeconds)
+{
+	const FLinearColor GoldenWhite(1.0f, 0.96f, 0.86f, 1.0f);
+	if (DurationSeconds <= 0.0f)
+	{
+		SetTransitionOverlay(GoldenWhite, 0.0f);
+		return;
+	}
+
+	SetTransitionOverlay(GoldenWhite, 1.0f);
+	ArrivalFadeDurationSeconds = DurationSeconds;
+	ArrivalFadeRemainingSeconds = DurationSeconds;
+}
+
+void UBattleHUDWidget::SetTransitionOverlay(const FLinearColor& InColor, float InAlpha)
+{
+	ArrivalFadeDurationSeconds = 0.0f;
+	ArrivalFadeRemainingSeconds = 0.0f;
+	TransitionOverlayColor = InColor;
+	TransitionOverlayAlpha = FMath::Clamp(InAlpha, 0.0f, 1.0f);
+	ApplyTransitionOverlayVisual();
+}
+
+void UBattleHUDWidget::AdvanceArrivalFade(float InDeltaTime)
+{
+	if (ArrivalFadeRemainingSeconds <= 0.0f)
+	{
+		return;
+	}
+
+	ArrivalFadeRemainingSeconds = FMath::Max(0.0f, ArrivalFadeRemainingSeconds - FMath::Max(0.0f, InDeltaTime));
+	TransitionOverlayAlpha = (ArrivalFadeDurationSeconds > 0.0f)
+		? FMath::Clamp(ArrivalFadeRemainingSeconds / ArrivalFadeDurationSeconds, 0.0f, 1.0f)
+		: 0.0f;
+	ApplyTransitionOverlayVisual();
 }
 
 void UBattleHUDWidget::RefreshAll()

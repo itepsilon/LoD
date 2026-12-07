@@ -857,6 +857,10 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 				{
 					CampaignSub->RecordBattleVictory(GetSimulation(), Event.Amount, LastVictorySummary);
 					bHasCampaignVictorySummary = true;
+					if (CampaignSub->HasActiveFieldEncounter())
+					{
+						CampaignSub->CompleteFieldBattleVictory();
+					}
 				}
 			}
 		}
@@ -864,13 +868,25 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 	}
 
 	case EBattleEventType::Defeat:
+	{
 		PendingStrikeReturn.Reset();
 		if (CameraRig)
 		{
 			CameraRig->SetShot(EBattleShot::Overview, ArenaCenter, ArenaCenter);
 		}
 		RefreshArenaAscensionMood();
+		if (bUseCampaignState)
+		{
+			if (UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem())
+			{
+				if (CampaignSub->GetCampaignDefinition() && CampaignSub->HasActiveFieldEncounter())
+				{
+					CampaignSub->CompleteFieldBattleDefeatOrRetreat(true);
+				}
+			}
+		}
 		break;
+	}
 
 	default:
 		break;

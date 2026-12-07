@@ -135,7 +135,7 @@ namespace
 	}
 }
 
-void UBattleOptionsWidget::ShowModel(const FBattleOptionsModel& Model)
+void UBattleOptionsWidget::ShowModel(const FBattleOptionsModel& Model, bool bInFieldEncounter)
 {
 	const TCHAR* RowKeys[NumOptionRows] = {
 		TEXT("Options_TimingAssist"),
@@ -146,7 +146,7 @@ void UBattleOptionsWidget::ShowModel(const FBattleOptionsModel& Model)
 		TEXT("Options_SfxVolume"),
 		TEXT("Options_Latency"),
 		TEXT("Options_Calibrate"),
-		TEXT("Options_RetreatToCamp"),
+		bInFieldEncounter ? TEXT("Options_RetreatField") : TEXT("Options_RetreatToCamp"),
 		TEXT("Options_Close")
 	};
 

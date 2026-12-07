@@ -338,7 +338,8 @@ void UBattleResultsWidget::ShowCampaignVictory(
 	const FVictorySummary& InSummary,
 	const UCampaignDefinition* InCampaignDef,
 	bool bInHasNextEncounter,
-	int32 InSelectedButton)
+	int32 InSelectedButton,
+	bool bInReturnToField)
 {
 	if (TitleLabel)
 	{
@@ -420,24 +421,45 @@ void UBattleResultsWidget::ShowCampaignVictory(
 		}
 	}
 
-	bButtonVisible[0] = bInHasNextEncounter;
-	bButtonVisible[1] = true;
-	bButtonVisible[2] = true;
-	bButtonEnabled[0] = bInHasNextEncounter;
-	bButtonEnabled[1] = true;
-	bButtonEnabled[2] = true;
+	if (bInReturnToField)
+	{
+		bButtonVisible[0] = true;
+		bButtonVisible[1] = true;
+		bButtonVisible[2] = false;
+		bButtonEnabled[0] = true;
+		bButtonEnabled[1] = true;
+		bButtonEnabled[2] = false;
 
-	if (ActionLabels.IsValidIndex(0) && ActionLabels[0])
-	{
-		ActionLabels[0]->SetText(BattleText::Get(TEXT("Victory_NextEncounter")));
+		if (ActionLabels.IsValidIndex(0) && ActionLabels[0])
+		{
+			ActionLabels[0]->SetText(BattleText::Get(TEXT("Victory_ReturnField")));
+		}
+		if (ActionLabels.IsValidIndex(1) && ActionLabels[1])
+		{
+			ActionLabels[1]->SetText(BattleText::Get(TEXT("Victory_CampParty")));
+		}
 	}
-	if (ActionLabels.IsValidIndex(1) && ActionLabels[1])
+	else
 	{
-		ActionLabels[1]->SetText(BattleText::Get(TEXT("Victory_CampParty")));
-	}
-	if (ActionLabels.IsValidIndex(2) && ActionLabels[2])
-	{
-		ActionLabels[2]->SetText(BattleText::Get(TEXT("Victory_Replay")));
+		bButtonVisible[0] = bInHasNextEncounter;
+		bButtonVisible[1] = true;
+		bButtonVisible[2] = true;
+		bButtonEnabled[0] = bInHasNextEncounter;
+		bButtonEnabled[1] = true;
+		bButtonEnabled[2] = true;
+
+		if (ActionLabels.IsValidIndex(0) && ActionLabels[0])
+		{
+			ActionLabels[0]->SetText(BattleText::Get(TEXT("Victory_NextEncounter")));
+		}
+		if (ActionLabels.IsValidIndex(1) && ActionLabels[1])
+		{
+			ActionLabels[1]->SetText(BattleText::Get(TEXT("Victory_CampParty")));
+		}
+		if (ActionLabels.IsValidIndex(2) && ActionLabels[2])
+		{
+			ActionLabels[2]->SetText(BattleText::Get(TEXT("Victory_Replay")));
+		}
 	}
 
 	if (InSelectedButton >= 0 && InSelectedButton < MaxActionButtons && bButtonVisible[InSelectedButton] && bButtonEnabled[InSelectedButton])
@@ -446,12 +468,12 @@ void UBattleResultsWidget::ShowCampaignVictory(
 	}
 	else
 	{
-		SelectedActionIndex = bInHasNextEncounter ? 0 : 1;
+		SelectedActionIndex = (bInReturnToField || bInHasNextEncounter) ? 0 : 1;
 	}
 	RefreshActionButtons();
 }
 
-void UBattleResultsWidget::ShowCampaignDefeat(int32 InSelectedButton)
+void UBattleResultsWidget::ShowCampaignDefeat(int32 InSelectedButton, bool bInReturnToField)
 {
 	if (TitleLabel)
 	{
@@ -476,7 +498,7 @@ void UBattleResultsWidget::ShowCampaignDefeat(int32 InSelectedButton)
 
 	if (ActionLabels.IsValidIndex(0) && ActionLabels[0])
 	{
-		ActionLabels[0]->SetText(BattleText::Get(TEXT("Defeat_Retry")));
+		ActionLabels[0]->SetText(BattleText::Get(bInReturnToField ? TEXT("Defeat_ReturnShrine") : TEXT("Defeat_Retry")));
 	}
 	if (ActionLabels.IsValidIndex(1) && ActionLabels[1])
 	{

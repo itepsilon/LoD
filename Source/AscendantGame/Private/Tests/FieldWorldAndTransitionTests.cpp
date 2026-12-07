@@ -1,6 +1,8 @@
+#include "Battle/BattleDirector.h"
 #include "Blueprint/WidgetTree.h"
 #include "Campaign/AscendantCampaignSubsystem.h"
 #include "Components/ProgressBar.h"
+#include "Components/TextBlock.h"
 #include "Data/BattleCampaignDefinitions.h"
 #include "Data/BattleDefinitions.h"
 #include "Engine/Engine.h"
@@ -13,6 +15,7 @@
 #include "Field/FieldSanctumLayout.h"
 #include "Field/FieldShrineActor.h"
 #include "Game/AscendantFieldGameMode.h"
+#include "Game/BattlePlayerController.h"
 #include "Game/FieldPlayerController.h"
 #include "Input/AscendantInputSettings.h"
 #include "Input/FieldInputConfig.h"
@@ -22,8 +25,12 @@
 #include "Settings/AscendantUserSettings.h"
 #include "UI/BattleCalibrationWidget.h"
 #include "UI/BattleCampModel.h"
+#include "UI/BattleCampWidget.h"
 #include "UI/BattleCommandMenuWidget.h"
+#include "UI/BattleHUDWidget.h"
 #include "UI/BattleOptionsModel.h"
+#include "UI/BattleOptionsWidget.h"
+#include "UI/BattleResultsWidget.h"
 #include "UI/BattleText.h"
 #include "UI/FieldHUDWidget.h"
 #include "UObject/Package.h"
@@ -651,6 +658,320 @@ void FFieldWorldLoopSpec::Define()
 		GI->Shutdown();
 		GEngine->DestroyWorldContext(World);
 		World->DestroyWorld(false);
+	});
+}
+
+BEGIN_DEFINE_SPEC(FFieldBattleReturnSpec, "Ascendant.Game.Field.BattleReturn", ASCENDANT_GAME_TEST_FLAGS)
+END_DEFINE_SPEC(FFieldBattleReturnSpec)
+
+void FFieldBattleReturnSpec::Define()
+{
+	auto WidgetTreeHasExactText = [](const UUserWidget* Widget, const FString& Expected) -> bool
+	{
+		if (!Widget || !Widget->WidgetTree)
+		{
+			return false;
+		}
+		bool bFound = false;
+		Widget->WidgetTree->ForEachWidget([&bFound, &Expected](UWidget* Child)
+		{
+			if (const UTextBlock* Text = Cast<UTextBlock>(Child))
+			{
+				if (Text->GetText().ToString() == Expected)
+				{
+					bFound = true;
+				}
+			}
+		});
+		return bFound;
+	};
+
+	It(TEXT("routes field-originated Victory Defeat Retreat and Camp Load to Sanctum without affecting direct battle launches"), [this, WidgetTreeHasExactText]()
+	{
+		FScopedFieldLoopWorld TestWorld;
+		if (!TestTrue(TEXT("Created battle entry world"), TestWorld.Create(TEXT("?NoField"))))
+		{
+			return;
+		}
+		UWorld* World = TestWorld.World;
+		UGameInstance* GI = TestWorld.GameInstance;
+
+		UAscendantCampaignSubsystem* Sub = GI->GetSubsystem<UAscendantCampaignSubsystem>();
+		if (!TestNotNull(TEXT("CampaignSubsystem valid"), Sub))
+		{
+			return;
+		}
+		FScopedFieldSaveGuard SaveGuard(Sub, TEXT("AscendantTest_BattleReturn_"));
+		FScopedFieldUserSettingsRestore UserSettingsGuard;
+
+		UCampaignDefinition* Campaign = MakeFieldLoopCampaign();
+		Campaign->Encounters[0].Encounter->Enemies[0]->MaxHP = 40;
+		Campaign->Encounters[0].Encounter->Enemies[0]->XPReward = 200;
+		Sub->InitializeWithDefinition(Campaign);
+
+		const FVector SavedFieldSpot(3600.0, 40.0, 240.0);
+		Sub->UpdateFieldTransformAndThreat(SavedFieldSpot, 90.0f, 0.45f);
+		TestTrue(TEXT("Saved Slot 0 before battle"), Sub->SaveToSlot(0));
+		Sub->UpdateFieldTransformAndThreat(FVector(5050.0, 40.0, 240.0), 30.0f, 0.25f);
+
+		const FVector PreBattleLoc(5050.0, 40.0, 240.0);
+		TestTrue(TEXT("BeginFieldEncounter set active"), Sub->BeginFieldEncounter(0, TEXT("Guardian_OuterSteps"), true, PreBattleLoc, 30.0f));
+
+		ABattleDirector* Director = World->SpawnActor<ABattleDirector>();
+		double FakeNow = 10.0;
+		Director->Encounter = Campaign->Encounters[0].Encounter;
+		Director->bUseCampaignState = true;
+		Director->Pacing = FBattleEventPacing::Instant();
+		Director->SetTimeSource([&FakeNow]() { return FakeNow; });
+		TestTrue(TEXT("Battle started"), Director->StartBattle());
+		Director->ApplyAccessibility(0.0f, false, true);
+
+		ABattlePlayerController* BattlePC = World->SpawnActor<ABattlePlayerController>();
+		if (!TestNotNull(TEXT("BattlePC spawned"), BattlePC) || !TestNotNull(TEXT("BattleHUD created"), BattlePC->GetHUDWidget()))
+		{
+			return;
+		}
+		bool bReturnedToField = false;
+		BattlePC->SetTravelToFieldOverride([&bReturnedToField]() { bReturnedToField = true; });
+
+		UBattleHUDWidget* Hud = BattlePC->GetHUDWidget();
+		TestTrue(TEXT("Arrival fade overlay initialized on field battle entry"), Hud->GetTransitionOverlayAlpha() > 0.5f);
+
+		for (int32 S = 0; S < 20 && Director->GetFlowState() != EBattleFlowState::AwaitingCommand; ++S)
+		{
+			FakeNow += 0.033;
+			TestWorld.Tick(0.033f);
+		}
+		for (int32 S = 0; S < 12; ++S)
+		{
+			FakeNow += 0.033;
+			TestWorld.Tick(0.033f);
+		}
+		TestNearlyEqual(TEXT("Arrival fade clears after 0x35s"), Hud->GetTransitionOverlayAlpha(), 0.0f, 0.01f);
+
+		// 1. Options -> Retreat to Sanctum (keyboard Confirm) leaves pre-battle state intact and returns to Shrine
+		BattlePC->OnOptions();
+		TestTrue(
+			TEXT("Field battle Options shows Retreat to Sanctum label"),
+			WidgetTreeHasExactText(Hud->GetOptionsWidget(), BattleText::Get(TEXT("Options_RetreatField")).ToString()));
+		for (int32 Step = 0; Step < 8; ++Step)
+		{
+			BattlePC->OnNavigate(0, 1);
+		}
+		TestEqual(TEXT("Selected RetreatToCamp/Sanctum row"), BattlePC->GetOptionsModel().GetSelectedRow(), EBattleOptionRow::RetreatToCamp);
+		BattlePC->HandleConfirm();
+		TestTrue(TEXT("Retreat to Sanctum triggered field travel"), bReturnedToField);
+		TestFalse(TEXT("Retreat did not mark Guardian_OuterSteps defeated"), Sub->IsGuardianDefeated(TEXT("Guardian_OuterSteps")));
+		TestEqual(TEXT("Retreat kept pre-battle pouch count"), FBattleProgression::TotalPouchCount(Sub->GetState().Inventory), 2);
+
+		FVector SpawnLoc = FVector::ZeroVector;
+		float SpawnYaw = 0.0f;
+		float GraceSec = 0.0f;
+		TestTrue(TEXT("Retreat queued field return"), Sub->ConsumePendingFieldReturn(SpawnLoc, SpawnYaw, GraceSec));
+		TestNearlyEqual(TEXT("Retreat returns to Shrine X"), SpawnLoc.X, FFieldSanctumLayout::GetShrineSpawnLocation().X, 0.1);
+
+		// 1b. Mouse click on Options row 8 follows the same Retreat to Sanctum path
+		bReturnedToField = false;
+		TestTrue(TEXT("BeginFieldEncounter mouse retreat"), Sub->BeginFieldEncounter(0, TEXT("Guardian_OuterSteps"), true, PreBattleLoc, 30.0f));
+		Director->RestartBattle();
+		Director->ApplyAccessibility(0.0f, false, true);
+		for (int32 S = 0; S < 20 && Director->GetFlowState() != EBattleFlowState::AwaitingCommand; ++S)
+		{
+			FakeNow += 0.033;
+			TestWorld.Tick(0.033f);
+		}
+		BattlePC->OnOptions();
+		TestTrue(TEXT("Options widget valid"), Hud->GetOptionsWidget() != nullptr);
+		if (Hud->GetOptionsWidget())
+		{
+			Hud->GetOptionsWidget()->OnIndexClicked.Broadcast(8);
+		}
+		TestTrue(TEXT("Mouse click Retreat to Sanctum triggered field travel"), bReturnedToField);
+		TestTrue(TEXT("Mouse Retreat queued field return"), Sub->ConsumePendingFieldReturn(SpawnLoc, SpawnYaw, GraceSec));
+		TestNearlyEqual(TEXT("Mouse Retreat returns to Shrine X"), SpawnLoc.X, FFieldSanctumLayout::GetShrineSpawnLocation().X, 0.1);
+
+		// 2. Win a field-originated encounter and test Camp Rest (returns to Results) + Confirm button 0 ("Return to Sanctum")
+		bReturnedToField = false;
+		TestTrue(TEXT("BeginFieldEncounter 2"), Sub->BeginFieldEncounter(0, TEXT("Guardian_OuterSteps"), true, PreBattleLoc, 30.0f));
+		Director->RestartBattle();
+		Director->ApplyAccessibility(0.0f, false, true);
+		for (int32 S = 0; S < 20 && Director->GetFlowState() != EBattleFlowState::AwaitingCommand; ++S)
+		{
+			FakeNow += 0.033;
+			TestWorld.Tick(0.033f);
+		}
+		TestEqual(TEXT("Attack submitted"), Director->SubmitCommand(EBattleCommand::Attack, 2), ECommandResult::Ok);
+		for (int32 S = 0; S < 40 && Director->GetFlowState() != EBattleFlowState::Finished; ++S)
+		{
+			FakeNow += 0.10;
+			TestWorld.Tick(0.033f);
+		}
+		TestEqual(TEXT("Reached Victory"), Director->GetSimulation().GetPhase(), EBattlePhase::Victory);
+		TestTrue(TEXT("Victory marked Guardian_OuterSteps defeated"), Sub->IsGuardianDefeated(TEXT("Guardian_OuterSteps")));
+		TestTrue(
+			TEXT("Victory Results shows Return to Sanctum"),
+			WidgetTreeHasExactText(Hud->GetResultsWidget(), BattleText::Get(TEXT("Victory_ReturnField")).ToString()));
+		TestEqual(TEXT("Victory Results focuses button 0"), BattlePC->GetSelectedResultsButton(), 0);
+
+		// Open Camp from Victory Results, rest without loading, close -> returns to Victory Results without firing field travel
+		BattlePC->OnNavigate(1, 0);
+		BattlePC->HandleConfirm();
+		TestEqual(TEXT("Camp opened from field Victory Results"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
+		Hud->GetCampWidget()->OnTabClicked.Broadcast(1); // PouchRest
+		Hud->GetCampWidget()->OnRowClicked.Broadcast(0); // Rest
+		Hud->GetCampWidget()->OnCloseClicked.Broadcast();
+		TestFalse(TEXT("Closing Camp without loading does not travel yet"), bReturnedToField);
+		TestEqual(TEXT("Returned to Victory Results modal"), Hud->GetResultsWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
+		TestEqual(TEXT("Victory Results refocuses Return to Sanctum button 0"), Hud->GetResultsWidget()->GetSelectedActionIndex(), 0);
+
+		// Confirm Return to Sanctum (button 0)
+		BattlePC->HandleConfirm();
+		TestTrue(TEXT("Victory Return to Sanctum fired travel callback"), bReturnedToField);
+		TestTrue(TEXT("Victory queued field return"), Sub->ConsumePendingFieldReturn(SpawnLoc, SpawnYaw, GraceSec));
+		TestNearlyEqual(TEXT("Victory returns to exact PreBattleLoc X"), SpawnLoc.X, PreBattleLoc.X, 0.1);
+		TestNearlyEqual(TEXT("Victory returns to exact PreBattleYaw"), SpawnYaw, 30.0f, 0.1f);
+
+		// 3. Open Camp from Victory Results, Load Slot 0 (pre-victory save at SavedFieldSpot), close -> returns to field at SavedFieldSpot
+		bReturnedToField = false;
+		TestTrue(TEXT("BeginFieldEncounter 3"), Sub->BeginFieldEncounter(0, TEXT("Guardian_OuterSteps"), true, PreBattleLoc, 30.0f));
+		Director->RestartBattle();
+		Director->ApplyAccessibility(0.0f, false, true);
+		for (int32 S = 0; S < 20 && Director->GetFlowState() != EBattleFlowState::AwaitingCommand; ++S)
+		{
+			FakeNow += 0.033;
+			TestWorld.Tick(0.033f);
+		}
+		TestEqual(TEXT("Attack 3 submitted"), Director->SubmitCommand(EBattleCommand::Attack, 2), ECommandResult::Ok);
+		for (int32 S = 0; S < 40 && Director->GetFlowState() != EBattleFlowState::Finished; ++S)
+		{
+			FakeNow += 0.10;
+			TestWorld.Tick(0.033f);
+		}
+		TestEqual(TEXT("Reached Victory 3"), Director->GetSimulation().GetPhase(), EBattlePhase::Victory);
+		Hud->GetResultsWidget()->OnIndexClicked.Broadcast(1); // Camp & Party
+		TestEqual(TEXT("Camp opened for LoadSlot"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
+		Hud->GetCampWidget()->OnTabClicked.Broadcast(3); // SaveLoad
+		Hud->GetCampWidget()->OnSubActionClicked.Broadcast(1); // Load Slot 0 (Row 0 already selected)
+		Hud->GetCampWidget()->OnCloseClicked.Broadcast();
+		TestTrue(TEXT("Closing Camp after LoadSlot triggered field travel"), bReturnedToField);
+		TestEqual(TEXT("Director did not relaunch battle in arena after LoadSlot"), Director->GetFlowState(), EBattleFlowState::Finished);
+		TestFalse(TEXT("Loaded Slot 0 reverted Guardian_OuterSteps defeated state"), Sub->IsGuardianDefeated(TEXT("Guardian_OuterSteps")));
+		TestTrue(TEXT("LoadSlot queued field return"), Sub->ConsumePendingFieldReturn(SpawnLoc, SpawnYaw, GraceSec));
+		TestNearlyEqual(TEXT("LoadSlot returns to SavedFieldSpot X"), SpawnLoc.X, SavedFieldSpot.X, 0.5);
+		TestNearlyEqual(TEXT("LoadSlot returns to SavedFieldSpot Yaw"), SpawnYaw, 90.0f, 0.5f);
+
+		// 4. Field Defeat -> Results shows "Return to Shrine", clamps party HP >= 1, mouse click button 0 returns to Shrine
+		bReturnedToField = false;
+		Campaign->Encounters[0].Encounter->Party[0]->MaxHP = 25;
+		Campaign->Encounters[0].Encounter->Party[1]->MaxHP = 25;
+		Campaign->Encounters[0].Encounter->Enemies[0]->MaxHP = 900;
+		Campaign->Encounters[0].Encounter->Enemies[0]->Attack = 300;
+		Campaign->Encounters[0].Encounter->Enemies[0]->Speed = 50;
+		Sub->GetMutableStateForTesting().Party[0].CurrentHP = 25;
+		Sub->GetMutableStateForTesting().Party[1].CurrentHP = 25;
+		TestTrue(TEXT("BeginFieldEncounter Defeat"), Sub->BeginFieldEncounter(0, TEXT("Guardian_OuterSteps"), true, PreBattleLoc, 30.0f));
+		Director->RestartBattle();
+		for (int32 Guard = 0; Guard < 15 && Director->GetFlowState() != EBattleFlowState::Finished; ++Guard)
+		{
+			if (Director->GetFlowState() == EBattleFlowState::AwaitingCommand)
+			{
+				BattlePC->HandleMenuIndexClicked(1); // Defend
+			}
+			for (int32 S = 0; S < 20 && Director->GetFlowState() != EBattleFlowState::AwaitingCommand && Director->GetFlowState() != EBattleFlowState::Finished; ++S)
+			{
+				FakeNow += 0.05;
+				TestWorld.Tick(0.033f);
+			}
+		}
+		TestEqual(TEXT("Reached Defeat"), Director->GetSimulation().GetPhase(), EBattlePhase::Defeat);
+		TestFalse(TEXT("Defeat did not mark Guardian defeated"), Sub->IsGuardianDefeated(TEXT("Guardian_OuterSteps")));
+		TestTrue(TEXT("Defeat clamped Hero 0 HP to at least 1"), Sub->GetState().Party[0].CurrentHP >= 1);
+		TestTrue(TEXT("Defeat clamped Hero 1 HP to at least 1"), Sub->GetState().Party[1].CurrentHP >= 1);
+		TestTrue(
+			TEXT("Defeat Results shows Return to Shrine"),
+			WidgetTreeHasExactText(Hud->GetResultsWidget(), BattleText::Get(TEXT("Defeat_ReturnShrine")).ToString()));
+		Hud->GetResultsWidget()->OnIndexClicked.Broadcast(0);
+		TestTrue(TEXT("Mouse click Return to Shrine fired travel callback"), bReturnedToField);
+		TestTrue(TEXT("Defeat queued field return"), Sub->ConsumePendingFieldReturn(SpawnLoc, SpawnYaw, GraceSec));
+		TestNearlyEqual(TEXT("Defeat returns to Shrine X"), SpawnLoc.X, FFieldSanctumLayout::GetShrineSpawnLocation().X, 0.1);
+	});
+
+	It(TEXT("isolates direct non-field battle launches from field return travel and labels"), [this, WidgetTreeHasExactText]()
+	{
+		FScopedFieldLoopWorld TestWorld;
+		if (!TestTrue(TEXT("Created direct battle isolation world"), TestWorld.Create(TEXT("?NoField"))))
+		{
+			return;
+		}
+		UWorld* World = TestWorld.World;
+		UGameInstance* GI = TestWorld.GameInstance;
+
+		UAscendantCampaignSubsystem* Sub = GI->GetSubsystem<UAscendantCampaignSubsystem>();
+		if (!TestNotNull(TEXT("CampaignSubsystem valid"), Sub))
+		{
+			return;
+		}
+		FScopedFieldSaveGuard SaveGuard(Sub, TEXT("AscendantTest_DirectIsolation_"));
+		FScopedFieldUserSettingsRestore UserSettingsGuard;
+
+		UCampaignDefinition* Campaign = MakeFieldLoopCampaign();
+		Campaign->Encounters[0].Encounter->Enemies[0]->MaxHP = 40;
+		Campaign->Encounters[0].Encounter->Enemies[0]->XPReward = 200;
+		Sub->InitializeWithDefinition(Campaign);
+		TestFalse(TEXT("Direct battle has no active field encounter"), Sub->HasActiveFieldEncounter());
+
+		ABattleDirector* Director = World->SpawnActor<ABattleDirector>();
+		double FakeNow = 20.0;
+		Director->Encounter = Campaign->Encounters[0].Encounter;
+		Director->bUseCampaignState = true;
+		Director->Pacing = FBattleEventPacing::Instant();
+		Director->SetTimeSource([&FakeNow]() { return FakeNow; });
+		TestTrue(TEXT("Direct battle started"), Director->StartBattle());
+		Director->ApplyAccessibility(0.0f, false, true);
+
+		ABattlePlayerController* BattlePC = World->SpawnActor<ABattlePlayerController>();
+		if (!TestNotNull(TEXT("BattlePC spawned"), BattlePC) || !TestNotNull(TEXT("BattleHUD created"), BattlePC->GetHUDWidget()))
+		{
+			return;
+		}
+		bool bDirectTriggeredFieldTravel = false;
+		BattlePC->SetTravelToFieldOverride([&bDirectTriggeredFieldTravel]() { bDirectTriggeredFieldTravel = true; });
+
+		UBattleHUDWidget* Hud = BattlePC->GetHUDWidget();
+		TestNearlyEqual(TEXT("Direct battle has no arrival fade overlay"), Hud->GetTransitionOverlayAlpha(), 0.0f, 0.001f);
+
+		for (int32 S = 0; S < 20 && Director->GetFlowState() != EBattleFlowState::AwaitingCommand; ++S)
+		{
+			FakeNow += 0.033;
+			TestWorld.Tick(0.033f);
+		}
+
+		// Options Retreat goes to Camp, not field
+		BattlePC->OnOptions();
+		TestTrue(
+			TEXT("Direct battle Options shows Retreat to Camp"),
+			WidgetTreeHasExactText(Hud->GetOptionsWidget(), BattleText::Get(TEXT("Options_RetreatToCamp")).ToString()));
+		BattlePC->OnNavigate(0, 8);
+		BattlePC->HandleConfirm();
+		TestFalse(TEXT("Direct battle Retreat never triggers field travel"), bDirectTriggeredFieldTravel);
+		TestEqual(TEXT("Direct battle Retreat opens Camp modal"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
+		BattlePC->HandleBack();
+
+		// Victory shows Next Encounter and Confirm launches Encounter 1 inside arena
+		Director->ApplyAccessibility(0.0f, false, true);
+		TestEqual(TEXT("Attack submitted"), Director->SubmitCommand(EBattleCommand::Attack, 2), ECommandResult::Ok);
+		for (int32 S = 0; S < 40 && Director->GetFlowState() != EBattleFlowState::Finished; ++S)
+		{
+			FakeNow += 0.10;
+			TestWorld.Tick(0.033f);
+		}
+		TestEqual(TEXT("Direct battle reached Victory"), Director->GetSimulation().GetPhase(), EBattlePhase::Victory);
+		TestTrue(
+			TEXT("Direct battle Victory shows Next Encounter"),
+			WidgetTreeHasExactText(Hud->GetResultsWidget(), BattleText::Get(TEXT("Victory_NextEncounter")).ToString()));
+		BattlePC->HandleConfirm();
+		TestFalse(TEXT("Direct battle Victory Next Encounter never triggers field travel"), bDirectTriggeredFieldTravel);
+		TestTrue(TEXT("Direct battle launched Encounter 1"), Director->Encounter == Campaign->Encounters[1].Encounter);
 	});
 }
 

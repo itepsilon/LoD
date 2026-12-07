@@ -36,7 +36,7 @@ class ASCENDANTGAME_API UBattleOptionsWidget : public UUserWidget
 
 public:
 	virtual bool Initialize() override;
-	void ShowModel(const FBattleOptionsModel& Model);
+	void ShowModel(const FBattleOptionsModel& Model, bool bInFieldEncounter = false);
 
 	FOnBattleMenuIndexClicked OnIndexClicked;
 
