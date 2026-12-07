@@ -1,0 +1,305 @@
+#include "Engine/Engine.h"
+#include "Engine/EngineBaseTypes.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "Field/FieldGuardianActor.h"
+#include "Field/FieldHeroCharacter.h"
+#include "Field/FieldInteractable.h"
+#include "Field/FieldReliquaryActor.h"
+#include "Field/FieldSanctumLayout.h"
+#include "Field/FieldSanctumStage.h"
+#include "Field/FieldShrineActor.h"
+#include "Field/FieldThreatModel.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "Misc/AutomationTest.h"
+#include "AscendantGameTestFlags.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace
+{
+	struct FScopedFieldActorsWorld
+	{
+		UGameInstance* GameInstance = nullptr;
+		UWorld* World = nullptr;
+		uint64 SavedFrameCounter = 0;
+
+		bool Create()
+		{
+			if (!GEngine)
+			{
+				return false;
+			}
+			GameInstance = NewObject<UGameInstance>(GEngine);
+			World = UWorld::CreateWorld(EWorldType::Game, false);
+			if (!GameInstance || !World)
+			{
+				return false;
+			}
+			World->bShouldSimulatePhysics = false;
+			FWorldContext& Ctx = GEngine->CreateNewWorldContext(EWorldType::Game);
+			Ctx.OwningGameInstance = GameInstance;
+			World->SetGameInstance(GameInstance);
+			Ctx.SetCurrentWorld(World);
+			GameInstance->Init();
+
+			SavedFrameCounter = GFrameCounter;
+			FURL TravelURL(nullptr, TEXT("/Engine/Maps/Entry?NoBattle"), TRAVEL_Absolute);
+			World->SetGameMode(TravelURL);
+			World->InitializeActorsForPlay(TravelURL);
+			World->BeginPlay();
+			return World->HasBegunPlay();
+		}
+
+		void Tick(float DeltaSeconds)
+		{
+			if (World)
+			{
+				World->Tick(LEVELTICK_All, DeltaSeconds);
+				++GFrameCounter;
+			}
+		}
+
+		~FScopedFieldActorsWorld()
+		{
+			if (World)
+			{
+				if (World->HasBegunPlay())
+				{
+					World->BeginTearingDown();
+					World->EndPlay(EEndPlayReason::Quit);
+				}
+				GFrameCounter = SavedFrameCounter;
+				World->RemoveFromRoot();
+				if (GameInstance)
+				{
+					GameInstance->Shutdown();
+				}
+				if (GEngine)
+				{
+					GEngine->DestroyWorldContext(World);
+				}
+				World->DestroyWorld(false);
+				World = nullptr;
+			}
+		}
+	};
+}
+
+BEGIN_DEFINE_SPEC(FFieldActorsSpec, "Ascendant.Game.Field.Actors", ASCENDANT_GAME_TEST_FLAGS)
+END_DEFINE_SPEC(FFieldActorsSpec)
+
+void FFieldActorsSpec::Define()
+{
+	It(TEXT("spawns SanctumStage Hero Shrine Reliquary and Guardian with Threat Sigil sprint patrol and defeat state"), [this]()
+	{
+		FScopedFieldActorsWorld TestWorld;
+		if (!TestTrue(TEXT("Created field actors test world"), TestWorld.Create()))
+		{
+			return;
+		}
+
+		const FFieldSanctumPlacement Placement = FFieldSanctumLayout::BuildSanctumApproach();
+
+		AFieldSanctumStage* Stage = TestWorld.World->SpawnActor<AFieldSanctumStage>();
+		if (!TestNotNull(TEXT("Stage spawned"), Stage))
+		{
+			return;
+		}
+		Stage->BuildFromLayout(Placement);
+		TestEqual(TEXT("Stage walkway instances match layout"), Stage->GetWalkwayInstanceCount(), Placement.Walkways.Num());
+		TestEqual(TEXT("Stage staircase instances match layout"), Stage->GetStaircaseInstanceCount(), Placement.Staircases.Num());
+		TestTrue(TEXT("Stage created brazier lights"), Stage->GetBrazierLightCount() > 0);
+
+		AFieldHeroCharacter* Hero = TestWorld.World->SpawnActor<AFieldHeroCharacter>(
+			FFieldSanctumLayout::GetShrineSpawnLocation(),
+			FRotator(0.0, FFieldSanctumLayout::GetShrineSpawnYaw(), 0.0));
+		if (!TestNotNull(TEXT("Hero spawned"), Hero))
+		{
+			return;
+		}
+
+		TestNearlyEqual(TEXT("Default walk speed is 420"), Hero->GetCharacterMovement()->MaxWalkSpeed, 420.0f, 0.1f);
+		Hero->SetSprinting(true);
+		TestNearlyEqual(TEXT("Sprint speed is 660"), Hero->GetCharacterMovement()->MaxWalkSpeed, 660.0f, 0.1f);
+		Hero->SetSprinting(false);
+
+		Hero->SetThreatVisual(EFieldThreatTier::Imminent, 0.90f);
+		TestEqual(TEXT("Threat visual updated to Imminent"), Hero->GetThreatVisualTier(), EFieldThreatTier::Imminent);
+		Hero->SetBattleTransitionAlpha(0.5f);
+		TestTrue(TEXT("Spring arm zooms in during transition"), Hero->GetSpringArm() && Hero->GetSpringArm()->TargetArmLength < 420.0f);
+		Hero->SetBattleTransitionAlpha(0.0f);
+
+		AFieldShrineActor* Shrine = TestWorld.World->SpawnActor<AFieldShrineActor>(FFieldSanctumLayout::GetShrineLocation(), FRotator::ZeroRotator);
+		TestNotNull(TEXT("Shrine spawned"), Shrine);
+		TestTrue(TEXT("Shrine is interactable"), Shrine && Shrine->CanInteract());
+
+		AFieldReliquaryActor* Reliquary = TestWorld.World->SpawnActor<AFieldReliquaryActor>(
+			Placement.Reliquaries[0].Location,
+			FRotator(0.0, Placement.Reliquaries[0].YawDegrees, 0.0));
+		if (!TestNotNull(TEXT("Reliquary spawned"), Reliquary))
+		{
+			return;
+		}
+		Reliquary->InitializeReliquary(Placement.Reliquaries[0], false);
+		TestTrue(TEXT("Unopened reliquary can interact"), Reliquary->CanInteract());
+		Reliquary->SetOpenedState(true);
+		TestFalse(TEXT("Opened reliquary cannot interact"), Reliquary->CanInteract());
+
+		AFieldGuardianActor* Guardian = TestWorld.World->SpawnActor<AFieldGuardianActor>(
+			Placement.Guardians[0].PatrolStart,
+			FRotator::ZeroRotator);
+		if (!TestNotNull(TEXT("Guardian spawned"), Guardian))
+		{
+			return;
+		}
+		Guardian->InitializeGuardian(Placement.Guardians[0], false, true);
+		const FVector InitialPos = Guardian->GetActorLocation();
+		bool bTriggered = false;
+		Guardian->UpdateAlertAndPatrol(0.5f, FVector::ZeroVector, true, bTriggered);
+		TestFalse(TEXT("Distant hero does not trigger engage"), bTriggered);
+		TestTrue(TEXT("Guardian moved along patrol path"), FVector::DistSquared2D(InitialPos, Guardian->GetActorLocation()) > 10.0);
+
+		// Hero stepping into engage radius triggers combat
+		Guardian->UpdateAlertAndPatrol(0.1f, Guardian->GetActorLocation() + FVector(50.0, 0.0, 0.0), true, bTriggered);
+		TestTrue(TEXT("Hero within engage radius triggers combat"), bTriggered);
+
+		// Defeated state hides guardian and suppresses triggers
+		Guardian->SetDefeatedState(true);
+		TestTrue(TEXT("Defeated guardian marked defeated"), Guardian->IsDefeated());
+		TestTrue(TEXT("Defeated guardian hidden in game"), Guardian->IsHidden());
+		bTriggered = false;
+		Guardian->UpdateAlertAndPatrol(0.1f, Guardian->GetActorLocation(), true, bTriggered);
+		TestFalse(TEXT("Defeated guardian never triggers engage"), bTriggered);
+
+		TestWorld.Tick(0.033f);
+	});
+
+	It(TEXT("handles Hero movement freeze anim cues Shrine shimmer Reliquary metadata and Guardian lock chase pause and idempotent Stage rebuild"), [this]()
+	{
+		FScopedFieldActorsWorld TestWorld;
+		if (!TestTrue(TEXT("Created field actors edge case test world"), TestWorld.Create()))
+		{
+			return;
+		}
+
+		const FFieldSanctumPlacement Placement = FFieldSanctumLayout::BuildSanctumApproach();
+
+		// Idempotent stage rebuild
+		AFieldSanctumStage* Stage = TestWorld.World->SpawnActor<AFieldSanctumStage>();
+		if (!TestNotNull(TEXT("Stage spawned"), Stage))
+		{
+			return;
+		}
+		Stage->BuildFromLayout(Placement);
+		Stage->BuildFromLayout(Placement);
+		TestEqual(TEXT("Idempotent walkway count"), Stage->GetWalkwayInstanceCount(), Placement.Walkways.Num());
+		TestEqual(TEXT("Idempotent staircase count"), Stage->GetStaircaseInstanceCount(), Placement.Staircases.Num());
+		TestEqual(TEXT("Idempotent brazier light count"), Stage->GetBrazierLightCount(), Placement.Braziers.Num());
+
+		// Hero movement freeze, sprint restore, threat sigil Safe/Low/Rising, and anim cues
+		AFieldHeroCharacter* Hero = TestWorld.World->SpawnActor<AFieldHeroCharacter>(
+			FFieldSanctumLayout::GetShrineSpawnLocation(),
+			FRotator::ZeroRotator);
+		if (!TestNotNull(TEXT("Hero spawned"), Hero))
+		{
+			return;
+		}
+		TestEqual(TEXT("Initial anim cue is Idle"), Hero->GetActiveAnimCue(), EBattleAnimCue::Idle);
+		Hero->SetSprinting(true);
+		Hero->SetMovementFrozen(true);
+		TestTrue(TEXT("Hero reports frozen"), Hero->IsMovementFrozen());
+		TestNearlyEqual(TEXT("Frozen hero MaxWalkSpeed is zero"), Hero->GetCharacterMovement()->MaxWalkSpeed, 0.0f, 0.1f);
+		Hero->SetMovementFrozen(false);
+		TestFalse(TEXT("Hero unfrozen"), Hero->IsMovementFrozen());
+		TestNearlyEqual(TEXT("Unfreezing restores sprint speed"), Hero->GetCharacterMovement()->MaxWalkSpeed, 660.0f, 0.1f);
+
+		Hero->GetCharacterMovement()->Velocity = FVector(300.0, 0.0, 0.0);
+		TestWorld.Tick(0.05f);
+		TestEqual(TEXT("Moving hero transitions to RunForward"), Hero->GetActiveAnimCue(), EBattleAnimCue::RunForward);
+		Hero->SetMovementFrozen(true);
+		TestWorld.Tick(0.05f);
+		TestEqual(TEXT("Frozen hero transitions back to Idle"), Hero->GetActiveAnimCue(), EBattleAnimCue::Idle);
+
+		Hero->SetThreatVisual(EFieldThreatTier::Low, 0.2f);
+		TestEqual(TEXT("Threat tier Low"), Hero->GetThreatVisualTier(), EFieldThreatTier::Low);
+		Hero->SetThreatVisual(EFieldThreatTier::Rising, 0.6f);
+		TestEqual(TEXT("Threat tier Rising"), Hero->GetThreatVisualTier(), EFieldThreatTier::Rising);
+		Hero->SetThreatVisual(EFieldThreatTier::Safe, 0.0f);
+		TestEqual(TEXT("Threat tier Safe"), Hero->GetThreatVisualTier(), EFieldThreatTier::Safe);
+
+		// Shrine interactable & shimmer
+		AFieldShrineActor* Shrine = TestWorld.World->SpawnActor<AFieldShrineActor>(FFieldSanctumLayout::GetShrineLocation(), FRotator::ZeroRotator);
+		if (!TestNotNull(TEXT("Shrine spawned"), Shrine))
+		{
+			return;
+		}
+		IFieldInteractable* ShrineInteract = Cast<IFieldInteractable>(Shrine);
+		TestNotNull(TEXT("Shrine implements IFieldInteractable"), ShrineInteract);
+		TestFalse(TEXT("Shrine prompt is non-empty"), Shrine->GetInteractPrompt().IsEmpty());
+		TestTrue(TEXT("Shrine interact location matches spawn"), Shrine->GetInteractLocation().Equals(FFieldSanctumLayout::GetShrineLocation(), 1.0));
+		Shrine->PlayRestShimmer();
+		Shrine->ExecuteInteract(nullptr);
+
+		// Reliquary metadata & interface
+		AFieldReliquaryActor* Reliquary = TestWorld.World->SpawnActor<AFieldReliquaryActor>(
+			Placement.Reliquaries[2].Location,
+			FRotator(0.0, Placement.Reliquaries[2].YawDegrees, 0.0));
+		if (!TestNotNull(TEXT("Reliquary spawned"), Reliquary))
+		{
+			return;
+		}
+		Reliquary->InitializeReliquary(Placement.Reliquaries[2], false);
+		TestEqual(TEXT("Reliquary Id matches spec"), Reliquary->GetReliquaryId(), Placement.Reliquaries[2].ReliquaryId);
+		TestEqual(TEXT("Reliquary contents count matches spec"), Reliquary->GetContents().Num(), Placement.Reliquaries[2].Contents.Num());
+		TestFalse(TEXT("Unopened reliquary has prompt"), Reliquary->GetInteractPrompt().IsEmpty());
+		Reliquary->ExecuteInteract(nullptr);
+
+		// Guardian 1 (DA_Enemy_ObsidianJuggernaut exists on disk): locked suppression, pause, chase, and bCanAggro=false
+		const FFieldGuardianSpec& JuggSpec = Placement.Guardians[1];
+		AFieldGuardianActor* Guardian = TestWorld.World->SpawnActor<AFieldGuardianActor>(JuggSpec.PatrolStart, FRotator::ZeroRotator);
+		if (!TestNotNull(TEXT("Guardian 1 spawned"), Guardian))
+		{
+			return;
+		}
+		Guardian->InitializeGuardian(JuggSpec, false, false);
+		TestEqual(TEXT("Guardian Id matches spec"), Guardian->GetGuardianId(), JuggSpec.GuardianId);
+		TestEqual(TEXT("Guardian EncounterIndex matches spec"), Guardian->GetEncounterIndex(), JuggSpec.EncounterIndex);
+		TestFalse(TEXT("Guardian DisplayName non-empty"), Guardian->GetDisplayName().IsEmpty());
+		TestFalse(TEXT("Guardian unlocked state starts false"), Guardian->IsUnlocked());
+		const FString LockedPrompt = Guardian->GetInteractPrompt().ToString();
+
+		bool bTriggered = false;
+		// Even inside engage radius, locked guardian never triggers automatic combat
+		Guardian->UpdateAlertAndPatrol(0.1f, Guardian->GetActorLocation() + FVector(40.0, 0.0, 0.0), true, bTriggered);
+		TestFalse(TEXT("Locked guardian never triggers aggro engage"), bTriggered);
+
+		// Unlock and verify prompt changes and bCanAggro=false suppresses engage
+		Guardian->SetUnlockedState(true);
+		TestTrue(TEXT("Guardian unlocked state true"), Guardian->IsUnlocked());
+		TestNotEqual(TEXT("Unlocked prompt differs from locked prompt"), Guardian->GetInteractPrompt().ToString(), LockedPrompt);
+
+		Guardian->UpdateAlertAndPatrol(0.1f, Guardian->GetActorLocation() + FVector(40.0, 0.0, 0.0), false, bTriggered);
+		TestFalse(TEXT("bCanAggro=false suppresses engage"), bTriggered);
+
+		// Chase moves guardian toward hero within SightRadius
+		const FVector PreChaseLoc = Guardian->GetActorLocation();
+		const FVector ChaseTarget = PreChaseLoc + FVector(500.0, 0.0, 0.0);
+		Guardian->UpdateAlertAndPatrol(0.4f, ChaseTarget, true, bTriggered);
+		TestFalse(TEXT("Hero at 500 cm is outside EngageRadius"), bTriggered);
+		TestTrue(TEXT("Chasing guardian moved in +X toward Hero"), Guardian->GetActorLocation().X > PreChaseLoc.X + 20.0);
+
+		// Pause freezes patrol & aggro
+		const FVector PausedLoc = Guardian->GetActorLocation();
+		Guardian->SetPatrolPaused(true);
+		Guardian->UpdateAlertAndPatrol(0.5f, PausedLoc + FVector(10.0, 0.0, 0.0), true, bTriggered);
+		TestFalse(TEXT("Paused guardian does not trigger engage"), bTriggered);
+		TestTrue(TEXT("Paused guardian does not move"), Guardian->GetActorLocation().Equals(PausedLoc, 0.1));
+		Guardian->ExecuteInteract(nullptr);
+
+		TestWorld.Tick(0.033f);
+	});
+}
+
+#endif
