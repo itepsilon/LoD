@@ -70,6 +70,8 @@ public:
 	void NotifyEnemyBuff();
 
 	bool IsUsingAnimSet() const { return bUsingAnimSet; }
+	bool IsUsingAuthoredMeshMaterials() const { return bUseAuthoredMeshMaterials; }
+	int32 GetBodyMaterialSlotCount() const { return DynamicMaterials.Num(); }
 	UBattleAnimInstance* GetBattleAnimInstance() const { return ActiveAnimInstance.Get(); }
 	UStaticMeshComponent* GetWeaponMeshComponent() const { return WeaponMeshComp.Get(); }
 	const FBattleAnimPoseSample& GetCurrentAnimSample() const { return AnimPlanner.GetCurrentSample(); }
@@ -217,4 +219,5 @@ private:
 	FBattleAnimPlanner AnimPlanner;
 	FLinearColor WeaponTint = FLinearColor(0.78f, 0.80f, 0.85f);
 	bool bUsingAnimSet = false;
+	bool bUseAuthoredMeshMaterials = false;
 };

@@ -231,7 +231,15 @@ void AFieldHeroCharacter::InitializeHeroVisuals()
 			PreloadedClips);
 		bUsingSkeletalAnim = (ActiveAnimInstance != nullptr);
 
-		FieldActorHelpers::PopulateMeshMaterialSlots(this, MeshComp, BaseMat, BodyTint, CharacterMaterials);
+		bUseAuthoredMeshMaterials = (LoadedHeroDef != nullptr && LoadedHeroDef->Visual.bUseAuthoredMeshMaterials);
+		if (bUseAuthoredMeshMaterials)
+		{
+			FieldActorHelpers::PopulateAuthoredMeshMaterialSlots(this, MeshComp, BaseMat, CharacterMaterials);
+		}
+		else
+		{
+			FieldActorHelpers::PopulateMeshMaterialSlots(this, MeshComp, BaseMat, BodyTint, CharacterMaterials);
+		}
 
 		if (bUsingSkeletalAnim)
 		{
@@ -260,6 +268,7 @@ void AFieldHeroCharacter::InitializeHeroVisuals()
 	else
 	{
 		bUsingSkeletalAnim = false;
+		bUseAuthoredMeshMaterials = false;
 		if (MeshComp)
 		{
 			MeshComp->SetVisibility(false);

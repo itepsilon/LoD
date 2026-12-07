@@ -43,6 +43,8 @@ public:
 	void SetBattleTransitionAlpha(float InAlpha);
 
 	bool IsUsingSkeletalAnim() const { return bUsingSkeletalAnim; }
+	bool IsUsingAuthoredMeshMaterials() const { return bUseAuthoredMeshMaterials; }
+	int32 GetCharacterMaterialCount() const { return CharacterMaterials.Num(); }
 	EBattleAnimCue GetActiveAnimCue() const { return ActiveAnimCue; }
 	USpringArmComponent* GetSpringArm() const { return SpringArm.Get(); }
 
@@ -127,6 +129,7 @@ private:
 
 	bool bVisualsInitialized = false;
 	bool bUsingSkeletalAnim = false;
+	bool bUseAuthoredMeshMaterials = false;
 	bool bUsingFallbackSigil = true;
 	bool bSprinting = false;
 	bool bMovementFrozen = false;

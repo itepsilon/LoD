@@ -178,6 +178,11 @@ void UCombatantDefinition::SetVisualWeapon(
 	AssignVisualWeapon(Visual, InWeaponMesh, InSocketName, InRelativeTransform, InWeaponTint);
 }
 
+void UCombatantDefinition::SetVisualUseAuthoredMeshMaterials(bool bInUseAuthored)
+{
+	Visual.bUseAuthoredMeshMaterials = bInUseAuthored;
+}
+
 FBossPhaseSpec FBossPhaseSpecDef::ToCore() const
 {
 	FBossPhaseSpec Core;
