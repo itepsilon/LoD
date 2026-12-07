@@ -72,6 +72,7 @@ UFieldInputConfig* UFieldInputConfig::Create(UObject* InOuter, const UAscendantI
 	Config->Move = MakeFieldHoldAction(Config, TEXT("IA_Field_Move"), EInputActionValueType::Axis2D);
 	Config->Move->AccumulationBehavior = EInputActionAccumulationBehavior::Cumulative;
 	Config->Look = MakeFieldHoldAction(Config, TEXT("IA_Field_Look"), EInputActionValueType::Axis2D);
+	Config->LookStick = MakeFieldHoldAction(Config, TEXT("IA_Field_LookStick"), EInputActionValueType::Axis2D);
 	Config->Sprint = MakeFieldHoldAction(Config, TEXT("IA_Field_Sprint"), EInputActionValueType::Boolean);
 
 	Config->Interact = MakeFieldPressedAction(Config, TEXT("IA_Field_Interact"));
@@ -108,9 +109,9 @@ UFieldInputConfig* UFieldInputConfig::Create(UObject* InOuter, const UAscendantI
 	AddNegateAll(ContextRef, ContextRef.MapKey(Config->Move, EKeys::Left));
 	AddRadialDeadZone(ContextRef, ContextRef.MapKey(Config->Move, EKeys::Gamepad_Left2D));
 
-	// Look: Mouse2D + Gamepad_Right2D
+	// Look: Mouse2D (per-frame pixel delta) + Gamepad_Right2D (continuous stick deflection via LookStick)
 	ContextRef.MapKey(Config->Look, EKeys::Mouse2D);
-	AddRadialDeadZone(ContextRef, ContextRef.MapKey(Config->Look, EKeys::Gamepad_Right2D));
+	AddRadialDeadZone(ContextRef, ContextRef.MapKey(Config->LookStick, EKeys::Gamepad_Right2D));
 
 	// Sprint: hold LeftShift / Gamepad_LeftShoulder
 	ContextRef.MapKey(Config->Sprint, EKeys::LeftShift);

@@ -36,6 +36,11 @@ public:
 	int32 GetStaircaseInstanceCount() const;
 	int32 GetBrazierLightCount() const;
 
+	const UInstancedStaticMeshComponent* GetWalkwaysHISM() const { return WalkwaysHISM.Get(); }
+	const UInstancedStaticMeshComponent* GetStaircasesHISM() const { return StaircasesHISM.Get(); }
+	const UInstancedStaticMeshComponent* GetBalustradesHISM() const { return BalustradesHISM.Get(); }
+	const UStaticMeshComponent* GetInnerDaisComp() const { return InnerDaisComp.Get(); }
+
 protected:
 	virtual void Tick(float DeltaSeconds) override;
 

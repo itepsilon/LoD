@@ -14,6 +14,7 @@
 #include "Field/FieldReliquaryActor.h"
 #include "Field/FieldSanctumLayout.h"
 #include "Field/FieldShrineActor.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Game/AscendantFieldGameMode.h"
 #include "Game/BattlePlayerController.h"
 #include "Game/FieldPlayerController.h"
@@ -243,6 +244,7 @@ void FFieldWorldLoopSpec::Define()
 
 		TestNotNull(TEXT("Move action valid"), Config->Move.Get());
 		TestNotNull(TEXT("Look action valid"), Config->Look.Get());
+		TestNotNull(TEXT("LookStick action valid"), Config->LookStick.Get());
 		TestNotNull(TEXT("Sprint action valid"), Config->Sprint.Get());
 		TestNotNull(TEXT("Interact action valid"), Config->Interact.Get());
 		TestNotNull(TEXT("OpenCamp action valid"), Config->OpenCamp.Get());
@@ -265,6 +267,30 @@ void FFieldWorldLoopSpec::Define()
 			TestEqual(TEXT("Look is Axis2D"), Config->Look->ValueType, EInputActionValueType::Axis2D);
 			TestTrue(TEXT("Look mapped in context"), Config->Context->HasMappingForInputAction(Config->Look));
 		}
+		if (Config->LookStick)
+		{
+			TestEqual(TEXT("LookStick is Axis2D"), Config->LookStick->ValueType, EInputActionValueType::Axis2D);
+			TestFalse(TEXT("LookStick does not consume input"), Config->LookStick->bConsumeInput);
+			TestTrue(TEXT("LookStick mapped in context"), Config->Context->HasMappingForInputAction(Config->LookStick));
+		}
+		bool bLookHasMouse2D = false;
+		bool bLookHasGamepadRight2D = false;
+		bool bLookStickHasGamepadRight2D = false;
+		for (const FEnhancedActionKeyMapping& Mapping : Config->Context->GetMappings())
+		{
+			if (Mapping.Action == Config->Look)
+			{
+				bLookHasMouse2D |= (Mapping.Key == EKeys::Mouse2D);
+				bLookHasGamepadRight2D |= (Mapping.Key == EKeys::Gamepad_Right2D);
+			}
+			else if (Mapping.Action == Config->LookStick)
+			{
+				bLookStickHasGamepadRight2D |= (Mapping.Key == EKeys::Gamepad_Right2D);
+			}
+		}
+		TestTrue(TEXT("Look maps Mouse2D"), bLookHasMouse2D);
+		TestFalse(TEXT("Look does not map Gamepad_Right2D"), bLookHasGamepadRight2D);
+		TestTrue(TEXT("LookStick maps Gamepad_Right2D"), bLookStickHasGamepadRight2D);
 		if (Config->Sprint)
 		{
 			TestEqual(TEXT("Sprint is Boolean"), Config->Sprint->ValueType, EInputActionValueType::Boolean);
@@ -658,6 +684,60 @@ void FFieldWorldLoopSpec::Define()
 		GI->Shutdown();
 		GEngine->DestroyWorldContext(World);
 		World->DestroyWorld(false);
+	});
+
+	It(TEXT("recovers Hero safely to Shrine spawn when falling below Z minus 200 out of bounds"), [this]()
+	{
+		FScopedFieldLoopWorld TestWorld;
+		if (!TestTrue(TEXT("Created out-of-bounds recovery world"), TestWorld.Create(TEXT(""))))
+		{
+			return;
+		}
+
+		UAscendantCampaignSubsystem* Sub = TestWorld.GameInstance->GetSubsystem<UAscendantCampaignSubsystem>();
+		if (!TestNotNull(TEXT("CampaignSubsystem valid"), Sub))
+		{
+			return;
+		}
+		Sub->InitializeWithDefinition(MakeFieldLoopCampaign());
+
+		AFieldPlayerController* PC = TestWorld.World->SpawnActor<AFieldPlayerController>();
+		AFieldHeroCharacter* Hero = TestWorld.World->SpawnActor<AFieldHeroCharacter>(
+			FFieldSanctumLayout::GetShrineSpawnLocation(),
+			FRotator::ZeroRotator);
+		if (!TestNotNull(TEXT("FieldPlayerController spawned"), PC) || !TestNotNull(TEXT("FieldHeroCharacter spawned"), Hero))
+		{
+			return;
+		}
+		PC->Possess(Hero);
+
+		// Build Threat in OuterSteps before falling out of bounds
+		const FVector OuterStepsPos(4000.0, 0.0, 240.0);
+		Hero->SetActorLocation(OuterStepsPos);
+		PC->AdvanceFieldSimulationForTesting(0.033f);
+		Hero->SetActorLocation(OuterStepsPos + FVector(900.0, 0.0, 0.0));
+		PC->AdvanceFieldSimulationForTesting(0.10f);
+		TestTrue(TEXT("Threat accumulated before falling out of bounds"), PC->GetThreatModel().GetThreatMeter() > 0.1f);
+
+		// Drop Hero below Z = -200 (e.g. off the Inner Sanctum Dais rim) with downward velocity
+		if (UCharacterMovementComponent* MoveComp = Hero->GetCharacterMovement())
+		{
+			MoveComp->Velocity = FVector(120.0, 0.0, -850.0);
+		}
+		Hero->SetActorLocation(FVector(12200.0, 1600.0, -250.0));
+		PC->AdvanceFieldSimulationForTesting(0.033f);
+
+		TestTrue(
+			TEXT("Out-of-bounds Hero recovered to Shrine spawn location"),
+			Hero->GetActorLocation().Equals(FFieldSanctumLayout::GetShrineSpawnLocation(), 1.0));
+		if (const UCharacterMovementComponent* MoveComp = Hero->GetCharacterMovement())
+		{
+			TestTrue(TEXT("Recovered Hero velocity stopped"), MoveComp->Velocity.IsNearlyZero());
+		}
+		TestNearlyEqual(TEXT("Recovered Hero Threat reset to zero"), PC->GetThreatModel().GetThreatMeter(), 0.0f, 0.001f);
+		TestEqual(TEXT("Recovered Hero Threat tier is Safe"), PC->GetThreatModel().GetTier(), EFieldThreatTier::Safe);
+		TestTrue(TEXT("Recovered Hero has post-recovery grace period"), PC->GetThreatModel().IsInGracePeriod());
+		TestNearlyEqual(TEXT("Recovered Hero grace is 1 second"), PC->GetThreatModel().GetGraceRemainingSeconds(), 1.0f, 0.05f);
 	});
 }
 

@@ -10,6 +10,10 @@
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Game/AscendantBattleGameMode.h"
+#include "Game/AscendantFieldGameMode.h"
+#include "GameFramework/WorldSettings.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "LevelSequence.h"
 #include "Materials/MaterialInterface.h"
@@ -559,10 +563,30 @@ void FBattleContentSpec::Define()
 		}
 	});
 
-	It(TEXT("loads L_SanctumApproach map L_BattleArena map and all four Nanite SM_Field meshes"), [this]()
+	It(TEXT("loads L_SanctumApproach map L_BattleArena map and all walkable blocking Nanite meshes"), [this]()
 	{
 		TestTrue(TEXT("L_SanctumApproach package exists"), FPackageName::DoesPackageExist(TEXT("/Game/Maps/L_SanctumApproach")));
 		TestTrue(TEXT("L_BattleArena package exists"), FPackageName::DoesPackageExist(TEXT("/Game/Maps/L_BattleArena")));
+
+		const UWorld* SanctumWorld = LoadObject<UWorld>(nullptr, TEXT("/Game/Maps/L_SanctumApproach.L_SanctumApproach"));
+		if (TestNotNull(TEXT("L_SanctumApproach UWorld loaded"), SanctumWorld)
+			&& TestNotNull(TEXT("L_SanctumApproach WorldSettings valid"), SanctumWorld->GetWorldSettings()))
+		{
+			TestEqual<UClass*>(
+				TEXT("L_SanctumApproach DefaultGameMode is AAscendantFieldGameMode"),
+				SanctumWorld->GetWorldSettings()->DefaultGameMode.Get(),
+				AAscendantFieldGameMode::StaticClass());
+		}
+
+		const UWorld* ArenaWorld = LoadObject<UWorld>(nullptr, TEXT("/Game/Maps/L_BattleArena.L_BattleArena"));
+		if (TestNotNull(TEXT("L_BattleArena UWorld loaded"), ArenaWorld)
+			&& TestNotNull(TEXT("L_BattleArena WorldSettings valid"), ArenaWorld->GetWorldSettings()))
+		{
+			TestEqual<UClass*>(
+				TEXT("L_BattleArena DefaultGameMode is AAscendantBattleGameMode"),
+				ArenaWorld->GetWorldSettings()->DefaultGameMode.Get(),
+				AAscendantBattleGameMode::StaticClass());
+		}
 
 		const TCHAR* FieldMeshPaths[] = {
 			TEXT("/Game/Environment/AstralSanctum/SM_Field_Walkway.SM_Field_Walkway"),
@@ -570,24 +594,35 @@ void FBattleContentSpec::Define()
 			TEXT("/Game/Environment/AstralSanctum/SM_Field_Reliquary.SM_Field_Reliquary"),
 			TEXT("/Game/Environment/AstralSanctum/SM_Field_ThreatSigil.SM_Field_ThreatSigil")
 		};
-		for (int32 Idx = 0; Idx < static_cast<int32>(UE_ARRAY_COUNT(FieldMeshPaths)); ++Idx)
+		for (const TCHAR* MeshPath : FieldMeshPaths)
 		{
-			const TCHAR* MeshPath = FieldMeshPaths[Idx];
 			const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, MeshPath);
 			if (TestNotNull(FString::Printf(TEXT("Field mesh loaded: %s"), MeshPath), Mesh))
 			{
 				TestTrue(FString::Printf(TEXT("Field mesh has valid render data: %s"), MeshPath), Mesh->GetRenderData() != nullptr);
 				TestTrue(FString::Printf(TEXT("Field mesh has Nanite enabled: %s"), MeshPath), Mesh->GetNaniteSettings().bEnabled);
-				if (Idx <= 1)
+			}
+		}
+
+		const TCHAR* ComplexCollisionMeshPaths[] = {
+			TEXT("/Game/Environment/AstralSanctum/SM_Field_Walkway.SM_Field_Walkway"),
+			TEXT("/Game/Environment/AstralSanctum/SM_Field_Staircase.SM_Field_Staircase"),
+			TEXT("/Game/Environment/AstralSanctum/SM_Field_Reliquary.SM_Field_Reliquary"),
+			TEXT("/Game/Environment/AstralSanctum/SM_Arena_Dais.SM_Arena_Dais"),
+			TEXT("/Game/Environment/AstralSanctum/SM_Arena_Balustrade.SM_Arena_Balustrade")
+		};
+		for (const TCHAR* MeshPath : ComplexCollisionMeshPaths)
+		{
+			const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, MeshPath);
+			if (TestNotNull(FString::Printf(TEXT("Collision mesh loaded: %s"), MeshPath), Mesh))
+			{
+				const UBodySetup* BodySetup = Mesh->GetBodySetup();
+				if (TestNotNull(FString::Printf(TEXT("Collision mesh has BodySetup: %s"), MeshPath), BodySetup))
 				{
-					const UBodySetup* BodySetup = Mesh->GetBodySetup();
-					if (TestNotNull(FString::Printf(TEXT("Field mesh has BodySetup: %s"), MeshPath), BodySetup))
-					{
-						TestEqual(
-							FString::Printf(TEXT("Field mesh uses complex collision as simple: %s"), MeshPath),
-							BodySetup->CollisionTraceFlag,
-							ECollisionTraceFlag::CTF_UseComplexAsSimple);
-					}
+					TestEqual(
+						FString::Printf(TEXT("Mesh uses complex collision as simple: %s"), MeshPath),
+						BodySetup->CollisionTraceFlag,
+						ECollisionTraceFlag::CTF_UseComplexAsSimple);
 				}
 			}
 		}

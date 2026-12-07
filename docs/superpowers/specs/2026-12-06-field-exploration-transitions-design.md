@@ -13,7 +13,7 @@ Transform **Ascendant** from a battle-arena-only campaign loop into a playable t
 
 1. **Playable 3D Sanctum Approach (`L_SanctumApproach`):** Players start in a dramatic three-terrace Lumen/Nanite astral ruin promenade (`Sanctuary Forecourt` → `Outer Steps` → `Shattered Colonnade` → `Inner Sanctum Dais`) controlling **Rhen** in third-person with smooth orbit camera, sprint, and zero-`AnimBlueprint` C++ skeletal animation (`Anim_Idle` ↔ `Anim_RunForward`).
 2. **Hybrid Encounter Design (Visible Milestone Guardians + Overhead Threat Sigil):**
-   - **3 Visible Milestone Guardians** stationed on escalating Sanctum terraces (`Ashen Sentinel`, `Obsidian Juggernaut`, `Astral Archon`) provide unmistakable 3D world landmarks and tactical approach/avoidance.
+   - **3 Visible Milestone Guardians** stationed on escalating Sanctum terraces (`Husk Sentry`, `Obsidian Juggernaut`, `Astral Archon`) provide unmistakable 3D world landmarks and tactical approach/avoidance.
    - **Overhead Threat Sigil** floating above Rhen's head (and mirrored in an accessible HUD badge) escalates deterministically with walking distance inside hostile terraces (`Safe` → `Low` Sapphire → `Rising` Amber → `Imminent` Pulsing Crimson) to trigger roaming Sanctum skirmishes for XP & Chain Strike Mastery farming.
 3. **Meaningful Exploration Interactables:**
    - **Sanctum Rest Shrine** in the safe Forecourt (full 100% HP recovery, Threat Sigil reset, and quick Camp/Save access).
@@ -108,7 +108,7 @@ A deterministic, `UObject`-free layout builder describing the ~140 m north-south
     2. `Reliquary_Colonnade` at `(4900, 880, 240)` → `2× CinderDraught`
     3. `Reliquary_Overlook` at `(9300, -840, 480)` → `1× StarwellElixir`, `1× DawnsparkBalm`
   - **3 Visible Milestone Guardians:**
-    1. `Guardian_OuterSteps` (`EncounterIndex = 0`, `DA_Enemy_AshenSentinel`, `SKM_Humanoid` + `SM_Weapon_Broadblade`): patrols between `(5100, -340, 240)` and `(5100, +340, 240)`.
+    1. `Guardian_OuterSteps` (`EncounterIndex = 0`, `DA_Enemy_HuskSentry`, `SKM_Humanoid`): patrols between `(5100, -340, 240)` and `(5100, +340, 240)`.
     2. `Guardian_ColonnadeWardens` (`EncounterIndex = 1`, `DA_Enemy_ObsidianJuggernaut`, `SKM_Brute`): patrols between `(9150, -280, 480)` and `(9150, +280, 480)`.
     3. `Guardian_AstralVanguard` (`EncounterIndex = 2`, `DA_Enemy_AstralArchon`, `SKM_Wisp`): patrols between `(12200, -320, 480)` and `(12200, +320, 480)`.
   - **Architectural Framing:** Reuses `SM_Arena_Column`, `SM_Arena_BrokenArch`, `SM_Arena_Balustrade`, `SM_Arena_Brazier`, `SM_Arena_Monolith`, `SM_Arena_Dais`, and `SM_Arena_RuneRing` via `UInstancedStaticMeshComponent`s, plus full Lumen directional sun, sky light, sky atmosphere, exponential height fog, warm brazier point lights, and an unbound post-process volume tuned to match the Astral Sanctum twilight aesthetic.

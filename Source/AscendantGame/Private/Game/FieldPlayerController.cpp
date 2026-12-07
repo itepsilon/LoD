@@ -216,6 +216,7 @@ void AFieldPlayerController::SetupInputComponent()
 
 	EnhancedInput->BindAction(InputConfig->Move, ETriggerEvent::Triggered, this, &AFieldPlayerController::OnMove);
 	EnhancedInput->BindAction(InputConfig->Look, ETriggerEvent::Triggered, this, &AFieldPlayerController::OnLook);
+	EnhancedInput->BindAction(InputConfig->LookStick, ETriggerEvent::Triggered, this, &AFieldPlayerController::OnLookStick);
 	EnhancedInput->BindAction(InputConfig->Sprint, ETriggerEvent::Started, this, &AFieldPlayerController::OnSprintStarted);
 	EnhancedInput->BindAction(InputConfig->Sprint, ETriggerEvent::Completed, this, &AFieldPlayerController::OnSprintEnded);
 	EnhancedInput->BindAction(InputConfig->Sprint, ETriggerEvent::Canceled, this, &AFieldPlayerController::OnSprintEnded);
@@ -543,6 +544,19 @@ void AFieldPlayerController::StepFieldWorld(float InDeltaSeconds)
 	}
 
 	const FVector HeroLoc = Hero->GetActorLocation();
+	if (HeroLoc.Z < -200.0 || !FFieldSanctumLayout::IsLocationWithinPlayableBounds(HeroLoc))
+	{
+		const FVector ShrineSpawnLoc = FFieldSanctumLayout::GetShrineSpawnLocation();
+		TeleportControlledHero(ShrineSpawnLoc, FFieldSanctumLayout::GetShrineSpawnYaw());
+		ApplyZoneAndResetThreat(ShrineSpawnLoc, 0.0f, 1.0f);
+		NearestInteractable = nullptr;
+		if (HUDWidget)
+		{
+			HUDWidget->SetInteractPrompt(FText::GetEmpty(), false);
+		}
+		return;
+	}
+
 	const FFieldSanctumPlacement& Layout = ResolveLayout();
 	const int32 ZoneIdx = FFieldSanctumLayout::FindZoneAtLocation(Layout, HeroLoc);
 	if (Layout.Zones.IsValidIndex(ZoneIdx))
@@ -1013,6 +1027,47 @@ void AFieldPlayerController::ExecuteCampAction(const FBattleCampAction& InAction
 	}
 }
 
+void AFieldPlayerController::TeleportControlledHero(const FVector& InLocation, float InYaw)
+{
+	if (APawn* ControlledPawn = GetPawn())
+	{
+		ControlledPawn->SetActorLocationAndRotation(
+			InLocation,
+			FRotator(0.0, InYaw, 0.0),
+			false,
+			nullptr,
+			ETeleportType::TeleportPhysics);
+		if (ACharacter* Char = Cast<ACharacter>(ControlledPawn))
+		{
+			if (UCharacterMovementComponent* MoveComp = Char->GetCharacterMovement())
+			{
+				MoveComp->StopMovementImmediately();
+			}
+		}
+		SetControlRotation(FRotator(-10.0, InYaw, 0.0));
+		PrevHeroLocation = ControlledPawn->GetActorLocation();
+		bHasPrevHeroLocation = true;
+	}
+	else
+	{
+		bHasPrevHeroLocation = false;
+	}
+}
+
+void AFieldPlayerController::ApplyZoneAndResetThreat(const FVector& InLocation, float InThreatMeter, float InGraceSeconds)
+{
+	const FFieldSanctumPlacement& Layout = ResolveLayout();
+	const int32 ZoneIdx = FFieldSanctumLayout::FindZoneAtLocation(Layout, InLocation);
+	if (Layout.Zones.IsValidIndex(ZoneIdx))
+	{
+		const FFieldZoneSpec& Zone = Layout.Zones[ZoneIdx];
+		ThreatModel.SetZone(ZoneIdx, Zone.bHostile, Zone.ThreatTriggerDistanceCm);
+	}
+	ThreatModel.Reset(InThreatMeter, InGraceSeconds);
+
+	SyncFieldHudAndHeroState();
+}
+
 void AFieldPlayerController::ApplyLoadedFieldStateAfterCampChange()
 {
 	const UAscendantCampaignSubsystem* Sub = GetCampaignSubsystem();
@@ -1034,29 +1089,7 @@ void AFieldPlayerController::ApplyLoadedFieldStateAfterCampChange()
 		LoadedThreat = FieldState.ThreatMeter;
 	}
 
-	if (APawn* ControlledPawn = GetPawn())
-	{
-		ControlledPawn->SetActorLocationAndRotation(
-			TargetLoc,
-			FRotator(0.0, TargetYaw, 0.0),
-			false,
-			nullptr,
-			ETeleportType::TeleportPhysics);
-		if (ACharacter* Char = Cast<ACharacter>(ControlledPawn))
-		{
-			if (UCharacterMovementComponent* MoveComp = Char->GetCharacterMovement())
-			{
-				MoveComp->StopMovementImmediately();
-			}
-		}
-		SetControlRotation(FRotator(-10.0, TargetYaw, 0.0));
-		PrevHeroLocation = ControlledPawn->GetActorLocation();
-		bHasPrevHeroLocation = true;
-	}
-	else
-	{
-		bHasPrevHeroLocation = false;
-	}
+	TeleportControlledHero(TargetLoc, TargetYaw);
 
 	if (World)
 	{
@@ -1066,16 +1099,7 @@ void AFieldPlayerController::ApplyLoadedFieldStateAfterCampChange()
 		}
 	}
 
-	const FFieldSanctumPlacement& Layout = ResolveLayout();
-	const int32 ZoneIdx = FFieldSanctumLayout::FindZoneAtLocation(Layout, TargetLoc);
-	if (Layout.Zones.IsValidIndex(ZoneIdx))
-	{
-		const FFieldZoneSpec& Zone = Layout.Zones[ZoneIdx];
-		ThreatModel.SetZone(ZoneIdx, Zone.bHostile, Zone.ThreatTriggerDistanceCm);
-	}
-	ThreatModel.Reset(LoadedThreat, 1.0f);
-
-	SyncFieldHudAndHeroState();
+	ApplyZoneAndResetThreat(TargetLoc, LoadedThreat, 1.0f);
 }
 
 void AFieldPlayerController::OpenOptionsModal()
@@ -1598,6 +1622,27 @@ void AFieldPlayerController::OnLook(const FInputActionValue& InValue)
 		AddYawInput(LookAxis.X);
 		AddPitchInput(LookAxis.Y);
 	}
+}
+
+void AFieldPlayerController::OnLookStick(const FInputActionValue& InValue)
+{
+	if (ActiveModal != EActiveModal::None || bBattleTransitionActive)
+	{
+		return;
+	}
+	const FVector2D StickAxis = InValue.Get<FVector2D>();
+	if (StickAxis.IsNearlyZero())
+	{
+		return;
+	}
+	const UWorld* World = GetWorld();
+	const float DeltaTime = World ? FMath::Max(0.0f, World->GetDeltaSeconds()) : 0.0f;
+	if (DeltaTime <= 0.0f)
+	{
+		return;
+	}
+	AddYawInput(StickAxis.X * DeltaTime * StickLookYawRate);
+	AddPitchInput(StickAxis.Y * DeltaTime * StickLookPitchRate);
 }
 
 void AFieldPlayerController::OnSprintStarted()

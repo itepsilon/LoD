@@ -780,18 +780,24 @@ def seed_arena_environment(arena_mats: dict[str, unreal.Material] | None = None)
     trim = arena_mats["M_Arena_TrimGold"]
     rune = arena_mats["M_Arena_RuneEmissive"]
 
-    slot_recipes: dict[str, list[unreal.Material]] = {
-        "SM_Arena_Dais": [stone],
-        "SM_Arena_RuneRing": [rune],
-        "SM_Arena_Column": [stone],
-        "SM_Arena_BrokenArch": [trim],
-        "SM_Arena_Balustrade": [stone],
-        "SM_Arena_Brazier": [stone, rune],
-        "SM_Arena_Monolith": [stone, rune],
+    slot_recipes: dict[str, tuple[list[unreal.Material], bool]] = {
+        "SM_Arena_Dais": ([stone], True),
+        "SM_Arena_RuneRing": ([rune], False),
+        "SM_Arena_Column": ([stone], False),
+        "SM_Arena_BrokenArch": ([trim], False),
+        "SM_Arena_Balustrade": ([stone], True),
+        "SM_Arena_Brazier": ([stone, rune], False),
+        "SM_Arena_Monolith": ([stone, rune], False),
     }
     meshes: dict[str, unreal.StaticMesh] = {}
     for key in synth_battle_arena.ARENA_MESH_KEYS:
-        meshes[key] = import_arena_mesh(key, glb_paths[key], slot_recipes[key])
+        slot_mats, use_complex = slot_recipes[key]
+        meshes[key] = import_arena_mesh(
+            key,
+            glb_paths[key],
+            slot_mats,
+            use_complex_as_simple=use_complex,
+        )
 
     arena_theme = load_or_create_data_asset(
         "/Game/Battle/Environment",
@@ -823,7 +829,7 @@ def seed_field_props(arena_mats: dict[str, unreal.Material]) -> dict[str, unreal
     slot_recipes: dict[str, tuple[list[unreal.Material], bool]] = {
         "SM_Field_Walkway": ([stone, trim], True),
         "SM_Field_Staircase": ([stone, trim], True),
-        "SM_Field_Reliquary": ([stone, rune], False),
+        "SM_Field_Reliquary": ([stone, rune], True),
         "SM_Field_ThreatSigil": ([rune], False),
     }
     meshes: dict[str, unreal.StaticMesh] = {}

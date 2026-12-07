@@ -142,7 +142,7 @@ FFieldSanctumPlacement FFieldSanctumLayout::BuildSanctumApproach()
 			TEXT("Guardian_OuterSteps"),
 			TEXT("OuterSteps"),
 			0,
-			TEXT("/Game/Battle/Enemies/DA_Enemy_AshenSentinel.DA_Enemy_AshenSentinel"),
+			TEXT("/Game/Battle/Enemies/DA_Enemy_HuskSentry.DA_Enemy_HuskSentry"),
 			FVector(5100.0, -340.0, 240.0),
 			FVector(5100.0, 340.0, 240.0),
 			155.0f,

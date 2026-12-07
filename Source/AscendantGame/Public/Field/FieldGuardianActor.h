@@ -46,6 +46,8 @@ public:
 	FName GetGuardianId() const { return Spec.GuardianId; }
 	int32 GetEncounterIndex() const { return Spec.EncounterIndex; }
 	FText GetDisplayName() const { return DisplayName; }
+	bool IsUsingSkeletalAnim() const { return bUsingSkeletalAnim; }
+	USkeletalMesh* GetResolvedSkeletalMesh() const { return LoadedSkeletalMesh.Get(); }
 
 	virtual FText GetInteractPrompt() const override;
 	virtual bool CanInteract() const override;

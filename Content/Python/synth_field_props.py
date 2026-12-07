@@ -32,7 +32,7 @@ def _add_extruded_x_segment(
 ) -> None:
     """Add a closed convex hexahedral prism along X with linear bottom/top Z profiles."""
     # Bottom face
-    b_norm = (zb0 - zb1, 0.0, -(x1 - x0))
+    b_norm = (zb1 - zb0, 0.0, -(x1 - x0))
     mb.add_face_ue(
         [(x0, y0, zb0), (x1, y0, zb1), (x1, y1, zb1), (x0, y1, zb0)],
         b_norm,

@@ -21,6 +21,17 @@ namespace
 	constexpr int32 InitialBrazierLightPoolSize = 16;
 	constexpr float FieldBrazierAttenuationRadius = 920.0f;
 
+	void EnableStaticBlockingCollision(UMeshComponent* MeshComp)
+	{
+		if (!MeshComp)
+		{
+			return;
+		}
+		MeshComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		MeshComp->SetCollisionObjectType(ECC_WorldStatic);
+		MeshComp->SetCollisionResponseToAllChannels(ECR_Block);
+	}
+
 	void AssignStageSlotMaterials(
 		UMeshComponent* MeshComp,
 		UStaticMesh* Mesh,
@@ -95,9 +106,7 @@ AFieldSanctumStage::AFieldSanctumStage()
 		Comp->SetupAttachment(SceneRoot);
 		if (bCollision)
 		{
-			Comp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-			Comp->SetCollisionObjectType(ECC_WorldStatic);
-			Comp->SetCollisionResponseToAllChannels(ECR_Block);
+			EnableStaticBlockingCollision(Comp);
 		}
 		else
 		{
@@ -111,15 +120,13 @@ AFieldSanctumStage::AFieldSanctumStage()
 	StaircasesHISM = InitHISM(TEXT("StaircasesHISM"), true);
 	ColumnsHISM = InitHISM(TEXT("ColumnsHISM"), false);
 	BrokenArchesHISM = InitHISM(TEXT("BrokenArchesHISM"), false);
-	BalustradesHISM = InitHISM(TEXT("BalustradesHISM"), false);
+	BalustradesHISM = InitHISM(TEXT("BalustradesHISM"), true);
 	BraziersHISM = InitHISM(TEXT("BraziersHISM"), false);
 	MonolithsHISM = InitHISM(TEXT("MonolithsHISM"), false);
 
 	InnerDaisComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("InnerDaisComp"));
 	InnerDaisComp->SetupAttachment(SceneRoot);
-	InnerDaisComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-	InnerDaisComp->SetCollisionObjectType(ECC_WorldStatic);
-	InnerDaisComp->SetCollisionResponseToAllChannels(ECR_Block);
+	EnableStaticBlockingCollision(InnerDaisComp);
 	InnerDaisComp->SetVisibility(false);
 
 	InnerRuneRingComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("InnerRuneRingComp"));

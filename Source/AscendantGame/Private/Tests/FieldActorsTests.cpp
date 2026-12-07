@@ -1,3 +1,6 @@
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/GameInstance.h"
@@ -112,6 +115,20 @@ void FFieldActorsSpec::Define()
 		TestEqual(TEXT("Stage staircase instances match layout"), Stage->GetStaircaseInstanceCount(), Placement.Staircases.Num());
 		TestTrue(TEXT("Stage created brazier lights"), Stage->GetBrazierLightCount() > 0);
 
+		auto VerifyBlockingCollision = [this](const TCHAR* Label, const UPrimitiveComponent* Comp)
+		{
+			if (TestNotNull(Label, Comp))
+			{
+				TestEqual(FString::Printf(TEXT("%s has QueryAndPhysics collision"), Label), Comp->GetCollisionEnabled(), ECollisionEnabled::QueryAndPhysics);
+				TestEqual(FString::Printf(TEXT("%s uses WorldStatic object type"), Label), Comp->GetCollisionObjectType(), ECC_WorldStatic);
+				TestEqual(FString::Printf(TEXT("%s blocks Pawn channel"), Label), Comp->GetCollisionResponseToChannel(ECC_Pawn), ECR_Block);
+			}
+		};
+		VerifyBlockingCollision(TEXT("WalkwaysHISM"), Stage->GetWalkwaysHISM());
+		VerifyBlockingCollision(TEXT("StaircasesHISM"), Stage->GetStaircasesHISM());
+		VerifyBlockingCollision(TEXT("BalustradesHISM"), Stage->GetBalustradesHISM());
+		VerifyBlockingCollision(TEXT("InnerDaisComp"), Stage->GetInnerDaisComp());
+
 		AFieldHeroCharacter* Hero = TestWorld.World->SpawnActor<AFieldHeroCharacter>(
 			FFieldSanctumLayout::GetShrineSpawnLocation(),
 			FRotator(0.0, FFieldSanctumLayout::GetShrineSpawnYaw(), 0.0));
@@ -119,6 +136,7 @@ void FFieldActorsSpec::Define()
 		{
 			return;
 		}
+		TestTrue(TEXT("Hero uses skeletal animation rig"), Hero->IsUsingSkeletalAnim());
 
 		TestNearlyEqual(TEXT("Default walk speed is 420"), Hero->GetCharacterMovement()->MaxWalkSpeed, 420.0f, 0.1f);
 		Hero->SetSprinting(true);
@@ -172,6 +190,38 @@ void FFieldActorsSpec::Define()
 		bTriggered = false;
 		Guardian->UpdateAlertAndPatrol(0.1f, Guardian->GetActorLocation(), true, bTriggered);
 		TestFalse(TEXT("Defeated guardian never triggers engage"), bTriggered);
+
+		TestEqual(TEXT("Sanctum layout defines 3 milestone guardians"), Placement.Guardians.Num(), 3);
+		const TCHAR* ExpectedGuardianNames[3] = {
+			TEXT("Husk Sentry"),
+			TEXT("Obsidian Juggernaut"),
+			TEXT("Astral Archon")
+		};
+		for (int32 Idx = 0; Idx < Placement.Guardians.Num(); ++Idx)
+		{
+			const FFieldGuardianSpec& Spec = Placement.Guardians[Idx];
+			AFieldGuardianActor* CheckedGuardian = TestWorld.World->SpawnActor<AFieldGuardianActor>(Spec.PatrolStart, FRotator::ZeroRotator);
+			if (!TestNotNull(FString::Printf(TEXT("Guardian %d spawned"), Idx), CheckedGuardian))
+			{
+				continue;
+			}
+			CheckedGuardian->InitializeGuardian(Spec, false, true);
+			TestNotNull(FString::Printf(TEXT("Guardian %d resolved skeletal rig"), Idx), CheckedGuardian->GetResolvedSkeletalMesh());
+			TestTrue(FString::Printf(TEXT("Guardian %d uses skeletal anim"), Idx), CheckedGuardian->IsUsingSkeletalAnim());
+			TestFalse(FString::Printf(TEXT("Guardian %d DisplayName non-empty"), Idx), CheckedGuardian->GetDisplayName().IsEmpty());
+			TestNotEqual(
+				FString::Printf(TEXT("Guardian %d DisplayName did not fall back to Outer Steps"), Idx),
+				CheckedGuardian->GetDisplayName().ToString(),
+				FString(TEXT("Outer Steps")));
+			if (Idx < static_cast<int32>(UE_ARRAY_COUNT(ExpectedGuardianNames)))
+			{
+				TestEqual(
+					FString::Printf(TEXT("Guardian %d DisplayName matches enemy asset"), Idx),
+					CheckedGuardian->GetDisplayName().ToString(),
+					FString(ExpectedGuardianNames[Idx]));
+			}
+			CheckedGuardian->Destroy();
+		}
 
 		TestWorld.Tick(0.033f);
 	});

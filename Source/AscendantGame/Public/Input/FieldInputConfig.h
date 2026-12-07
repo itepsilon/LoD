@@ -27,6 +27,9 @@ public:
 	TObjectPtr<UInputAction> Look;
 
 	UPROPERTY()
+	TObjectPtr<UInputAction> LookStick;
+
+	UPROPERTY()
 	TObjectPtr<UInputAction> Sprint;
 
 	UPROPERTY()

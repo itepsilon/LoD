@@ -80,6 +80,8 @@ private:
 	static constexpr float ArrivalFadeDurationSeconds = 0.35f;
 	static constexpr double InteractRangeCm = 260.0;
 	static constexpr double InteractMaxZDeltaCm = 240.0;
+	static constexpr float StickLookYawRate = 55.0f;
+	static constexpr float StickLookPitchRate = 40.0f;
 
 	void EnsureInputConfig();
 	void EnsureHUD();
@@ -89,6 +91,8 @@ private:
 	const FFieldSanctumPlacement& ResolveLayout();
 
 	void StepFieldWorld(float InDeltaSeconds);
+	void TeleportControlledHero(const FVector& InLocation, float InYaw);
+	void ApplyZoneAndResetThreat(const FVector& InLocation, float InThreatMeter, float InGraceSeconds);
 	void SyncFieldHudAndHeroState();
 	void SetWorldPausedForModalOrTransition(bool bInPaused);
 	AActor* FindNearestInteractableActor(const FVector& InHeroLocation) const;
@@ -122,6 +126,7 @@ private:
 
 	void OnMove(const FInputActionValue& InValue);
 	void OnLook(const FInputActionValue& InValue);
+	void OnLookStick(const FInputActionValue& InValue);
 	void OnSprintStarted();
 	void OnSprintEnded();
 	void OnInteractInput();
