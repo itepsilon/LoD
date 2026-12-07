@@ -18,9 +18,14 @@
  *  AscendedStrikeBegan  Source = hero, Target = enemy, Amount = max presses
  *  DialJudged           Source = hero, Target = enemy, Index = press index, bFlag = hit
  *  AscendedStrikeEnded  Source = hero, Target = enemy, Amount = hits
- *  DamageDealt          Source = attacker, Target = victim, Amount = damage
+ *  DamageDealt          Source = attacker, Target = victim, Amount = damage, Element, Affinity
  *  Healed               Source = healer, Target = healed, Amount = HP restored
  *  SpiritChanged        Source = hero, Amount = new Spirit value
+ *  MPChanged            Source = hero, Amount = new MP value
+ *  SpellCast            Source = hero, Target = target combatant (or INDEX_NONE for AoE), Amount = MP cost, Index = spell index, Element
+ *  StatusApplied        Source = applier, Target = recipient, Amount = turns granted, Index = (int32)EBattleStatus
+ *  StatusTicked         Source = combatant, Target = combatant, Amount = tick amount, Index = (int32)EBattleStatus, Element, Affinity
+ *  StatusExpired        Source = combatant, Target = combatant, Index = (int32)EBattleStatus
  *  Defended             Source = hero
  *  ItemUsed             Source = user, Target = target combatant (or INDEX_NONE for PartyHealHP), Index = item catalog index
  *  Revived              Source = user, Target = revived combatant, Amount = HP restored
@@ -48,6 +53,11 @@ enum class EBattleEventType : uint8
 	DamageDealt,
 	Healed,
 	SpiritChanged,
+	MPChanged,
+	SpellCast,
+	StatusApplied,
+	StatusTicked,
+	StatusExpired,
 	Defended,
 	ItemUsed,
 	Revived,
@@ -67,4 +77,6 @@ struct FBattleEvent
 	EBeatResult BeatResult = EBeatResult::Miss;
 	bool bFlag = false;
 	int32 Index = INDEX_NONE;
+	EBattleElement Element = EBattleElement::None;
+	EAffinityResult Affinity = EAffinityResult::Neutral;
 };

@@ -34,6 +34,9 @@ struct FAscendantSavedHeroState
 	int32 CurrentHP = 1;
 
 	UPROPERTY()
+	int32 CurrentMP = -1;
+
+	UPROPERTY()
 	int32 CurrentSpirit = 0;
 
 	UPROPERTY()
@@ -61,7 +64,7 @@ class ASCENDANTGAME_API UAscendantSaveGame : public USaveGame
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 CurrentSaveVersion = 2;
+	static constexpr int32 CurrentSaveVersion = 3;
 
 	UPROPERTY()
 	int32 SaveVersion = CurrentSaveVersion;

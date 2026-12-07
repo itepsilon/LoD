@@ -48,12 +48,15 @@ public:
 
 	bool IsAuraActive(int32 InCombatantIndex, EBattleVfxCue InAuraCue) const;
 
+	static FLinearColor ColorForElement(EBattleElement InElement);
+
 private:
 	static uint8 AuraBit(EBattleVfxCue InAuraCue);
 	static FRotator OrientationFromTo(const FVector& From, const FVector& To);
 	static FBattleVfxCombatantAnchor SafeAnchor(TConstArrayView<FBattleVfxCombatantAnchor> InAnchors, int32 InIndex);
 
 	void EnsureCapacity(int32 InCombatantIndex);
+	bool IsPresentedAlive(int32 InCombatantIndex, const FBattleSimulation& InSim) const;
 	void SetAuraState(
 		int32 InCombatantIndex,
 		EBattleVfxCue InAuraCue,
@@ -63,5 +66,6 @@ private:
 	void ClearAllAurasForCombatant(int32 InCombatantIndex, TArray<FBattleAuraChange>& OutAuraChanges);
 
 	TArray<uint8> ActiveAuraMasks;
+	TArray<bool> PresentedAlive;
 	bool bPendingCounterRetaliation = false;
 };

@@ -88,8 +88,8 @@ int32 UBattleChainRingWidget::NativePaint(
 
 	// Draw prompt caption above the ring
 	const FPaintGeometry PromptTextGeo = AllottedGeometry.ToPaintGeometry(
-		FVector2f(160.0f, 26.0f),
-		FSlateLayoutTransform(FVector2f(Center.X - 42.0f, 8.0f)));
+		FVector2f(260.0f, 26.0f),
+		FSlateLayoutTransform(FVector2f(Center.X - 104.0f, 6.0f)));
 	FSlateDrawElement::MakeText(
 		OutDrawElements,
 		LabelLayer,

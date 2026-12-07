@@ -27,21 +27,42 @@ enum class ECommandResult : uint8
 	InvalidTarget,
 	InvalidItem,
 	SpiritNotFull,
-	AlreadyAscended
+	AlreadyAscended,
+	NotAscended,
+	InvalidSpell,
+	InsufficientMP
 };
 
 struct FCombatantState
 {
 	FCombatantSetup Setup;
 	int32 HP = 0;
+	int32 MP = 0;
 	int32 Spirit = 0;
 	bool bDefending = false;
 	int32 AscendedTurnsRemaining = 0;
 	int32 BuffTurnsRemaining = 0;
 	int32 ChainStrikeCompletions = 0;
+	TArray<FActiveStatus> ActiveStatuses;
 
 	bool IsAlive() const { return HP > 0; }
 	bool IsAscended() const { return AscendedTurnsRemaining > 0; }
+	bool HasStatus(EBattleStatus InStatus) const { return GetStatusTurns(InStatus) > 0; }
+	int32 GetStatusTurns(EBattleStatus InStatus) const
+	{
+		if (InStatus == EBattleStatus::None)
+		{
+			return 0;
+		}
+		for (const FActiveStatus& Status : ActiveStatuses)
+		{
+			if (Status.Type == InStatus)
+			{
+				return Status.TurnsRemaining;
+			}
+		}
+		return 0;
+	}
 };
 
 /**
@@ -72,6 +93,9 @@ public:
 	int32 FindItemCatalogIndex(FName InItemId) const;
 	bool CanUseItemOnTarget(int32 InSlotIndex, int32 InTargetIndex) const;
 	bool HasAnyUsableItem() const;
+	bool CanCastSpell(int32 InSpellIndex, int32 InTargetIndex = INDEX_NONE) const;
+	bool HasAnyCastableSpell() const;
+	int32 EffectiveSpeed(int32 Index) const;
 	/**
 	 * Changes accessibility settings between turns. Allowed only in AwaitingCommand (else WrongPhase).
 	 * Returns InvalidSetup (and changes nothing) if the offset is non-finite or outside +/-MaxInputLatencyOffset,
@@ -84,6 +108,7 @@ public:
 	ECommandResult Defend();
 	ECommandResult Ascend();
 	ECommandResult UseItem(int32 InSlotIndex, int32 InTargetIndex = INDEX_NONE);
+	ECommandResult CastSpell(int32 InSpellIndex, int32 InTargetIndex = INDEX_NONE);
 
 	/** Timed input. Time is seconds since the current strike began (as shown on screen). */
 	ECommandResult StrikePress(double Time);
@@ -98,8 +123,21 @@ private:
 	TArray<int32> LivingIndices(EBattleSide Side) const;
 	int32 EffectiveAttack(int32 Index) const;
 	int32 EffectiveDefense(int32 Index) const;
-	int32 ComputeDamage(int32 Source, int32 Target, float MoveMultiplier, float QualityMultiplier);
-	void ApplyDamage(int32 Source, int32 Target, int32 Amount);
+	int32 ComputeDamage(
+		int32 Source,
+		int32 Target,
+		float MoveMultiplier,
+		float QualityMultiplier,
+		EBattleElement AttackElement = EBattleElement::None,
+		EAffinityResult* OutAffinity = nullptr);
+	void ApplyDamage(
+		int32 Source,
+		int32 Target,
+		int32 Amount,
+		EBattleElement Element = EBattleElement::None,
+		EAffinityResult Affinity = EAffinityResult::Neutral);
+	void ApplyStatus(int32 SourceIndex, int32 TargetIndex, EBattleStatus InStatus, int32 InTurns);
+	void TickCombatantStatuses(int32 CombatantIndex);
 	void AddSpirit(int32 Index, int32 Amount);
 	bool CheckBattleEnd();
 	void BeginNextTurn();

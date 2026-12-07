@@ -84,8 +84,8 @@ int32 UBattleDialWidget::NativePaint(
 
 	// Title prompt
 	const FPaintGeometry TitleGeo = AllottedGeometry.ToPaintGeometry(
-		FVector2f(160.0f, 26.0f),
-		FSlateLayoutTransform(FVector2f(Center.X - 42.0f, 6.0f)));
+		FVector2f(260.0f, 26.0f),
+		FSlateLayoutTransform(FVector2f(Center.X - 104.0f, 6.0f)));
 	FSlateDrawElement::MakeText(
 		OutDrawElements,
 		TextLayer,

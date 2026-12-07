@@ -22,7 +22,11 @@ TArray<FBattleStatusRow> FBattleHudViewModel::BuildStatusRows(
 		Row.Name = NameOf(Index);
 		Row.HP = State.HP;
 		Row.MaxHP = State.Setup.Stats.MaxHP;
+		Row.MP = State.MP;
+		Row.MaxMP = State.Setup.Stats.MaxMP;
 		Row.Spirit = State.Spirit;
+		Row.Element = State.Setup.Element;
+		Row.ActiveStatuses = State.ActiveStatuses;
 		Row.bAscended = State.IsAscended();
 		Row.bDefending = State.bDefending;
 		Row.bActive = (Index == ActiveIndex);
@@ -74,6 +78,64 @@ FText FBattleHudViewModel::CommandLabel(EBattleCommand Command, bool bAscended)
 		return BattleText::Get(TEXT("Cmd_Item"));
 	case EBattleCommand::Ascend:
 		return BattleText::Get(TEXT("Cmd_Ascend"));
+	case EBattleCommand::Magic:
+		return BattleText::Get(TEXT("Cmd_Magic"));
 	}
 	return FText::GetEmpty();
+}
+
+FText FBattleHudViewModel::ElementTag(EBattleElement Element)
+{
+	switch (Element)
+	{
+	case EBattleElement::Ember:
+		return BattleText::Get(TEXT("Elem_Tag_Ember"));
+	case EBattleElement::Gale:
+		return BattleText::Get(TEXT("Elem_Tag_Gale"));
+	case EBattleElement::Stone:
+		return BattleText::Get(TEXT("Elem_Tag_Stone"));
+	case EBattleElement::Astral:
+		return BattleText::Get(TEXT("Elem_Tag_Astral"));
+	case EBattleElement::Eclipse:
+		return BattleText::Get(TEXT("Elem_Tag_Eclipse"));
+	case EBattleElement::None:
+	default:
+		return FText::GetEmpty();
+	}
+}
+
+FText FBattleHudViewModel::StatusTag(EBattleStatus Status)
+{
+	switch (Status)
+	{
+	case EBattleStatus::Burn:
+		return BattleText::Get(TEXT("Status_Tag_Burn"));
+	case EBattleStatus::Barrier:
+		return BattleText::Get(TEXT("Status_Tag_Barrier"));
+	case EBattleStatus::Sunder:
+		return BattleText::Get(TEXT("Status_Tag_Sunder"));
+	case EBattleStatus::Haste:
+		return BattleText::Get(TEXT("Status_Tag_Haste"));
+	case EBattleStatus::None:
+	default:
+		return FText::GetEmpty();
+	}
+}
+
+FText FBattleHudViewModel::StatusDisplayName(EBattleStatus Status)
+{
+	switch (Status)
+	{
+	case EBattleStatus::Burn:
+		return BattleText::Get(TEXT("Status_Burn"));
+	case EBattleStatus::Barrier:
+		return BattleText::Get(TEXT("Status_Barrier"));
+	case EBattleStatus::Sunder:
+		return BattleText::Get(TEXT("Status_Sunder"));
+	case EBattleStatus::Haste:
+		return BattleText::Get(TEXT("Status_Haste"));
+	case EBattleStatus::None:
+	default:
+		return FText::GetEmpty();
+	}
 }

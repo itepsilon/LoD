@@ -486,7 +486,7 @@ void FBattleContentSpec::Define()
 		}
 	});
 
-	It(TEXT("loads DA_Campaign_Sanctum five consumables nine Chain Strikes and three escalating encounters valid through Lv 10"), [this]()
+	It(TEXT("loads DA_Campaign_Sanctum six consumables six spells nine Chain Strikes elemental affinities and three escalating encounters valid through Lv 10"), [this]()
 	{
 		const UCampaignDefinition* Campaign = LoadObject<UCampaignDefinition>(
 			nullptr,
@@ -497,13 +497,92 @@ void FBattleContentSpec::Define()
 		}
 
 		TestEqual(TEXT("Campaign has 3 heroes"), Campaign->Heroes.Num(), 3);
-		TestEqual(TEXT("Campaign has 5 consumable items"), Campaign->Items.Num(), 5);
+		TestEqual(TEXT("Campaign has 6 consumable items"), Campaign->Items.Num(), 6);
 		TestEqual(TEXT("Campaign has 3 escalating encounters"), Campaign->Encounters.Num(), 3);
+
+		const UBattleItemDefinition* MoondewPhial = LoadObject<UBattleItemDefinition>(
+			nullptr,
+			TEXT("/Game/Battle/Items/DA_Item_MoondewPhial.DA_Item_MoondewPhial"));
+		if (TestNotNull(TEXT("DA_Item_MoondewPhial loaded"), MoondewPhial))
+		{
+			TestEqual(TEXT("MoondewPhial ItemId"), MoondewPhial->EffectiveId(), FName(TEXT("MoondewPhial")));
+			TestEqual(TEXT("MoondewPhial Effect is RestoreMP"), MoondewPhial->Effect, EBattleConsumableEffect::RestoreMP);
+			TestEqual(TEXT("MoondewPhial Potency is 40"), MoondewPhial->Potency, 40);
+			TestEqual(TEXT("Campaign catalog resolves MoondewPhial"), Campaign->FindItemDefinition(TEXT("MoondewPhial")), MoondewPhial);
+		}
+
+		struct FExpectedSpellRow
+		{
+			const TCHAR* AssetPath;
+			const TCHAR* SpellId;
+			EBattleElementType Element;
+			EBattleSpellTargetType Target;
+			int32 MPCost;
+			float DamageMultiplier;
+			int32 HealAmount;
+			EBattleStatusType InflictStatus;
+			int32 StatusTurns;
+		};
+		const FExpectedSpellRow ExpectedSpells[] = {
+			{ TEXT("/Game/Battle/Spells/DA_Spell_CinderFlare.DA_Spell_CinderFlare"), TEXT("CinderFlare"), EBattleElementType::Ember, EBattleSpellTargetType::SingleEnemy, 20, 1.85f, 0, EBattleStatusType::Burn, 2 },
+			{ TEXT("/Game/Battle/Spells/DA_Spell_SolarTempest.DA_Spell_SolarTempest"), TEXT("SolarTempest"), EBattleElementType::Ember, EBattleSpellTargetType::AllEnemies, 35, 1.55f, 0, EBattleStatusType::None, 2 },
+			{ TEXT("/Game/Battle/Spells/DA_Spell_ZephyrMend.DA_Spell_ZephyrMend"), TEXT("ZephyrMend"), EBattleElementType::Gale, EBattleSpellTargetType::AllAllies, 20, 0.0f, 170, EBattleStatusType::Haste, 2 },
+			{ TEXT("/Game/Battle/Spells/DA_Spell_TempestLance.DA_Spell_TempestLance"), TEXT("TempestLance"), EBattleElementType::Gale, EBattleSpellTargetType::SingleEnemy, 35, 2.00f, 0, EBattleStatusType::Sunder, 2 },
+			{ TEXT("/Game/Battle/Spells/DA_Spell_EarthenAegis.DA_Spell_EarthenAegis"), TEXT("EarthenAegis"), EBattleElementType::Stone, EBattleSpellTargetType::AllAllies, 20, 0.0f, 90, EBattleStatusType::Barrier, 2 },
+			{ TEXT("/Game/Battle/Spells/DA_Spell_TectonicShatter.DA_Spell_TectonicShatter"), TEXT("TectonicShatter"), EBattleElementType::Stone, EBattleSpellTargetType::AllEnemies, 35, 1.65f, 0, EBattleStatusType::Sunder, 2 }
+		};
+		TArray<const UBattleSpellDefinition*> LoadedSpells;
+		LoadedSpells.Reserve(UE_ARRAY_COUNT(ExpectedSpells));
+		for (const FExpectedSpellRow& Row : ExpectedSpells)
+		{
+			const UBattleSpellDefinition* Spell = LoadObject<UBattleSpellDefinition>(nullptr, Row.AssetPath);
+			LoadedSpells.Add(Spell);
+			if (!TestNotNull(FString::Printf(TEXT("Spell loaded: %s"), Row.SpellId), Spell))
+			{
+				continue;
+			}
+			TestEqual(FString::Printf(TEXT("Spell %s SpellId"), Row.SpellId), Spell->EffectiveId(), FName(Row.SpellId));
+			TestFalse(FString::Printf(TEXT("Spell %s DisplayName non-empty"), Row.SpellId), Spell->DisplayName.IsEmpty());
+			TestFalse(FString::Printf(TEXT("Spell %s Description non-empty"), Row.SpellId), Spell->Description.IsEmpty());
+			TestEqual(FString::Printf(TEXT("Spell %s Element"), Row.SpellId), Spell->Element, Row.Element);
+			TestEqual(FString::Printf(TEXT("Spell %s Target"), Row.SpellId), Spell->Target, Row.Target);
+			TestEqual(FString::Printf(TEXT("Spell %s MPCost"), Row.SpellId), Spell->MPCost, Row.MPCost);
+			TestNearlyEqual(FString::Printf(TEXT("Spell %s DamageMultiplier"), Row.SpellId), Spell->DamageMultiplier, Row.DamageMultiplier, 1e-4f);
+			TestEqual(FString::Printf(TEXT("Spell %s HealAmount"), Row.SpellId), Spell->HealAmount, Row.HealAmount);
+			TestEqual(FString::Printf(TEXT("Spell %s InflictStatus"), Row.SpellId), Spell->InflictStatus, Row.InflictStatus);
+			TestEqual(FString::Printf(TEXT("Spell %s StatusTurns"), Row.SpellId), Spell->StatusTurns, Row.StatusTurns);
+		}
+
+		struct FExpectedHeroMagicRow
+		{
+			const TCHAR* HeroId;
+			int32 MaxMP;
+			EBattleElementType Element;
+			int32 Lv1SpellIdx;
+			int32 Lv3SpellIdx;
+		};
+		const FExpectedHeroMagicRow ExpectedHeroes[3] = {
+			{ TEXT("Rhen"), 60, EBattleElementType::Ember, 0, 1 },
+			{ TEXT("Iselle"), 80, EBattleElementType::Gale, 2, 3 },
+			{ TEXT("Brannoc"), 55, EBattleElementType::Stone, 4, 5 }
+		};
 
 		for (int32 HeroIdx = 0; HeroIdx < Campaign->Heroes.Num(); ++HeroIdx)
 		{
 			const FHeroCampaignEntry& Entry = Campaign->Heroes[HeroIdx];
-			TestNotNull(FString::Printf(TEXT("Campaign hero %d valid"), HeroIdx), Entry.Hero.Get());
+			if (TestNotNull(FString::Printf(TEXT("Campaign hero %d valid"), HeroIdx), Entry.Hero.Get()) && HeroIdx < 3)
+			{
+				const FExpectedHeroMagicRow& Exp = ExpectedHeroes[HeroIdx];
+				TestEqual(FString::Printf(TEXT("Hero %d CombatantId"), HeroIdx), Entry.Hero->CombatantId, FName(Exp.HeroId));
+				TestEqual(FString::Printf(TEXT("Hero %s MaxMP"), Exp.HeroId), Entry.Hero->MaxMP, Exp.MaxMP);
+				TestEqual(FString::Printf(TEXT("Hero %s Element"), Exp.HeroId), Entry.Hero->Element, Exp.Element);
+				TestEqual(FString::Printf(TEXT("Hero %s Spells count"), Exp.HeroId), Entry.Hero->Spells.Num(), 2);
+				if (Entry.Hero->Spells.Num() == 2)
+				{
+					TestEqual(FString::Printf(TEXT("Hero %s Spell 0"), Exp.HeroId), Entry.Hero->Spells[0].Get(), const_cast<UBattleSpellDefinition*>(LoadedSpells[Exp.Lv1SpellIdx]));
+					TestEqual(FString::Printf(TEXT("Hero %s Spell 1"), Exp.HeroId), Entry.Hero->Spells[1].Get(), const_cast<UBattleSpellDefinition*>(LoadedSpells[Exp.Lv3SpellIdx]));
+				}
+			}
 			TestEqual(FString::Printf(TEXT("Campaign hero %d has 3 Chain Strike unlocks"), HeroIdx), Entry.ChainUnlocks.Num(), 3);
 			if (Entry.ChainUnlocks.Num() == 3)
 			{
@@ -511,6 +590,42 @@ void FBattleContentSpec::Define()
 				TestEqual(TEXT("Chain 1 unlocks at Lv 2"), Entry.ChainUnlocks[1].UnlockLevel, 2);
 				TestEqual(TEXT("Chain 2 unlocks at Lv 4"), Entry.ChainUnlocks[2].UnlockLevel, 4);
 			}
+			TestEqual(FString::Printf(TEXT("Campaign hero %d has 2 Spell unlocks"), HeroIdx), Entry.SpellUnlocks.Num(), 2);
+			if (Entry.SpellUnlocks.Num() == 2 && HeroIdx < 3)
+			{
+				const FExpectedHeroMagicRow& Exp = ExpectedHeroes[HeroIdx];
+				TestEqual(FString::Printf(TEXT("Hero %s SpellUnlock 0 at Lv 1"), Exp.HeroId), Entry.SpellUnlocks[0].UnlockLevel, 1);
+				TestEqual(FString::Printf(TEXT("Hero %s SpellUnlock 0 asset"), Exp.HeroId), Entry.SpellUnlocks[0].Spell.Get(), const_cast<UBattleSpellDefinition*>(LoadedSpells[Exp.Lv1SpellIdx]));
+				TestEqual(FString::Printf(TEXT("Hero %s SpellUnlock 1 at Lv 3"), Exp.HeroId), Entry.SpellUnlocks[1].UnlockLevel, 3);
+				TestEqual(FString::Printf(TEXT("Hero %s SpellUnlock 1 asset"), Exp.HeroId), Entry.SpellUnlocks[1].Spell.Get(), const_cast<UBattleSpellDefinition*>(LoadedSpells[Exp.Lv3SpellIdx]));
+			}
+		}
+
+		struct FExpectedEnemyAffinityRow
+		{
+			const TCHAR* AssetPath;
+			const TCHAR* EnemyId;
+			EBattleElementType Element;
+			EBattleStatusType StrongAttackStatus;
+		};
+		const FExpectedEnemyAffinityRow ExpectedEnemies[] = {
+			{ TEXT("/Game/Battle/Enemies/DA_Enemy_HuskSentry.DA_Enemy_HuskSentry"), TEXT("HuskSentry"), EBattleElementType::Gale, EBattleStatusType::None },
+			{ TEXT("/Game/Battle/Enemies/DA_Enemy_IronhideBrute.DA_Enemy_IronhideBrute"), TEXT("IronhideBrute"), EBattleElementType::Stone, EBattleStatusType::None },
+			{ TEXT("/Game/Battle/Enemies/DA_Enemy_MirrorWisp.DA_Enemy_MirrorWisp"), TEXT("MirrorWisp"), EBattleElementType::Astral, EBattleStatusType::None },
+			{ TEXT("/Game/Battle/Enemies/DA_Enemy_AshenHalberdier.DA_Enemy_AshenHalberdier"), TEXT("AshenHalberdier"), EBattleElementType::Ember, EBattleStatusType::Burn },
+			{ TEXT("/Game/Battle/Enemies/DA_Enemy_ObsidianJuggernaut.DA_Enemy_ObsidianJuggernaut"), TEXT("ObsidianJuggernaut"), EBattleElementType::Stone, EBattleStatusType::Sunder },
+			{ TEXT("/Game/Battle/Enemies/DA_Enemy_AstralArchon.DA_Enemy_AstralArchon"), TEXT("AstralArchon"), EBattleElementType::Astral, EBattleStatusType::Sunder },
+			{ TEXT("/Game/Battle/Enemies/DA_Enemy_EclipseWisp.DA_Enemy_EclipseWisp"), TEXT("EclipseWisp"), EBattleElementType::Eclipse, EBattleStatusType::Burn }
+		};
+		for (const FExpectedEnemyAffinityRow& Row : ExpectedEnemies)
+		{
+			const UEnemyDefinition* Enemy = LoadObject<UEnemyDefinition>(nullptr, Row.AssetPath);
+			if (!TestNotNull(FString::Printf(TEXT("Enemy loaded: %s"), Row.EnemyId), Enemy))
+			{
+				continue;
+			}
+			TestEqual(FString::Printf(TEXT("Enemy %s Element"), Row.EnemyId), Enemy->Element, Row.Element);
+			TestEqual(FString::Printf(TEXT("Enemy %s StrongAttackStatus"), Row.EnemyId), Enemy->StrongAttackStatus, Row.StrongAttackStatus);
 		}
 
 		TArray<FHeroCampaignSpec> HeroSpecs;
@@ -518,10 +633,17 @@ void FBattleContentSpec::Define()
 		TArray<FBattleInventorySlot> StartInv;
 		TArray<FEncounterCampaignSpec> EncSpecs;
 		Campaign->BuildCoreSpecs(HeroSpecs, Catalog, StartInv, EncSpecs);
-		TestEqual(TEXT("Starting pouch has 9 total items"), FBattleProgression::TotalPouchCount(StartInv), 9);
+		TestEqual(TEXT("Starting pouch has 11 total items"), FBattleProgression::TotalPouchCount(StartInv), 11);
 
-		// Validate all 3 encounters at Lv 1, Lv 2, Lv 4, and Lv 10 with Timing Assist on and off
-		const int32 TestLevels[] = { 1, 2, 4, 10 };
+		if (EncSpecs.Num() >= 2)
+		{
+			const bool bWardensDropMoondew = EncSpecs[1].GuaranteedDrops.ContainsByPredicate(
+				[](const FEncounterDropSpec& Drop) { return Drop.ItemId == TEXT("MoondewPhial") && Drop.Quantity == 1; });
+			TestTrue(TEXT("ColonnadeWardens drops 1x MoondewPhial"), bWardensDropMoondew);
+		}
+
+		// Validate all 3 encounters at Lv 1, Lv 2, Lv 3, Lv 4, and Lv 10 with Timing Assist on and off
+		const int32 TestLevels[] = { 1, 2, 3, 4, 10 };
 		for (int32 EncIdx = 0; EncIdx < Campaign->Encounters.Num(); ++EncIdx)
 		{
 			const UBattleEncounterDefinition* Enc = Campaign->Encounters[EncIdx].Encounter;
@@ -534,9 +656,15 @@ void FBattleContentSpec::Define()
 				FCampaignState State = FBattleProgression::MakeInitialState(HeroSpecs, StartInv);
 				for (int32 H = 0; H < State.Party.Num(); ++H)
 				{
+					TestEqual(
+						FString::Printf(TEXT("Initial State hero %d CurrentMP equals base MaxMP"), H),
+						State.Party[H].CurrentMP,
+						HeroSpecs[H].BaseStats.MaxMP);
+					const FCombatantStats Scaled = FBattleProgression::ComputeScaledStats(HeroSpecs[H].BaseStats, TestLv);
 					State.Party[H].Level = TestLv;
 					State.Party[H].XP = FBattleProgression::XPForLevel(TestLv);
-					State.Party[H].CurrentHP = FBattleProgression::ComputeScaledStats(HeroSpecs[H].BaseStats, TestLv).MaxHP;
+					State.Party[H].CurrentHP = Scaled.MaxHP;
+					State.Party[H].CurrentMP = Scaled.MaxMP;
 					// Equip highest unlocked chain for this level
 					for (const FChainUnlockEntry& CE : HeroSpecs[H].Chains)
 					{
@@ -558,6 +686,23 @@ void FBattleContentSpec::Define()
 						FString::Printf(TEXT("Enc %d valid at Lv %d (Assist=%d)"), EncIdx, TestLv, bAssist ? 1 : 0),
 						FBattleSetupBuilder::BuildForCampaign(*Enc, *Campaign, State, Settings, Setup, Errors));
 					TestEqual(FString::Printf(TEXT("Enc %d Lv %d (Assist=%d) zero errors"), EncIdx, TestLv, bAssist ? 1 : 0), Errors.Num(), 0);
+					const int32 ExpectedUnlockedSpells = (TestLv >= 3) ? 2 : 1;
+					int32 PartyIdx = 0;
+					for (const FCombatantSetup& C : Setup.Combatants)
+					{
+						if (C.Side != EBattleSide::Party)
+						{
+							continue;
+						}
+						if (HeroSpecs.IsValidIndex(PartyIdx))
+						{
+							const FCombatantStats Scaled = FBattleProgression::ComputeScaledStats(HeroSpecs[PartyIdx].BaseStats, TestLv);
+							TestTrue(FString::Printf(TEXT("Enc %d Lv %d hero %d MaxMP positive"), EncIdx, TestLv, PartyIdx), C.Stats.MaxMP > 0);
+							TestEqual(FString::Printf(TEXT("Enc %d Lv %d hero %d InitialMP matches scaled MaxMP"), EncIdx, TestLv, PartyIdx), C.InitialMP, Scaled.MaxMP);
+							TestEqual(FString::Printf(TEXT("Enc %d Lv %d hero %d unlocked spell count"), EncIdx, TestLv, PartyIdx), C.Spells.Num(), ExpectedUnlockedSpells);
+						}
+						++PartyIdx;
+					}
 				}
 			}
 		}

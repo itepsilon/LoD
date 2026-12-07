@@ -191,6 +191,7 @@ void FBattleAudioCuePlanner::PlanForEvent(
 	{
 		const bool bEnemyAttacker = (InEvent.Source >= 0
 			&& InEvent.Source < InSim.NumCombatants()
+			&& InEvent.Source != InEvent.Target
 			&& InSim.GetCombatant(InEvent.Source).Setup.Side == EBattleSide::Enemy);
 		if (bEnemyAttacker)
 		{
@@ -225,6 +226,59 @@ void FBattleAudioCuePlanner::PlanForEvent(
 
 	case EBattleEventType::Revived:
 		OutRequests.Add(MakeCue(EBattleSoundCue::Heal, 1.0f, 1.15f));
+		break;
+
+	case EBattleEventType::SpellCast:
+	{
+		bool bAllySpell = false;
+		if (InEvent.Source >= 0 && InEvent.Source < InSim.NumCombatants())
+		{
+			const TArray<FBattleSpellSpec>& Spells = InSim.GetCombatant(InEvent.Source).Setup.Spells;
+			if (Spells.IsValidIndex(InEvent.Index))
+			{
+				const EBattleSpellTarget TargetMode = Spells[InEvent.Index].Target;
+				bAllySpell = (TargetMode == EBattleSpellTarget::SingleAlly || TargetMode == EBattleSpellTarget::AllAllies);
+			}
+		}
+
+		if (bAllySpell)
+		{
+			OutRequests.Add(MakeCue(EBattleSoundCue::Heal, 0.95f, 1.08f));
+		}
+		else
+		{
+			float ElementPitch = 1.0f;
+			switch (InEvent.Element)
+			{
+			case EBattleElement::Ember:   ElementPitch = 1.05f; break;
+			case EBattleElement::Gale:    ElementPitch = 1.15f; break;
+			case EBattleElement::Stone:   ElementPitch = 0.95f; break;
+			case EBattleElement::Astral:  ElementPitch = 1.12f; break;
+			case EBattleElement::Eclipse: ElementPitch = 0.98f; break;
+			case EBattleElement::None:
+			default:                      ElementPitch = 1.0f;  break;
+			}
+			OutRequests.Add(MakeCue(EBattleSoundCue::AscendTransform, 0.85f, ElementPitch));
+		}
+		break;
+	}
+
+	case EBattleEventType::StatusApplied:
+	{
+		const EBattleStatus Status = static_cast<EBattleStatus>(InEvent.Index);
+		if (Status == EBattleStatus::Barrier || Status == EBattleStatus::Haste)
+		{
+			OutRequests.Add(MakeCue(EBattleSoundCue::Heal, 0.80f, 1.12f));
+		}
+		else if (Status == EBattleStatus::Burn || Status == EBattleStatus::Sunder)
+		{
+			OutRequests.Add(MakeCue(EBattleSoundCue::EnemyBuff, 0.85f, 0.92f));
+		}
+		break;
+	}
+
+	case EBattleEventType::StatusTicked:
+		OutRequests.Add(MakeCue(EBattleSoundCue::DamageLight, 0.75f, 1.05f));
 		break;
 
 	case EBattleEventType::Ascended:

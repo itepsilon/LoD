@@ -13,6 +13,7 @@ public:
 	void Reset();
 	int32 AddCombatant(int32 Speed, bool bIsParty);
 	void SetAlive(int32 Index, bool bAlive);
+	void SetSpeed(int32 Index, int32 NewSpeed);
 	int32 AdvanceToNextTurn();
 	TArray<int32> Preview(int32 Count) const;
 

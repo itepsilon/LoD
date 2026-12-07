@@ -315,6 +315,171 @@ void FBattleCommandMenuModelSpec::Define()
 		}
 		TestEqual(TEXT("Menu hidden after confirm"), Menu.GetStep(), EBattleMenuStep::Hidden);
 	});
+
+	It(TEXT("replaces Ascend with Magic while Ascended and navigates ChooseSpell for single and AoE spells with Back support"), [this]()
+	{
+		FBattleSetup Setup = AscendantTestFixtures::MakeThreeVsThree(7);
+		Setup.Combatants[0].Stats.Speed = 60;
+		Setup.Combatants[0].Stats.MaxMP = 50;
+		Setup.Combatants[0].InitialMP = 50;
+		Setup.Combatants[0].InitialSpirit = BattleRules::MaxSpirit;
+		Setup.Combatants[0].Spells = {
+			FBattleSpellSpec{ TEXT("CinderFlare"), EBattleElement::Ember, EBattleSpellTarget::SingleEnemy, 20, 1.6f, 0, EBattleStatus::Burn, 2 },
+			FBattleSpellSpec{ TEXT("EmberStorm"), EBattleElement::Ember, EBattleSpellTarget::AllEnemies, 35, 1.2f, 0, EBattleStatus::None, 2 }
+		};
+
+		FBattleSimulation Sim;
+		TestEqual(TEXT("Start ok"), Sim.Start(Setup), ECommandResult::Ok);
+		(void)Sim.ConsumeEvents();
+
+		// Hero 0 ascends so slot 3 switches to Magic.
+		TestEqual(TEXT("Ascend ok"), Sim.Ascend(), ECommandResult::Ok);
+		(void)Sim.ConsumeEvents();
+		// Advance until Hero 0's turn arrives again.
+		while (Sim.GetActiveCombatant() != 0 && !Sim.IsOver())
+		{
+			TestEqual(TEXT("Ally defends"), Sim.Defend(), ECommandResult::Ok);
+			(void)Sim.ConsumeEvents();
+		}
+		TestEqual(TEXT("Hero 0 is active"), Sim.GetActiveCombatant(), 0);
+		TestTrue(TEXT("Hero 0 is Ascended"), Sim.GetCombatant(0).IsAscended());
+
+		FBattleCommandMenuModel Menu;
+		Menu.Open(Sim);
+		TestEqual(TEXT("Four options"), Menu.GetOptions().Num(), 4);
+		TestTrue(TEXT("Slot 3 is Magic and enabled"),
+			Menu.GetOptions()[3].Command == EBattleCommand::Magic && Menu.GetOptions()[3].bEnabled);
+
+		// Confirm Magic -> enters ChooseSpell with 2 enabled spell rows.
+		Menu.SelectIndex(3);
+		const TOptional<FBattleCommandChoice> EnterSpells = Menu.Confirm(Sim);
+		TestFalse(TEXT("Confirming Magic enters submenu"), EnterSpells.IsSet());
+		TestEqual(TEXT("Entered ChooseSpell"), Menu.GetStep(), EBattleMenuStep::ChooseSpell);
+		TestEqual(TEXT("Two spell rows"), Menu.GetSpellRows().Num(), 2);
+		TestTrue(TEXT("Spell 0 enabled at 50 MP"), Menu.GetSpellRows()[0].bEnabled);
+		TestTrue(TEXT("Spell 1 enabled at 50 MP"), Menu.GetSpellRows()[1].bEnabled);
+		TestEqual(TEXT("Selected spell row defaults to 0"), Menu.GetSelectedSpellRow(), 0);
+		TestEqual(TEXT("Selected spell index defaults to 0"), Menu.GetSelectedSpellIndex(), 0);
+
+		// Confirm SingleEnemy spell -> ChooseTarget; Back returns to ChooseSpell, Back again returns to ChooseCommand.
+		const TOptional<FBattleCommandChoice> EnterEnemyTarget = Menu.Confirm(Sim);
+		TestFalse(TEXT("SingleEnemy spell enters target selection"), EnterEnemyTarget.IsSet());
+		TestEqual(TEXT("Entered ChooseTarget"), Menu.GetStep(), EBattleMenuStep::ChooseTarget);
+		TestEqual(TEXT("SelectedSpellIndex preserved in ChooseTarget"), Menu.GetSelectedSpellIndex(), 0);
+		TestTrue(TEXT("Back from spell target returns true"), Menu.Back());
+		TestEqual(TEXT("Back from spell target returns to ChooseSpell"), Menu.GetStep(), EBattleMenuStep::ChooseSpell);
+		TestTrue(TEXT("Back from ChooseSpell returns true"), Menu.Back());
+		TestEqual(TEXT("Back from ChooseSpell returns to ChooseCommand"), Menu.GetStep(), EBattleMenuStep::ChooseCommand);
+
+		// Re-enter ChooseSpell -> SingleEnemy -> ChooseTarget -> pick second enemy (combatant 4) -> confirm returns Magic choice.
+		Menu.SelectIndex(3);
+		Menu.Confirm(Sim); // ChooseSpell
+		Menu.Confirm(Sim); // ChooseTarget for spell 0
+		Menu.MoveSelection(1); // combatant 4
+		const TOptional<FBattleCommandChoice> SingleEnemyChoice = Menu.Confirm(Sim);
+		TestTrue(TEXT("SingleEnemy spell confirm returns choice"), SingleEnemyChoice.IsSet());
+		if (SingleEnemyChoice.IsSet())
+		{
+			TestEqual(TEXT("Choice command is Magic"), SingleEnemyChoice->Command, EBattleCommand::Magic);
+			TestEqual(TEXT("Choice target is enemy 4"), SingleEnemyChoice->TargetIndex, 4);
+			TestEqual(TEXT("Choice item slot is INDEX_NONE"), SingleEnemyChoice->ItemSlotIndex, INDEX_NONE);
+			TestEqual(TEXT("Choice spell index is 0"), SingleEnemyChoice->SpellIndex, 0);
+		}
+		TestEqual(TEXT("Menu hidden after single-target spell confirm"), Menu.GetStep(), EBattleMenuStep::Hidden);
+
+		// Confirming AllEnemies spell immediately returns Magic choice with INDEX_NONE target and hides menu.
+		Menu.Open(Sim);
+		Menu.SelectIndex(3);
+		Menu.Confirm(Sim); // ChooseSpell
+		Menu.MoveSelection(1); // Spell 1 (AllEnemies, 35 MP)
+		TestEqual(TEXT("Selected spell row 1"), Menu.GetSelectedSpellRow(), 1);
+		TestEqual(TEXT("Selected spell index 1"), Menu.GetSelectedSpellIndex(), 1);
+		const TOptional<FBattleCommandChoice> AoEChoice = Menu.Confirm(Sim);
+		TestTrue(TEXT("AllEnemies spell confirm returns choice immediately"), AoEChoice.IsSet());
+		if (AoEChoice.IsSet())
+		{
+			TestEqual(TEXT("AoE command is Magic"), AoEChoice->Command, EBattleCommand::Magic);
+			TestEqual(TEXT("AoE target is INDEX_NONE"), AoEChoice->TargetIndex, INDEX_NONE);
+			TestEqual(TEXT("AoE item slot is INDEX_NONE"), AoEChoice->ItemSlotIndex, INDEX_NONE);
+			TestEqual(TEXT("AoE spell index is 1"), AoEChoice->SpellIndex, 1);
+		}
+		TestEqual(TEXT("Menu hidden after AoE spell confirm"), Menu.GetStep(), EBattleMenuStep::Hidden);
+
+		// Low MP (25 MP): 20 MP spell enabled, 35 MP spell disabled.
+		FBattleSetup LowMPSetup = Setup;
+		LowMPSetup.Combatants[0].InitialMP = 25;
+		FBattleSimulation LowMPSim;
+		TestEqual(TEXT("LowMP start ok"), LowMPSim.Start(LowMPSetup), ECommandResult::Ok);
+		(void)LowMPSim.ConsumeEvents();
+		TestEqual(TEXT("LowMP Ascend ok"), LowMPSim.Ascend(), ECommandResult::Ok);
+		(void)LowMPSim.ConsumeEvents();
+		while (LowMPSim.GetActiveCombatant() != 0 && !LowMPSim.IsOver())
+		{
+			TestEqual(TEXT("Ally defends in LowMP"), LowMPSim.Defend(), ECommandResult::Ok);
+			(void)LowMPSim.ConsumeEvents();
+		}
+
+		Menu.Open(LowMPSim);
+		TestTrue(TEXT("Magic enabled when cheaper spell affordable"), Menu.GetOptions()[3].bEnabled);
+		Menu.SelectIndex(3);
+		Menu.Confirm(LowMPSim);
+		TestEqual(TEXT("LowMP ChooseSpell has 2 rows"), Menu.GetSpellRows().Num(), 2);
+		TestTrue(TEXT("20 MP spell enabled at 25 MP"), Menu.GetSpellRows()[0].bEnabled);
+		TestFalse(TEXT("35 MP spell disabled at 25 MP"), Menu.GetSpellRows()[1].bEnabled);
+
+		// Ally targeting spells: SingleAlly -> ChooseAllyTarget -> Back -> ChooseSpell; AllAllies -> immediate confirm.
+		FBattleSetup AllySpellSetup = Setup;
+		AllySpellSetup.Combatants[0].Spells = {
+			FBattleSpellSpec{ TEXT("AegisVeil"), EBattleElement::Stone, EBattleSpellTarget::SingleAlly, 15, 0.0f, 0, EBattleStatus::Barrier, 2 },
+			FBattleSpellSpec{ TEXT("RadiantChorus"), EBattleElement::Astral, EBattleSpellTarget::AllAllies, 25, 0.0f, 80, EBattleStatus::None, 2 }
+		};
+		FBattleSimulation AllySim;
+		TestEqual(TEXT("AllySpell start ok"), AllySim.Start(AllySpellSetup), ECommandResult::Ok);
+		(void)AllySim.ConsumeEvents();
+		TestEqual(TEXT("AllySpell Ascend ok"), AllySim.Ascend(), ECommandResult::Ok);
+		(void)AllySim.ConsumeEvents();
+		while (AllySim.GetActiveCombatant() != 0 && !AllySim.IsOver())
+		{
+			TestEqual(TEXT("Ally defends in AllySpell"), AllySim.Defend(), ECommandResult::Ok);
+			(void)AllySim.ConsumeEvents();
+		}
+
+		Menu.Open(AllySim);
+		Menu.SelectIndex(3);
+		Menu.Confirm(AllySim); // ChooseSpell
+		Menu.Confirm(AllySim); // SingleAlly -> ChooseAllyTarget
+		TestEqual(TEXT("SingleAlly spell enters ChooseAllyTarget"), Menu.GetStep(), EBattleMenuStep::ChooseAllyTarget);
+		TestEqual(TEXT("All 3 living allies eligible"), Menu.GetTargets().Num(), 3);
+		TestTrue(TEXT("Back from ally spell target returns true"), Menu.Back());
+		TestEqual(TEXT("Back from ally spell target returns to ChooseSpell"), Menu.GetStep(), EBattleMenuStep::ChooseSpell);
+
+		Menu.Confirm(AllySim); // back to ChooseAllyTarget
+		Menu.MoveSelection(2); // ally 2
+		const TOptional<FBattleCommandChoice> SingleAllyChoice = Menu.Confirm(AllySim);
+		TestTrue(TEXT("SingleAlly spell confirms"), SingleAllyChoice.IsSet());
+		if (SingleAllyChoice.IsSet())
+		{
+			TestEqual(TEXT("SingleAlly command is Magic"), SingleAllyChoice->Command, EBattleCommand::Magic);
+			TestEqual(TEXT("SingleAlly target is ally 2"), SingleAllyChoice->TargetIndex, 2);
+			TestEqual(TEXT("SingleAlly item slot is INDEX_NONE"), SingleAllyChoice->ItemSlotIndex, INDEX_NONE);
+			TestEqual(TEXT("SingleAlly spell index is 0"), SingleAllyChoice->SpellIndex, 0);
+		}
+
+		Menu.Open(AllySim);
+		Menu.SelectIndex(3);
+		Menu.Confirm(AllySim); // ChooseSpell
+		Menu.MoveSelection(1); // AllAllies spell 1
+		const TOptional<FBattleCommandChoice> AllAlliesChoice = Menu.Confirm(AllySim);
+		TestTrue(TEXT("AllAllies spell confirms immediately"), AllAlliesChoice.IsSet());
+		if (AllAlliesChoice.IsSet())
+		{
+			TestEqual(TEXT("AllAllies command is Magic"), AllAlliesChoice->Command, EBattleCommand::Magic);
+			TestEqual(TEXT("AllAllies target is INDEX_NONE"), AllAlliesChoice->TargetIndex, INDEX_NONE);
+			TestEqual(TEXT("AllAllies item slot is INDEX_NONE"), AllAlliesChoice->ItemSlotIndex, INDEX_NONE);
+			TestEqual(TEXT("AllAllies spell index is 1"), AllAlliesChoice->SpellIndex, 1);
+		}
+		TestEqual(TEXT("Menu hidden after AllAllies confirm"), Menu.GetStep(), EBattleMenuStep::Hidden);
+	});
 }
 
 #endif

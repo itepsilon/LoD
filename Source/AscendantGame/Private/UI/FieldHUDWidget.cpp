@@ -347,6 +347,16 @@ void UFieldHUDWidget::EnsurePartyRowPoolSize(int32 InNeededCount)
 			SPSlot->SetVerticalAlignment(VAlign_Center);
 		}
 
+		Row.MPText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+		Row.MPText->SetFont(BattleUIStyle::Font(BattleUIStyle::FontSizeSmall, true));
+		Row.MPText->SetColorAndOpacity(FSlateColor(BattleUIStyle::MPColor()));
+		Row.MPText->SetVisibility(ESlateVisibility::Collapsed);
+		if (UHorizontalBoxSlot* MPSlot = Row.HeaderBox->AddChildToHorizontalBox(Row.MPText))
+		{
+			MPSlot->SetVerticalAlignment(VAlign_Center);
+			MPSlot->SetPadding(FMargin(8.0f, 0.0f, 0.0f, 0.0f));
+		}
+
 		Row.HPBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 		Row.RowStack->AddChildToVerticalBox(Row.HPBox);
 
@@ -431,6 +441,7 @@ void UFieldHUDWidget::RefreshPartyStrip(const UAscendantCampaignSubsystem& InSub
 	}
 
 	const FText HPLabel = BattleText::Get(TEXT("Label_HP"));
+	const FText MPLabel = BattleText::Get(TEXT("Label_MP"));
 	const FText SPLabel = BattleText::Get(TEXT("Label_SP"));
 
 	for (int32 Idx = 0; Idx < PartyRows.Num(); ++Idx)
@@ -448,10 +459,12 @@ void UFieldHUDWidget::RefreshPartyStrip(const UAscendantCampaignSubsystem& InSub
 
 		const FHeroProgressState& HeroState = State.Party[Idx];
 		int32 MaxHP = FMath::Max(1, HeroState.CurrentHP);
+		int32 MaxMP = FMath::Max(0, HeroState.CurrentMP);
 		if (HeroSpecs.IsValidIndex(Idx))
 		{
 			const FCombatantStats ScaledStats = FBattleProgression::ComputeScaledStats(HeroSpecs[Idx].BaseStats, HeroState.Level);
 			MaxHP = FMath::Max(1, ScaledStats.MaxHP);
+			MaxMP = FMath::Max(0, ScaledStats.MaxMP);
 		}
 
 		FText HeroName = FText::FromName(HeroState.HeroId);
@@ -476,6 +489,21 @@ void UFieldHUDWidget::RefreshPartyStrip(const UAscendantCampaignSubsystem& InSub
 			Row.SPText->SetText(FText::Format(
 				FTextFormat::FromString(TEXT("{0} {1}")),
 				{ FText::AsNumber(HeroState.CurrentSpirit), SPLabel }));
+		}
+		if (Row.MPText)
+		{
+			if (MaxMP > 0)
+			{
+				Row.MPText->SetText(FText::Format(
+					FTextFormat::FromString(TEXT("{0}/{1} {2}")),
+					{ FText::AsNumber(HeroState.CurrentMP), FText::AsNumber(MaxMP), MPLabel }));
+				Row.MPText->SetVisibility(ESlateVisibility::HitTestInvisible);
+			}
+			else
+			{
+				Row.MPText->SetText(FText::GetEmpty());
+				Row.MPText->SetVisibility(ESlateVisibility::Collapsed);
+			}
 		}
 		if (Row.HPBar)
 		{
@@ -656,4 +684,11 @@ FText UFieldHUDWidget::GetToastText() const
 bool UFieldHUDWidget::IsToastVisible() const
 {
 	return ToastBorder && ToastBorder->GetVisibility() != ESlateVisibility::Collapsed;
+}
+
+FText UFieldHUDWidget::GetPartyMPText(int32 RowIndex) const
+{
+	return (PartyRows.IsValidIndex(RowIndex) && PartyRows[RowIndex].MPText)
+		? PartyRows[RowIndex].MPText->GetText()
+		: FText::GetEmpty();
 }

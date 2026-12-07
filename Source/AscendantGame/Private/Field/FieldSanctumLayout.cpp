@@ -126,7 +126,7 @@ FFieldSanctumPlacement FFieldSanctumLayout::BuildSanctumApproach()
 			TEXT("Reliquary_Colonnade"),
 			FVector(4900.0, 880.0, 240.0),
 			-90.0f,
-			{ { TEXT("CinderDraught"), 2 } }
+			{ { TEXT("CinderDraught"), 2 }, { TEXT("MoondewPhial"), 1 } }
 		},
 		{
 			TEXT("Reliquary_Overlook"),

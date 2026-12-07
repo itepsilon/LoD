@@ -25,6 +25,40 @@ enum class EGreyboxShape : uint8
 	Wisp
 };
 
+UENUM(BlueprintType)
+enum class EBattleElementType : uint8
+{
+	None,
+	Ember,
+	Gale,
+	Stone,
+	Astral,
+	Eclipse
+};
+
+UENUM(BlueprintType)
+enum class EBattleSpellTargetType : uint8
+{
+	SingleEnemy,
+	AllEnemies,
+	SingleAlly,
+	AllAllies
+};
+
+UENUM(BlueprintType)
+enum class EBattleStatusType : uint8
+{
+	None,
+	Burn,
+	Barrier,
+	Sunder,
+	Haste
+};
+
+ASCENDANTGAME_API EBattleElement BattleElementToCore(EBattleElementType InElement);
+ASCENDANTGAME_API EBattleSpellTarget BattleSpellTargetToCore(EBattleSpellTargetType InTarget);
+ASCENDANTGAME_API EBattleStatus BattleStatusToCore(EBattleStatusType InStatus);
+
 USTRUCT(BlueprintType)
 struct ASCENDANTGAME_API FBeatSpec
 {
@@ -148,6 +182,50 @@ public:
 };
 
 UCLASS(BlueprintType)
+class ASCENDANTGAME_API UBattleSpellDefinition : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spell")
+	FName SpellId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spell")
+	FText DisplayName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spell")
+	FText Description;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spell")
+	EBattleElementType Element = EBattleElementType::None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spell")
+	EBattleSpellTargetType Target = EBattleSpellTargetType::SingleEnemy;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spell", meta=(ClampMin="0"))
+	int32 MPCost = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spell", meta=(ClampMin="0"))
+	float DamageMultiplier = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spell", meta=(ClampMin="0"))
+	int32 HealAmount = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spell")
+	EBattleStatusType InflictStatus = EBattleStatusType::None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spell", meta=(ClampMin="1"))
+	int32 StatusTurns = 2;
+
+	FName EffectiveId() const { return SpellId.IsNone() ? GetFName() : SpellId; }
+	FBattleSpellSpec ToCore() const;
+
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
+};
+
+UCLASS(BlueprintType)
 class ASCENDANTGAME_API UCombatantDefinition : public UPrimaryDataAsset
 {
 	GENERATED_BODY()
@@ -171,6 +249,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stats")
 	int32 Speed = 10;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stats", meta=(ClampMin="0"))
+	int32 MaxMP = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Element")
+	EBattleElementType Element = EBattleElementType::None;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Chain Strikes")
 	TArray<TObjectPtr<UChainStrikeDefinition>> ChainStrikes;
 
@@ -179,6 +263,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ascension")
 	FAscendedStrikeSpec AscendedStrike;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ascension")
+	TArray<TObjectPtr<UBattleSpellDefinition>> Spells;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ascension")
 	TSoftObjectPtr<ULevelSequence> AscendSequenceOverride;
@@ -235,6 +322,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stats")
 	int32 Speed = 8;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Element")
+	EBattleElementType Element = EBattleElementType::None;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AI", meta=(ClampMin="0"))
 	float BasicWeight = 1.0f;
 
@@ -246,6 +336,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AI", meta=(ClampMin="0", ClampMax="1"))
 	float CounterChance = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AI")
+	EBattleStatusType StrongAttackStatus = EBattleStatusType::None;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rewards")
 	int32 XPReward = 10;

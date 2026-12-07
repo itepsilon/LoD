@@ -60,6 +60,9 @@ FCombatantStats FBattleProgression::ComputeScaledStats(const FCombatantStats& In
 	Out.Attack = FMath::Max(0, FMath::RoundToInt(static_cast<float>(InBaseStats.Attack) * Scale));
 	Out.Defense = FMath::Max(0, FMath::RoundToInt(static_cast<float>(InBaseStats.Defense) * Scale));
 	Out.Speed = FMath::Max(1, InBaseStats.Speed + (LevelDelta / 2));
+	Out.MaxMP = (InBaseStats.MaxMP > 0)
+		? FMath::Max(1, FMath::RoundToInt(static_cast<float>(InBaseStats.MaxMP) * Scale))
+		: 0;
 	return Out;
 }
 
@@ -95,6 +98,7 @@ FCampaignState FBattleProgression::MakeInitialState(
 		Hero.XP = 0;
 		const FCombatantStats Lv1Stats = ComputeScaledStats(HeroSpec.BaseStats, 1);
 		Hero.CurrentHP = Lv1Stats.MaxHP;
+		Hero.CurrentMP = Lv1Stats.MaxMP;
 		Hero.CurrentSpirit = 0;
 		Hero.EquippedChainId = FirstUnlockedChainId(HeroSpec, 1);
 	}
@@ -153,6 +157,25 @@ bool FBattleProgression::IsChainUnlocked(
 	for (const FChainUnlockEntry& Entry : InSpec.Chains)
 	{
 		if (Entry.ChainId == InChainId)
+		{
+			return InHeroState.Level >= Entry.UnlockLevel;
+		}
+	}
+	return false;
+}
+
+bool FBattleProgression::IsSpellUnlocked(
+	const FHeroCampaignSpec& InSpec,
+	const FHeroProgressState& InHeroState,
+	FName InSpellId)
+{
+	if (InSpellId.IsNone())
+	{
+		return false;
+	}
+	for (const FSpellUnlockEntry& Entry : InSpec.Spells)
+	{
+		if (Entry.SpellId == InSpellId)
 		{
 			return InHeroState.Level >= Entry.UnlockLevel;
 		}
@@ -261,6 +284,7 @@ void FBattleProgression::ApplyBattleVictory(
 			{
 				HeroState.CurrentHP = FMath::Clamp(CS.HP, 1, Delta.OldStats.MaxHP);
 			}
+			HeroState.CurrentMP = FMath::Clamp(CS.MP, 0, Delta.OldStats.MaxMP);
 			HeroState.CurrentSpirit = FMath::Clamp(CS.Spirit, 0, BattleRules::MaxSpirit);
 		}
 		else
@@ -268,6 +292,7 @@ void FBattleProgression::ApplyBattleVictory(
 			const int32 OldCompletions = HeroState.ChainCompletions.FindRef(HeroState.EquippedChainId);
 			Delta.OldMasteryRank = GetMasteryRank(OldCompletions);
 			Delta.NewMasteryRank = Delta.OldMasteryRank;
+			HeroState.CurrentMP = FMath::Clamp(HeroState.CurrentMP, 0, Delta.OldStats.MaxMP);
 		}
 
 		HeroState.XP += SafeXP;
@@ -279,6 +304,8 @@ void FBattleProgression::ApplyBattleVictory(
 		{
 			const int32 HPDelta = FMath::Max(0, Delta.NewStats.MaxHP - Delta.OldStats.MaxHP);
 			HeroState.CurrentHP = FMath::Clamp(HeroState.CurrentHP + HPDelta, 1, Delta.NewStats.MaxHP);
+			const int32 MPDelta = FMath::Max(0, Delta.NewStats.MaxMP - Delta.OldStats.MaxMP);
+			HeroState.CurrentMP = FMath::Clamp(HeroState.CurrentMP + MPDelta, 0, Delta.NewStats.MaxMP);
 
 			for (const FChainUnlockEntry& ChainEntry : HeroSpec.Chains)
 			{
@@ -287,10 +314,18 @@ void FBattleProgression::ApplyBattleVictory(
 					Delta.UnlockedChains.Add(ChainEntry.ChainId);
 				}
 			}
+			for (const FSpellUnlockEntry& SpellEntry : HeroSpec.Spells)
+			{
+				if (!SpellEntry.SpellId.IsNone() && SpellEntry.UnlockLevel > Delta.OldLevel && SpellEntry.UnlockLevel <= Delta.NewLevel)
+				{
+					Delta.UnlockedSpells.Add(SpellEntry.SpellId);
+				}
+			}
 		}
 		else
 		{
 			HeroState.CurrentHP = FMath::Clamp(HeroState.CurrentHP, 1, Delta.NewStats.MaxHP);
+			HeroState.CurrentMP = FMath::Clamp(HeroState.CurrentMP, 0, Delta.NewStats.MaxMP);
 		}
 	}
 
@@ -345,6 +380,15 @@ bool FBattleProgression::CanUseCampItem(
 			}
 		}
 	}
+	if (Spec->Effect == EBattleItemEffect::RestoreMP)
+	{
+		if (!InState.Party.IsValidIndex(InTargetHeroIndex) || !InSpecs.IsValidIndex(InTargetHeroIndex))
+		{
+			return false;
+		}
+		const FCombatantStats Stats = ComputeScaledStats(InSpecs[InTargetHeroIndex].BaseStats, InState.Party[InTargetHeroIndex].Level);
+		return Stats.MaxMP > 0 && InState.Party[InTargetHeroIndex].CurrentMP < Stats.MaxMP;
+	}
 	return false;
 }
 
@@ -379,6 +423,14 @@ bool FBattleProgression::UseCampItem(
 			InOutState.Party[Idx].CurrentHP = FMath::Min(Stats.MaxHP, InOutState.Party[Idx].CurrentHP + Spec.Potency);
 		}
 	}
+	else if (Spec.Effect == EBattleItemEffect::RestoreMP)
+	{
+		const FCombatantStats Stats = ComputeScaledStats(InSpecs[InTargetHeroIndex].BaseStats, InOutState.Party[InTargetHeroIndex].Level);
+		InOutState.Party[InTargetHeroIndex].CurrentMP = FMath::Clamp(
+			InOutState.Party[InTargetHeroIndex].CurrentMP + Spec.Potency,
+			0,
+			Stats.MaxMP);
+	}
 	return true;
 }
 
@@ -390,6 +442,7 @@ void FBattleProgression::RestAtCamp(
 	{
 		const FCombatantStats Stats = ComputeScaledStats(InSpecs[Idx].BaseStats, InOutState.Party[Idx].Level);
 		InOutState.Party[Idx].CurrentHP = Stats.MaxHP;
+		InOutState.Party[Idx].CurrentMP = Stats.MaxMP;
 	}
 }
 
@@ -413,6 +466,9 @@ void FBattleProgression::SanitizeLoadedState(
 			Hero.Level = LevelForXP(Hero.XP);
 			const FCombatantStats Scaled = ComputeScaledStats(Spec.BaseStats, Hero.Level);
 			Hero.CurrentHP = FMath::Clamp(Existing->CurrentHP, 1, Scaled.MaxHP);
+			Hero.CurrentMP = (Existing->CurrentMP < 0)
+				? Scaled.MaxMP
+				: FMath::Clamp(Existing->CurrentMP, 0, Scaled.MaxMP);
 			Hero.CurrentSpirit = FMath::Clamp(Existing->CurrentSpirit, 0, BattleRules::MaxSpirit);
 			Hero.EquippedChainId = IsChainUnlocked(Spec, Hero, Existing->EquippedChainId)
 				? Existing->EquippedChainId
@@ -429,7 +485,9 @@ void FBattleProgression::SanitizeLoadedState(
 		{
 			Hero.Level = 1;
 			Hero.XP = 0;
-			Hero.CurrentHP = ComputeScaledStats(Spec.BaseStats, 1).MaxHP;
+			const FCombatantStats Lv1Stats = ComputeScaledStats(Spec.BaseStats, 1);
+			Hero.CurrentHP = Lv1Stats.MaxHP;
+			Hero.CurrentMP = Lv1Stats.MaxMP;
 			Hero.CurrentSpirit = 0;
 			Hero.EquippedChainId = FirstUnlockedChainId(Spec, 1);
 		}

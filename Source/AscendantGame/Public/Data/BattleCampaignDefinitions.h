@@ -6,6 +6,7 @@
 #include "BattleCampaignDefinitions.generated.h"
 
 class UChainStrikeDefinition;
+class UBattleSpellDefinition;
 class UCombatantDefinition;
 class UBattleEncounterDefinition;
 
@@ -19,7 +20,8 @@ enum class EBattleConsumableEffect : uint8
 	HealHP,
 	RestoreSpirit,
 	ReviveAlly,
-	PartyHealHP
+	PartyHealHP,
+	RestoreMP
 };
 
 UCLASS(BlueprintType)
@@ -64,6 +66,18 @@ struct ASCENDANTGAME_API FHeroChainUnlockDef
 };
 
 USTRUCT(BlueprintType)
+struct ASCENDANTGAME_API FHeroSpellUnlockDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spell")
+	TObjectPtr<UBattleSpellDefinition> Spell;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spell", meta=(ClampMin="1", ClampMax="10"))
+	int32 UnlockLevel = 1;
+};
+
+USTRUCT(BlueprintType)
 struct ASCENDANTGAME_API FHeroCampaignEntry
 {
 	GENERATED_BODY()
@@ -73,6 +87,9 @@ struct ASCENDANTGAME_API FHeroCampaignEntry
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Hero")
 	TArray<FHeroChainUnlockDef> ChainUnlocks;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Hero")
+	TArray<FHeroSpellUnlockDef> SpellUnlocks;
 };
 
 USTRUCT(BlueprintType)
@@ -142,6 +159,12 @@ public:
 		const TArray<int32>& InUnlockLevels);
 
 	UFUNCTION(BlueprintCallable, Category="Campaign")
+	void SetHeroSpellUnlocks(
+		int32 InHeroIndex,
+		const TArray<UBattleSpellDefinition*>& InSpells,
+		const TArray<int32>& InUnlockLevels);
+
+	UFUNCTION(BlueprintCallable, Category="Campaign")
 	void AddEncounterEntry(
 		FName InEncounterId,
 		const FText& InDisplayName,
@@ -158,6 +181,8 @@ public:
 
 	const UBattleItemDefinition* FindItemDefinition(FName InItemId) const;
 	const UChainStrikeDefinition* FindChainDefinition(int32 InHeroIndex, FName InChainId) const;
+	const UBattleSpellDefinition* FindSpellDefinition(int32 InHeroIndex, FName InSpellId) const;
+	const UBattleSpellDefinition* FindAnySpellDefinition(FName InSpellId) const;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;

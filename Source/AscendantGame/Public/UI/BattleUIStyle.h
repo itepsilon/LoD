@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BattleElements.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Layout/Geometry.h"
@@ -30,6 +31,10 @@ namespace BattleUIStyle
 	inline constexpr FLinearColor CounterColor() { return FLinearColor(1.0f, 0.36f, 0.16f, 1.0f); }
 	inline constexpr FLinearColor HealColor() { return FLinearColor(0.32f, 0.92f, 0.58f, 1.0f); }
 	inline constexpr FLinearColor SpiritColor() { return FLinearColor(0.66f, 0.44f, 0.98f, 1.0f); }
+	inline constexpr FLinearColor MPColor() { return FLinearColor(0.24f, 0.56f, 0.98f, 1.0f); }
+	inline constexpr FLinearColor WeakColor() { return FLinearColor(1.0f, 0.42f, 0.16f, 1.0f); }
+	inline constexpr FLinearColor ResistColor() { return FLinearColor(0.48f, 0.68f, 0.90f, 1.0f); }
+	inline constexpr FLinearColor StatusColor() { return FLinearColor(0.84f, 0.62f, 1.0f, 1.0f); }
 	inline constexpr FLinearColor PanelColor() { return FLinearColor(0.04f, 0.05f, 0.08f, 0.86f); }
 	inline constexpr FLinearColor ModalBackdropColor() { return FLinearColor(0.01f, 0.01f, 0.02f, 0.72f); }
 	inline constexpr FLinearColor RowNormalColor() { return FLinearColor(0.09f, 0.11f, 0.16f, 0.92f); }
@@ -39,6 +44,26 @@ namespace BattleUIStyle
 	inline constexpr FLinearColor TextColor() { return FLinearColor(0.95f, 0.96f, 0.98f, 1.0f); }
 	inline constexpr FLinearColor MutedTextColor() { return FLinearColor(0.72f, 0.76f, 0.82f, 1.0f); }
 	inline constexpr FLinearColor DisabledColor() { return FLinearColor(0.42f, 0.44f, 0.48f, 0.85f); }
+
+	inline FLinearColor ElementColor(EBattleElement InElement)
+	{
+		switch (InElement)
+		{
+		case EBattleElement::Ember:
+			return FLinearColor(1.0f, 0.36f, 0.12f, 1.0f);
+		case EBattleElement::Gale:
+			return FLinearColor(0.26f, 0.92f, 0.76f, 1.0f);
+		case EBattleElement::Stone:
+			return FLinearColor(0.92f, 0.68f, 0.24f, 1.0f);
+		case EBattleElement::Astral:
+			return FLinearColor(1.0f, 0.90f, 0.42f, 1.0f);
+		case EBattleElement::Eclipse:
+			return FLinearColor(0.62f, 0.28f, 0.98f, 1.0f);
+		case EBattleElement::None:
+		default:
+			return MutedTextColor();
+		}
+	}
 
 	inline FSlateFontInfo Font(int32 Size, bool bBold = false)
 	{

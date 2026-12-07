@@ -12,7 +12,10 @@ enum class EBattlePopupStyle : uint8
 	Counter,
 	DialHit,
 	Mastery,
-	PowerUp
+	PowerUp,
+	Weak,
+	Resist,
+	Status
 };
 
 struct FBattlePopup

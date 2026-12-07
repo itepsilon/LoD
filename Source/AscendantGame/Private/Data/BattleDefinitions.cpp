@@ -6,6 +6,60 @@
 #include "Misc/DataValidation.h"
 #endif
 
+EBattleElement BattleElementToCore(EBattleElementType InElement)
+{
+	switch (InElement)
+	{
+	case EBattleElementType::None:
+		return EBattleElement::None;
+	case EBattleElementType::Ember:
+		return EBattleElement::Ember;
+	case EBattleElementType::Gale:
+		return EBattleElement::Gale;
+	case EBattleElementType::Stone:
+		return EBattleElement::Stone;
+	case EBattleElementType::Astral:
+		return EBattleElement::Astral;
+	case EBattleElementType::Eclipse:
+		return EBattleElement::Eclipse;
+	}
+	return EBattleElement::None;
+}
+
+EBattleSpellTarget BattleSpellTargetToCore(EBattleSpellTargetType InTarget)
+{
+	switch (InTarget)
+	{
+	case EBattleSpellTargetType::SingleEnemy:
+		return EBattleSpellTarget::SingleEnemy;
+	case EBattleSpellTargetType::AllEnemies:
+		return EBattleSpellTarget::AllEnemies;
+	case EBattleSpellTargetType::SingleAlly:
+		return EBattleSpellTarget::SingleAlly;
+	case EBattleSpellTargetType::AllAllies:
+		return EBattleSpellTarget::AllAllies;
+	}
+	return EBattleSpellTarget::SingleEnemy;
+}
+
+EBattleStatus BattleStatusToCore(EBattleStatusType InStatus)
+{
+	switch (InStatus)
+	{
+	case EBattleStatusType::None:
+		return EBattleStatus::None;
+	case EBattleStatusType::Burn:
+		return EBattleStatus::Burn;
+	case EBattleStatusType::Barrier:
+		return EBattleStatus::Barrier;
+	case EBattleStatusType::Sunder:
+		return EBattleStatus::Sunder;
+	case EBattleStatusType::Haste:
+		return EBattleStatus::Haste;
+	}
+	return EBattleStatus::None;
+}
+
 FBeatDefinition FBeatSpec::ToCore() const
 {
 	FBeatDefinition Core;
@@ -42,6 +96,20 @@ FChainStrikeDefinition UChainStrikeDefinition::ToCore() const
 	{
 		Core.Beats.Add(BeatSpec.ToCore());
 	}
+	return Core;
+}
+
+FBattleSpellSpec UBattleSpellDefinition::ToCore() const
+{
+	FBattleSpellSpec Core;
+	Core.Id = EffectiveId();
+	Core.Element = BattleElementToCore(Element);
+	Core.Target = BattleSpellTargetToCore(Target);
+	Core.MPCost = MPCost;
+	Core.DamageMultiplier = DamageMultiplier;
+	Core.HealAmount = HealAmount;
+	Core.InflictStatus = BattleStatusToCore(InflictStatus);
+	Core.StatusTurns = StatusTurns;
 	return Core;
 }
 
@@ -216,6 +284,27 @@ EDataValidationResult UChainStrikeDefinition::IsDataValid(FDataValidationContext
 	return Result;
 }
 
+EDataValidationResult UBattleSpellDefinition::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
+	if (DisplayName.IsEmpty())
+	{
+		Context.AddError(FText::FromString(TEXT("DisplayName must not be empty")));
+		Result = EDataValidationResult::Invalid;
+	}
+
+	FBattleSetup ValidationSetup;
+	FCombatantSetup Hero = MakeDummyHeroForValidation();
+	Hero.Spells.Add(ToCore());
+	ValidationSetup.Combatants.Add(Hero);
+	ValidationSetup.Combatants.Add(MakeDummyEnemyForValidation());
+
+	TArray<FString> Errors;
+	FBattleSetupValidator::Validate(ValidationSetup, Errors);
+	AddDiagnostics(Context, Errors, Result);
+	return Result;
+}
+
 EDataValidationResult UCombatantDefinition::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
@@ -234,6 +323,14 @@ EDataValidationResult UCombatantDefinition::IsDataValid(FDataValidationContext& 
 		if (!ChainStrikes[ChainIndex])
 		{
 			Context.AddError(FText::FromString(FString::Printf(TEXT("ChainStrikes[%d] is null"), ChainIndex)));
+			Result = EDataValidationResult::Invalid;
+		}
+	}
+	for (int32 SpellIndex = 0; SpellIndex < Spells.Num(); ++SpellIndex)
+	{
+		if (!Spells[SpellIndex])
+		{
+			Context.AddError(FText::FromString(FString::Printf(TEXT("Spells[%d] is null"), SpellIndex)));
 			Result = EDataValidationResult::Invalid;
 		}
 	}

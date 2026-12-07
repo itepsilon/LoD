@@ -199,7 +199,8 @@ void UBattleCommandMenuWidget::HandleRowClicked(int32 RowIndex)
 void UBattleCommandMenuWidget::ShowModel(
 	const FBattleCommandMenuModel& Model,
 	TFunctionRef<FText(int32)> NameOf,
-	TFunction<FText(FName)> ItemNameOf)
+	TFunction<FText(FName)> ItemNameOf,
+	TFunction<FText(FName)> SpellNameOf)
 {
 	const EBattleMenuStep Step = Model.GetStep();
 	if (Step == EBattleMenuStep::Hidden)
@@ -328,6 +329,45 @@ void UBattleCommandMenuWidget::ShowModel(
 	case EBattleMenuStep::ChooseAllyTarget:
 		PopulateTargetRows(TEXT("Prompt_ChooseAlly"), BattleUIStyle::HealColor());
 		break;
+
+	case EBattleMenuStep::ChooseSpell:
+	{
+		PromptTitle->SetText(BattleText::Get(TEXT("Prompt_ChooseSpell")));
+		HintFooter->SetText(BattleText::Get(TEXT("Hint_Back")));
+
+		const TArray<FBattleCommandMenuSpellRow>& SpellRows = Model.GetSpellRows();
+		const int32 SelectedRow = Model.GetSelectedSpellRow();
+		const FText MPLabel = BattleText::Get(TEXT("Label_MP"));
+
+		for (int32 RowIndex = 0; RowIndex < Rows.Num(); ++RowIndex)
+		{
+			FMenuRowWidgets& Row = Rows[RowIndex];
+			if (RowIndex >= SpellRows.Num())
+			{
+				Row.Button->SetVisibility(ESlateVisibility::Collapsed);
+				continue;
+			}
+
+			const FBattleCommandMenuSpellRow& SpellRow = SpellRows[RowIndex];
+			const bool bIsSelected = (RowIndex == SelectedRow);
+			const FText SpellDisplayName = SpellNameOf ? SpellNameOf(SpellRow.SpellId) : FText::FromName(SpellRow.SpellId);
+			const FText RowLabelText = FText::Format(
+				FTextFormat::FromString(TEXT("{0} ({1} {2})")),
+				{ SpellDisplayName, FText::AsNumber(SpellRow.MPCost), MPLabel });
+
+			Row.Button->SetVisibility(ESlateVisibility::Visible);
+			Row.Button->SetIsEnabled(SpellRow.bEnabled);
+			Row.Button->SetStyle(BattleUIStyle::RowButtonStyle(bIsSelected, SpellRow.bEnabled));
+			Row.CursorMarker->SetMarker(
+				bIsSelected ? EBattleMarkerShape::RightTriangle : EBattleMarkerShape::None,
+				BattleUIStyle::PerfectColor(),
+				14.0f);
+			Row.Label->SetText(RowLabelText);
+			Row.Label->SetFont(BattleUIStyle::Font(BattleUIStyle::FontSizeBody, bIsSelected));
+			Row.Label->SetColorAndOpacity(FSlateColor(SpellRow.bEnabled ? BattleUIStyle::TextColor() : BattleUIStyle::DisabledColor()));
+		}
+		break;
+	}
 
 	case EBattleMenuStep::Hidden:
 	default:

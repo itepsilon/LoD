@@ -1,11 +1,11 @@
 # Ascendant — Battle System Prototype
 
-An original turn-based JRPG battle prototype built in C++20 on Unreal Engine 5.8.4. Combat centers on **Chain Strikes** (multi-beat timed button-press attack chains with enemy **Counter Beats**) that build **Spirit (SP)** to unlock **Ascension** (a 3-turn transformation featuring a sweeping-needle **Ascended Strike** dial).
+An original turn-based JRPG battle prototype built in C++20 on Unreal Engine 5.8.4. Combat centers on **Chain Strikes** (multi-beat timed button-press attack chains with enemy **Counter Beats**) that build **Spirit (SP)** to unlock **Ascension** (a 3-turn transformation featuring a sweeping-needle **Ascended Strike** dial and **Ascended Elemental Magic** across **5 Elemental Affinities** and **4 Status Effects**).
 
 All game rules and presentation logic live in C++ with zero Blueprint graphs or Widget Blueprints:
-- **`BattleCore`** (`Source/BattleCore/`): Pure-C++ deterministic combat simulation, consumable item rules, and campaign progression math (`FBattleProgression`) depending only on UE `Core`.
-- **`AscendantGame`** (`Source/AscendantGame/`): DataAssets (`UCombatantAnimSet`, `UBattleJuiceTheme`, `UBattleArenaTheme`, `UBattleItemDefinition`, `UCampaignDefinition`), `UAscendantCampaignSubsystem` + `UAscendantSaveGame` v2 (with v1 migration) 3-slot persistence, 3D field exploration & Threat Sigil logic (`FFieldThreatModel`, `FFieldSanctumLayout`, `AAscendantFieldGameMode`, `AFieldPlayerController`, `AFieldHeroCharacter`, `AFieldSanctumStage`, `AFieldShrineActor`, `AFieldReliquaryActor`, `AFieldGuardianActor`, `UFieldHUDWidget` on `L_SanctumApproach`), event-paced battle flow and director, Nanite Shattered Astral Sanctum arena & field props with reactive Lumen lighting/materials and skeletal/weapon combatants, beat-warped animation state machine & pose evaluator (`FBattleAnimPlanner` / `UBattleAnimInstance`), event-driven camera rig + Sequencer Ascension cinematics (`FBattleCinematicPlayer` / `FBattleCinematicPlanner`), rhythmic audio + 3-stem music (`UBattleAudioPlayer` / `FBattleAudioCuePlanner`), Niagara VFX (`UBattleVfxPlayer` / `FBattleVfxCuePlanner`), Enhanced Input with latency calibration, and C++-constructed UMG/Slate UI (field HUD, 4-command battle menu, Victory summary, 4-tab Camp & Party modal, and 10-row Options).
-- **Reproducible Content** (`Content/Python/seed_battle_content.py` + `Content/Python/synth_battle_audio.py` + `Content/Python/synth_battle_skeletal.py` + `Content/Python/synth_battle_arena.py` + `Content/Python/synth_field_props.py`): Synthesizes 29 48 kHz mono SFX and 3 looping 16 s (`120 BPM`) stereo music stems into `Intermediate/AudioSeed/`, synthesizes 3 articulated 21-bone skeletal rigs (`SKM_Humanoid`, `SKM_Brute`, `SKM_Wisp`), 40 `30 fps` animation clips, and 3 signature hero weapons (`SM_Weapon_Broadblade`, `SM_Weapon_RapierLance`, `SM_Weapon_Warhammer`) into `Intermediate/SkeletalSeed/`, synthesizes 7 Nanite architectural kit meshes (`SM_Arena_Dais`, `SM_Arena_RuneRing`, `SM_Arena_Column`, `SM_Arena_BrokenArch`, `SM_Arena_Balustrade`, `SM_Arena_Brazier`, `SM_Arena_Monolith`, with `CTF_USE_COMPLEX_AS_SIMPLE` collision on `Dais` & `Balustrade`) into `Intermediate/ArenaSeed/` and 4 Nanite field prop meshes (`SM_Field_Walkway`, `SM_Field_Staircase`, `SM_Field_Reliquary`, `SM_Field_ThreatSigil`, with `CTF_USE_COMPLEX_AS_SIMPLE` collision on `Walkway`, `Staircase`, & `Reliquary`) into `Intermediate/FieldSeed/` imported headlessly via UE 5.8 Interchange (`UInterchangeManager`), compiles 3 Lumen arena materials (`M_Arena_Stone`, `M_Arena_TrimGold`, `M_Arena_RuneEmissive`), seeds 4 3-shot Sequencer Ascension assets (`/Game/Cinematics/LS_Ascend_{Default,Rhen,Iselle,Brannoc}`), duplicates UE 5.8 Niagara templates into `/Game/VFX/NS_*`, builds `/Game/Battle/AnimSets/DA_AnimSet_*`, `/Game/Battle/Juice/DA_Juice_Default`, and `/Game/Battle/Environment/DA_Arena_AstralSanctum`, and generates all DataAssets (3 heroes, 9 Chain Strikes, 7 enemies, 5 consumable items, 3 escalating Sanctum encounters, and `DA_Campaign_Sanctum`), `M_Greybox`, `L_BattleArena`, and `L_SanctumApproach` headlessly.
+- **`BattleCore`** (`Source/BattleCore/`): Pure-C++ deterministic combat simulation, elemental affinity & status-effect rules (`FBattleElements`, `EBattleElement`, `EBattleStatus`, `FBattleSpellSpec`), consumable item rules, and campaign progression math (`FBattleProgression` including MP scaling and spell unlocks) depending only on UE `Core`.
+- **`AscendantGame`** (`Source/AscendantGame/`): DataAssets (`UCombatantAnimSet`, `UBattleJuiceTheme`, `UBattleArenaTheme`, `UBattleSpellDefinition`, `UBattleItemDefinition`, `UCampaignDefinition`), `UAscendantCampaignSubsystem` + `UAscendantSaveGame` v3 (with v1/v2→v3 migration) 3-slot persistence, 3D field exploration & Threat Sigil logic (`FFieldThreatModel`, `FFieldSanctumLayout`, `AAscendantFieldGameMode`, `AFieldPlayerController`, `AFieldHeroCharacter`, `AFieldSanctumStage`, `AFieldShrineActor`, `AFieldReliquaryActor`, `AFieldGuardianActor`, `UFieldHUDWidget` on `L_SanctumApproach`), event-paced battle flow and director, Nanite Shattered Astral Sanctum arena & field props with reactive Lumen lighting/materials and skeletal/weapon combatants, beat-warped animation state machine & pose evaluator (`FBattleAnimPlanner` / `UBattleAnimInstance`), event-driven camera rig + Sequencer Ascension cinematics (`FBattleCinematicPlayer` / `FBattleCinematicPlanner`), rhythmic audio + 3-stem music (`UBattleAudioPlayer` / `FBattleAudioCuePlanner`), Niagara VFX (`UBattleVfxPlayer` / `FBattleVfxCuePlanner`), Enhanced Input with latency calibration and safe Left-Click / `Enter` Strike support, and C++-constructed UMG/Slate UI (battle HUD with azure MP progress bars + numeric readouts, field HUD with HP bars and numeric `cur/max MP` readouts, 4-command battle menu with dynamic `Ascend` ↔ `Magic` swap, elemental badges, status chips, `WEAK!` / `RESIST` popups, Victory summary, 4-tab Camp & Party modal with numeric `cur/max MP` readouts, and 10-row Options).
+- **Reproducible Content** (`Content/Python/seed_battle_content.py` + `Content/Python/synth_battle_audio.py` + `Content/Python/synth_battle_skeletal.py` + `Content/Python/synth_battle_arena.py` + `Content/Python/synth_field_props.py`): Synthesizes 29 48 kHz mono SFX and 3 looping 16 s (`120 BPM`) stereo music stems into `Intermediate/AudioSeed/`, synthesizes 3 articulated 21-bone skeletal rigs (`SKM_Humanoid`, `SKM_Brute`, `SKM_Wisp`), 40 `30 fps` animation clips, and 3 signature hero weapons (`SM_Weapon_Broadblade`, `SM_Weapon_RapierLance`, `SM_Weapon_Warhammer`) into `Intermediate/SkeletalSeed/`, synthesizes 7 Nanite architectural kit meshes (`SM_Arena_Dais`, `SM_Arena_RuneRing`, `SM_Arena_Column`, `SM_Arena_BrokenArch`, `SM_Arena_Balustrade`, `SM_Arena_Brazier`, `SM_Arena_Monolith`, with `CTF_USE_COMPLEX_AS_SIMPLE` collision on `Dais` & `Balustrade`) into `Intermediate/ArenaSeed/` and 4 Nanite field prop meshes (`SM_Field_Walkway`, `SM_Field_Staircase`, `SM_Field_Reliquary`, `SM_Field_ThreatSigil`, with `CTF_USE_COMPLEX_AS_SIMPLE` collision on `Walkway`, `Staircase`, & `Reliquary`) into `Intermediate/FieldSeed/` imported headlessly via UE 5.8 Interchange (`UInterchangeManager`), compiles 3 Lumen arena materials (`M_Arena_Stone`, `M_Arena_TrimGold`, `M_Arena_RuneEmissive`), seeds 4 3-shot Sequencer Ascension assets (`/Game/Cinematics/LS_Ascend_{Default,Rhen,Iselle,Brannoc}`), duplicates UE 5.8 Niagara templates into `/Game/VFX/NS_*`, builds `/Game/Battle/AnimSets/DA_AnimSet_*`, `/Game/Battle/Juice/DA_Juice_Default`, and `/Game/Battle/Environment/DA_Arena_AstralSanctum`, and generates all DataAssets (3 heroes with MP pools & affinities, 9 Chain Strikes, 6 Ascended Spells, 7 enemies with affinities & strong-attack statuses, 6 consumable items including `DA_Item_MoondewPhial`, 3 escalating Sanctum encounters, and `DA_Campaign_Sanctum`), `M_Greybox`, `L_BattleArena`, and `L_SanctumApproach` headlessly.
 
 ---
 
@@ -76,13 +76,13 @@ scripts/test.sh ArenaE2E
 
 ## Controls
 
-Every action supports keyboard and gamepad simultaneously without requiring widget focus, plus mouse clicks on menu/modal buttons. Battle bindings live in `Config/DefaultInput.ini` under `[/Script/AscendantGame.AscendantInputSettings]` (and in **Project Settings → Game → Ascendant Battle Input**), while 3D field exploration bindings are built in `UFieldInputConfig`.
+Every action supports keyboard and gamepad simultaneously without requiring widget focus, plus mouse clicks on menu/modal buttons and safe Left-Click Strikes during active Chain/Ascended Strikes (`Strike! [Space / Click]`). Battle bindings live in `Config/DefaultInput.ini` under `[/Script/AscendantGame.AscendantInputSettings]` (and in **Project Settings → Game → Ascendant Battle Input**), while 3D field exploration bindings are built in `UFieldInputConfig`.
 
 ### Battle & Modal Controls
 
 | Action | Keyboard | Gamepad | Mouse |
 |---|---|---|---|
-| **Strike** (Chain Strike / Dial / Calibration) | `SpaceBar` | Face Button Bottom (`Cross` / `A`) | — |
+| **Strike** (Chain Strike / Dial / Calibration) | `SpaceBar`, `Enter` | Face Button Bottom (`Cross` / `A`) | Left-click (during active `Striking` phase only; never intercepts menus/modals) |
 | **Confirm** (also skips Ascension cinematic immediately) | `Enter`, `SpaceBar` | Face Button Bottom (`Cross` / `A`) | Left-click row / button |
 | **Back / Cancel** (also skips Ascension cinematic immediately) | `Escape`, `BackSpace` | Face Button Right (`Circle` / `B`) | — |
 | **Navigate Up / Down** | `W` / `S`, `Up` / `Down` | D-Pad Up/Down, Left Stick Up/Down | Hover / click row |
@@ -171,27 +171,58 @@ Out of the box, all 6 prologue combatants use articulated 21-bone starter rigs (
 
 ---
 
+## Ascended Elemental Magic, Affinities & Status Effects
+
+Combat expands Ascension with **MP-driven Ascended Elemental Magic**, **5 Elemental Affinities**, and **4 Deterministic Status Effects** across all battles, Camp screens, and HUD indicators:
+
+- **Elemental Affinity Matrix (5 Elements):**
+  - Triangle: **Ember → Gale → Stone → Ember** (`1.5×` **Weak**)
+  - Mutual pair: **Astral ↔ Eclipse** (`1.5×` **Weak**)
+  - Same element: **Resist** (`0.5×`); all other pairs / `None`: **Neutral** (`1.0×`).
+  - Applies to **Ascended Spells**, **Ascended Strike** dial hits (using the hero's element), **Enemy Strong Attacks** (using the enemy's element), and **Burn** ticks (`Ember`). Baseline physical Chain Strikes and enemy Basic Attacks remain non-elemental (`None`).
+- **4 Status Effects (`2`-turn default duration):**
+  - **Burn (`BRN`):** Deals `8% MaxHP` Ember damage at turn start (scaled by Ember affinity).
+  - **Barrier (`BAR`):** Reduces incoming damage to `0.65×` (`-35%`).
+  - **Sunder (`SND`):** Reduces effective Defense to `0.70×` (`-30%`).
+  - **Haste (`HST`):** Boosts effective Speed to `1.30×` (`+30%`).
+- **6 Ascended Spells (`/Game/Battle/Spells/DA_Spell_*`, unlocked at Lv 1 & Lv 3):**
+  - While a hero is **Ascended**, the 4th battle command dynamically swaps from **Ascend** to **Magic**, opening the Spell sub-menu (`Attack / Ascended Strike`, `Defend`, `Item`, `Magic`):
+  - **Rhen** (`Ember`, `60` base MaxMP):
+    - `DA_Spell_CinderFlare` (**Cinder Flare**, Lv 1, `20 MP`, Single Enemy): `1.85×` Ember + `Burn` (2 turns)
+    - `DA_Spell_SolarTempest` (**Solar Tempest**, Lv 3, `35 MP`, All Enemies): `1.55×` Ember
+  - **Iselle** (`Gale`, `80` base MaxMP):
+    - `DA_Spell_ZephyrMend` (**Zephyr Mend**, Lv 1, `20 MP`, All Allies): `+170 HP` + `Haste` (2 turns)
+    - `DA_Spell_TempestLance` (**Tempest Lance**, Lv 3, `35 MP`, Single Enemy): `2.00×` Gale + `Sunder` (2 turns)
+  - **Brannoc** (`Stone`, `55` base MaxMP):
+    - `DA_Spell_EarthenAegis` (**Earthen Aegis**, Lv 1, `20 MP`, All Allies): `+90 HP` + `Barrier` (2 turns)
+    - `DA_Spell_TectonicShatter` (**Tectonic Shatter**, Lv 3, `35 MP`, All Enemies): `1.65×` Stone + `Sunder` (2 turns)
+- **Enemy Affinities & Strong-Attack Statuses:**
+  - `Husk Sentry` (`Gale`), `Ironhide Brute` (`Stone`), `Mirror Wisp` (`Astral`), `Ashen Halberdier` (`Ember`, Strong inflicts `Burn`), `Obsidian Juggernaut` (`Stone`, Strong inflicts `Sunder`), `Astral Archon` (`Astral`, Strong inflicts `Sunder`), `Eclipse Wisp` (`Eclipse`, Strong inflicts `Burn`).
+
+---
+
 ## Campaign Progression, Consumable Pouch, Camp Menu & Save/Load
 
-`UAscendantCampaignSubsystem` auto-loads `/Game/Battle/Campaign/DA_Campaign_Sanctum` (`UCampaignDefinition`) and persists party progression, pouch inventory, and encounter unlocks across battles and **Slots 1–3** (`USaveGame`):
+`UAscendantCampaignSubsystem` auto-loads `/Game/Battle/Campaign/DA_Campaign_Sanctum` (`UCampaignDefinition`) and persists party progression, HP/MP/Spirit pools, pouch inventory, and encounter unlocks across battles and **Slots 1–3** (`USaveGame`):
 
-- **Hero Leveling (`Lv 1..10`) & Stat Scaling:** Winning encounters awards XP to all party heroes (scaling `MaxHP`, `Attack`, `Defense`, and `Speed` through `Lv 10` via `FBattleProgression`). Clearing the opening **Outer Steps** encounter awards `200 XP`, advancing the Lv 1 party directly to **Lv 2**.
-- **Lv 1 / Lv 2 / Lv 4 Chain Strike Unlocks & Persistent Mastery:** Each hero has 3 Chain Strikes unlocking at **Lv 1**, **Lv 2**, and **Lv 4** (`Rhen`: `Ember Rush`, `Twin Fang`, `Skyfall Edge`; `Iselle`: `Needle Dance`, `Gale Thread`, `Aether Spiral`; `Brannoc`: `Anvil Drop`, `Quarry Breaker`, `Titan Sunder`), all verified non-overlapping at `1.5×` Timing Assist. Full Chain Strike completions accumulate persistently across battles to advance Mastery ranks and damage multipliers.
-- **5 Consumables & 32-Item Pouch (`MaxPouchItems = 32`):**
+- **Hero Leveling (`Lv 1..10`) & Stat Scaling:** Winning encounters awards XP to all party heroes (scaling `MaxHP`, `MaxMP`, `Attack`, `Defense`, and `Speed` through `Lv 10` via `FBattleProgression`). Clearing the opening **Outer Steps** encounter awards `200 XP`, advancing the Lv 1 party directly to **Lv 2**.
+- **Lv 1 / Lv 2 / Lv 4 Chain Strike Unlocks, Lv 1 / Lv 3 Spell Unlocks & Persistent Mastery:** Each hero has 3 Chain Strikes unlocking at **Lv 1**, **Lv 2**, and **Lv 4** (`Rhen`: `Ember Rush`, `Twin Fang`, `Skyfall Edge`; `Iselle`: `Needle Dance`, `Gale Thread`, `Aether Spiral`; `Brannoc`: `Anvil Drop`, `Quarry Breaker`, `Titan Sunder`), all verified non-overlapping at `1.5×` Timing Assist, plus 2 Ascended Spells unlocking at **Lv 1** and **Lv 3**. Full Chain Strike completions accumulate persistently across battles to advance Mastery ranks and damage multipliers.
+- **6 Consumables & 32-Item Pouch (`MaxPouchItems = 32`):**
   - `/Game/Battle/Items/DA_Item_SunleafTonic` (`Sunleaf Tonic`: restores `180 HP` to one ally)
   - `/Game/Battle/Items/DA_Item_StarwellElixir` (`Starwell Elixir`: restores `420 HP` to one ally)
   - `/Game/Battle/Items/DA_Item_CinderDraught` (`Cinder Draught`: restores `50 Spirit` to one ally)
   - `/Game/Battle/Items/DA_Item_DawnsparkBalm` (`Dawnspark Balm`: revives a fallen ally with `50% HP`)
   - `/Game/Battle/Items/DA_Item_SanctumMist` (`Sanctum Mist`: restores `160 HP` to all living allies)
-  - Starting pouch holds `9` items (`4× Sunleaf Tonic`, `2× Cinder Draught`, `2× Dawnspark Balm`, `1× Sanctum Mist`); guaranteed encounter drops respect the `32/32` Pouch cap and report overflow cleanly on the Victory summary.
-- **In-Battle `Item` Command & `Revive`:** Selecting **Item** in the 4-command battle menu (`Attack`, `Defend`, `Item`, `Ascend`) opens the Pouch sub-menu and targets an ally (`Dawnspark Balm` revives KO'd heroes from `DefeatCollapse` back to `Idle` with `HealShimmer` VFX and `Heal` SFX).
+  - `/Game/Battle/Items/DA_Item_MoondewPhial` (`Moondew Phial`: restores `40 MP` to one ally)
+  - Starting pouch holds `11` items (`4× Sunleaf Tonic`, `2× Cinder Draught`, `2× Dawnspark Balm`, `1× Sanctum Mist`, `2× Moondew Phial`); guaranteed encounter drops respect the `32/32` Pouch cap and report overflow cleanly on the Victory summary.
+- **In-Battle `Item` & `Magic` Commands:** Selecting **Item** in the 4-command battle menu (`Attack`, `Defend`, `Item`, `Ascend` / `Magic`) opens the Pouch sub-menu and targets an ally (`Dawnspark Balm` revives KO'd heroes from `DefeatCollapse` back to `Idle` with `HealShimmer` VFX and `Heal` SFX; `Moondew Phial` restores `+40 MP` with a `+40 MP` popup). While Ascended, the 4th command becomes **Magic** to cast unlocked elemental spells.
 - **3 Escalating Sanctum Encounters:**
-  1. `OuterSteps` (**Outer Steps**, Rec Lv 1, `DA_Encounter_Prologue`, `200 XP`): `Husk Sentry`, `Ironhide Brute`, `Mirror Wisp` → drops `2× Sunleaf Tonic`, `1× Cinder Draught`.
-  2. `ColonnadeWardens` (**Colonnade Wardens**, Rec Lv 2, `DA_Encounter_SanctumWardens`, `320 XP`): `Ashen Halberdier`, `Obsidian Juggernaut`, `Ashen Halberdier` → drops `1× Starwell Elixir`, `1× Dawnspark Balm`.
-  3. `ShatteredDaisVanguard` (**Shattered Dais Vanguard**, Rec Lv 4, `DA_Encounter_AstralVanguard`, `520 XP`): `Obsidian Juggernaut`, `Astral Archon`, `Eclipse Wisp` → drops `1× Sanctum Mist`, `1× Starwell Elixir`.
+  1. `OuterSteps` (**Outer Steps**, Rec Lv 1, `DA_Encounter_Prologue`, `200 XP`): `Husk Sentry` (`Gale`), `Ironhide Brute` (`Stone`), `Mirror Wisp` (`Astral`) → drops `2× Sunleaf Tonic`, `1× Cinder Draught`.
+  2. `ColonnadeWardens` (**Colonnade Wardens**, Rec Lv 2, `DA_Encounter_SanctumWardens`, `320 XP`): `Ashen Halberdier` (`Ember`/`Burn`), `Obsidian Juggernaut` (`Stone`/`Sunder`), `Ashen Halberdier` (`Ember`/`Burn`) → drops `1× Starwell Elixir`, `1× Dawnspark Balm`, `1× Moondew Phial`.
+  3. `ShatteredDaisVanguard` (**Shattered Dais Vanguard**, Rec Lv 4, `DA_Encounter_AstralVanguard`, `520 XP`): `Obsidian Juggernaut` (`Stone`/`Sunder`), `Astral Archon` (`Astral`/`Sunder`), `Eclipse Wisp` (`Eclipse`/`Burn`) → drops `1× Sanctum Mist`, `1× Starwell Elixir`.
 - **4-Tab Camp & Party Modal, 3-Slot Save/Load & Retreat to Camp:**
-  - Open **Camp & Party** from the Victory screen or via **Options → Retreat to Camp** (Row 9 of the 10-row Options modal during an active battle, which returns to Camp without mutating pre-battle HP, Spirit, or Pouch state).
-  - Switch between **Party & Chains** (inspect stats/Mastery and equip unlocked Chain Strikes), **Pouch & Rest** (spend healing items between fights or **Rest at Camp** to restore all party heroes to `100% MaxHP`, preserving current Spirit), **Encounters** (select any unlocked encounter tier), and **Save / Load** (save, load, or start a **New Campaign** across Slots 1–3).
+  - Open **Camp & Party** from the Victory screen or via **Options → Retreat to Camp** (Row 9 of the 10-row Options modal during an active battle, which returns to Camp without mutating pre-battle HP, MP, Spirit, or Pouch state).
+  - Switch between **Party & Chains** (inspect stats/MP/Mastery, view unlocked & upcoming Lv 3 Ascended Spells, and equip unlocked Chain Strikes), **Pouch & Rest** (spend HP/MP recovery items including `Moondew Phial` between fights, or **Rest at Camp** to restore all party heroes to `100% MaxHP` & `100% MaxMP`, preserving current Spirit), **Encounters** (select any unlocked encounter tier), and **Save / Load** (save, load, or start a **New Campaign** across Slots 1–3).
 
 ---
 
@@ -201,6 +232,6 @@ Out of the box, all 6 prologue combatants use articulated 21-bone starter rigs (
 
 - **Threat Sigil & Roaming Encounters:** Moving through combat terraces fills the field Threat meter (`Safe` hidden → `Low` sapphire → `Rising` amber → `Imminent` pulsing crimson on `SM_Field_ThreatSigil` above **Rhen**). Reaching `Imminent` triggers a dramatic camera zoom/FOV/roll transition into `L_BattleArena` with the terrace's unlocked encounter tier; winning or retreating returns seamlessly to `L_SanctumApproach` at the saved position with a brief arrival grace window.
 - **Milestone Guardians (`AFieldGuardianActor`):** Three visible patrol guardians (`Outer Steps`, `Colonnade Wardens`, `Shattered Dais Vanguard`) can be engaged by proximity or **Interact**; clearing their encounter removes them permanently from the world, while retreating restores them on patrol.
-- **Supply Reliquaries (`AFieldReliquaryActor`):** Three side-alcove reliquaries (`Reliquary_Forecourt`, `Reliquary_Colonnade`, `Reliquary_Overlook`) grant Pouch consumables once, dim their rune gem and light when opened, and persist across battles and Save/Load.
-- **Sanctum Rest Shrine (`AFieldShrineActor`):** Interacting with the Forecourt shrine restores the party to `100% MaxHP` (preserving Spirit), resets the Threat meter, and spawns an `NS_HealShimmer` burst.
-- **SaveGame v2 + Legacy v1 Migration:** `UAscendantSaveGame` v2 persists field coordinates, yaw, Threat meter, opened reliquary IDs, and cleared encounter/guardian state across Slots 1–3, while transparently migrating legacy v1 saves back to the Sanctum Forecourt spawn.
+- **Supply Reliquaries (`AFieldReliquaryActor`):** Three side-alcove reliquaries (`Reliquary_Forecourt`: `2× Sunleaf Tonic`; `Reliquary_Colonnade`: `2× Cinder Draught`, `1× Moondew Phial`; `Reliquary_Overlook`: `1× Starwell Elixir`, `1× Dawnspark Balm`) grant Pouch consumables once, dim their rune gem and light when opened, and persist across battles and Save/Load.
+- **Sanctum Rest Shrine (`AFieldShrineActor`):** Interacting with the Forecourt shrine restores the party to `100% MaxHP` & `100% MaxMP` (preserving Spirit), resets the Threat meter, and spawns an `NS_HealShimmer` burst.
+- **SaveGame v3 + Legacy v1/v2 Migration:** `UAscendantSaveGame` v3 persists hero `CurrentMP` alongside v2 field coordinates, yaw, Threat meter, opened reliquary IDs, and cleared encounter/guardian state across Slots 1–3, while transparently migrating legacy v1 and v2 saves to full scaled `MaxMP` (and migrating v1 saves to the Sanctum Forecourt spawn).

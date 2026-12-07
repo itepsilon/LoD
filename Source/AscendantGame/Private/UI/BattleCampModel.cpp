@@ -84,7 +84,7 @@ int32 FBattleCampModel::GetSubOptionCount(
 			return 0;
 		}
 		const FBattleItemSpec* Spec = FindCatalogSpec(InCatalog, InState.Inventory[SlotIndex].ItemId);
-		if (Spec && Spec->Effect == EBattleItemEffect::HealHP)
+		if (Spec && (Spec->Effect == EBattleItemEffect::HealHP || Spec->Effect == EBattleItemEffect::RestoreMP))
 		{
 			return FMath::Min(InState.Party.Num(), InHeroes.Num());
 		}
@@ -247,7 +247,7 @@ FBattleCampAction FBattleCampModel::Confirm(
 		}
 
 		int32 TargetHeroIndex = INDEX_NONE;
-		if (Spec->Effect == EBattleItemEffect::HealHP)
+		if (Spec->Effect == EBattleItemEffect::HealHP || Spec->Effect == EBattleItemEffect::RestoreMP)
 		{
 			if (!InState.Party.IsValidIndex(SelectedSubIndex))
 			{

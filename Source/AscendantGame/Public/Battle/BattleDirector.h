@@ -66,10 +66,12 @@ public:
 	void RestartBattle();
 	ECommandResult SubmitCommand(EBattleCommand Command, int32 TargetIndex = INDEX_NONE);
 	ECommandResult SubmitItemCommand(int32 InSlotIndex, int32 InTargetIndex = INDEX_NONE);
+	ECommandResult SubmitSpellCommand(int32 InSpellIndex, int32 InTargetIndex = INDEX_NONE);
 	bool LaunchCampaignEncounter(int32 InEncounterIndex);
 	const FVictorySummary& GetLastVictorySummary() const { return LastVictorySummary; }
 	bool HasCampaignVictorySummary() const { return bHasCampaignVictorySummary; }
 	FText GetItemDisplayName(FName InItemId) const;
+	FText GetSpellDisplayName(FName InSpellId) const;
 	void StrikePressed();
 	void StrikePressedAt(double PressSeconds);
 	/** Saves nothing; forwards to the flow (core validates). */

@@ -10,11 +10,18 @@ struct FChainUnlockEntry
 	int32 UnlockLevel = 1;
 };
 
+struct FSpellUnlockEntry
+{
+	FName SpellId;
+	int32 UnlockLevel = 1;
+};
+
 struct FHeroCampaignSpec
 {
 	FName HeroId;
 	FCombatantStats BaseStats;
 	TArray<FChainUnlockEntry> Chains;
+	TArray<FSpellUnlockEntry> Spells;
 };
 
 struct FEncounterDropSpec
@@ -36,6 +43,7 @@ struct FHeroProgressState
 	int32 Level = 1;
 	int32 XP = 0;
 	int32 CurrentHP = 1;
+	int32 CurrentMP = 0;
 	int32 CurrentSpirit = 0;
 	FName EquippedChainId;
 	TMap<FName, int32> ChainCompletions;
@@ -60,6 +68,7 @@ struct FHeroVictoryDelta
 	int32 OldMasteryRank = 1;
 	int32 NewMasteryRank = 1;
 	TArray<FName> UnlockedChains;
+	TArray<FName> UnlockedSpells;
 	bool bRevivedFromKO = false;
 };
 
@@ -101,6 +110,10 @@ public:
 		const FHeroCampaignSpec& InSpec,
 		const FHeroProgressState& InHeroState,
 		FName InChainId);
+	static bool IsSpellUnlocked(
+		const FHeroCampaignSpec& InSpec,
+		const FHeroProgressState& InHeroState,
+		FName InSpellId);
 	static bool EquipChainStrike(
 		FCampaignState& InOutState,
 		const TArray<FHeroCampaignSpec>& InSpecs,

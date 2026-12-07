@@ -39,6 +39,7 @@ namespace
 			SavedHero.Level = HeroState.Level;
 			SavedHero.XP = HeroState.XP;
 			SavedHero.CurrentHP = HeroState.CurrentHP;
+			SavedHero.CurrentMP = HeroState.CurrentMP;
 			SavedHero.CurrentSpirit = HeroState.CurrentSpirit;
 			SavedHero.EquippedChainId = HeroState.EquippedChainId;
 			SavedHero.ChainMastery.Reserve(HeroState.ChainCompletions.Num());
@@ -82,6 +83,7 @@ namespace
 			HeroState.XP = FMath::Max(0, SavedHero.XP);
 			HeroState.Level = FBattleProgression::LevelForXP(HeroState.XP);
 			HeroState.CurrentHP = SavedHero.CurrentHP;
+			HeroState.CurrentMP = (InSaveGame.SaveVersion < 3) ? -1 : SavedHero.CurrentMP;
 			HeroState.CurrentSpirit = SavedHero.CurrentSpirit;
 			HeroState.EquippedChainId = SavedHero.EquippedChainId;
 			for (const FAscendantSavedChainMastery& Mastery : SavedHero.ChainMastery)

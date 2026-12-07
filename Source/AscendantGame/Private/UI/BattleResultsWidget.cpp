@@ -58,6 +58,21 @@ namespace
 		return FText::FromName(ChainId);
 	}
 
+	FText FindSpellDisplayNameForResults(const UCampaignDefinition* InCampaignDef, int32 HeroIndex, FName SpellId)
+	{
+		if (InCampaignDef && HeroIndex != INDEX_NONE)
+		{
+			if (const UBattleSpellDefinition* SpellDef = InCampaignDef->FindSpellDefinition(HeroIndex, SpellId))
+			{
+				if (!SpellDef->DisplayName.IsEmpty())
+				{
+					return SpellDef->DisplayName;
+				}
+			}
+		}
+		return FText::FromName(SpellId);
+	}
+
 	FText FindItemDisplayNameForResults(const UCampaignDefinition* InCampaignDef, FName ItemId)
 	{
 		if (InCampaignDef)
@@ -385,6 +400,11 @@ void UBattleResultsWidget::ShowCampaignVictory(
 			const FText ChainName = FindChainDisplayNameForResults(InCampaignDef, HeroIdx, UnlockedChain);
 			Lines.Add(BattleText::Format(TEXT("Victory_ChainUnlock"), { HeroName, ChainName }).ToString());
 		}
+		for (const FName UnlockedSpell : Delta.UnlockedSpells)
+		{
+			const FText SpellName = FindSpellDisplayNameForResults(InCampaignDef, HeroIdx, UnlockedSpell);
+			Lines.Add(BattleText::Format(TEXT("Victory_SpellUnlock"), { HeroName, SpellName }).ToString());
+		}
 		if (Delta.NewMasteryRank > Delta.OldMasteryRank)
 		{
 			const FText UsedChainName = FindChainDisplayNameForResults(InCampaignDef, HeroIdx, Delta.UsedChainId);
@@ -507,4 +527,9 @@ void UBattleResultsWidget::ShowCampaignDefeat(int32 InSelectedButton, bool bInRe
 
 	SelectedActionIndex = FMath::Clamp(InSelectedButton, 0, 1);
 	RefreshActionButtons();
+}
+
+FText UBattleResultsWidget::GetDetailsText() const
+{
+	return DetailsLabel ? DetailsLabel->GetText() : FText::GetEmpty();
 }

@@ -60,10 +60,20 @@ void FBattleCommandMenuModel::Open(const FBattleSimulation& Sim)
 	Options.Add(FBattleCommandOption{ EBattleCommand::Attack, !Targets.IsEmpty() });
 	Options.Add(FBattleCommandOption{ EBattleCommand::Defend, true });
 	Options.Add(FBattleCommandOption{ EBattleCommand::Item, Sim.HasAnyUsableItem() });
-	Options.Add(FBattleCommandOption{
-		EBattleCommand::Ascend,
-		!Hero.IsAscended() && Hero.Spirit >= BattleRules::MaxSpirit
-	});
+	if (Hero.IsAscended())
+	{
+		Options.Add(FBattleCommandOption{
+			EBattleCommand::Magic,
+			Sim.HasAnyCastableSpell()
+		});
+	}
+	else
+	{
+		Options.Add(FBattleCommandOption{
+			EBattleCommand::Ascend,
+			Hero.Spirit >= BattleRules::MaxSpirit
+		});
+	}
 
 	SelectedOption = INDEX_NONE;
 	for (int32 Index = 0; Index < Options.Num(); ++Index)
@@ -76,9 +86,13 @@ void FBattleCommandMenuModel::Open(const FBattleSimulation& Sim)
 	}
 
 	SelectedTargetSlot = INDEX_NONE;
+	bTargetForSpell = false;
 	ItemRows.Reset();
 	SelectedItemRow = INDEX_NONE;
 	SelectedItemSlotIndex = INDEX_NONE;
+	SpellRows.Reset();
+	SelectedSpellRow = INDEX_NONE;
+	SelectedSpellIndex = INDEX_NONE;
 	Step = EBattleMenuStep::ChooseCommand;
 }
 
@@ -92,7 +106,11 @@ void FBattleCommandMenuModel::Close()
 	ItemRows.Reset();
 	SelectedItemRow = INDEX_NONE;
 	SelectedItemSlotIndex = INDEX_NONE;
+	SpellRows.Reset();
+	SelectedSpellRow = INDEX_NONE;
+	SelectedSpellIndex = INDEX_NONE;
 	bActiveHeroAscended = false;
+	bTargetForSpell = false;
 }
 
 void FBattleCommandMenuModel::MoveSelection(int32 Delta)
@@ -121,6 +139,19 @@ void FBattleCommandMenuModel::MoveSelection(int32 Delta)
 			[this](int32 Index) { return ItemRows[Index].bEnabled; });
 		SelectedItemSlotIndex = ItemRows.IsValidIndex(SelectedItemRow)
 			? ItemRows[SelectedItemRow].InventorySlotIndex
+			: INDEX_NONE;
+		return;
+	}
+
+	if (Step == EBattleMenuStep::ChooseSpell)
+	{
+		SelectedSpellRow = AdvanceEnabledIndexWrapping(
+			SelectedSpellRow,
+			SpellRows.Num(),
+			Delta,
+			[this](int32 Index) { return SpellRows[Index].bEnabled; });
+		SelectedSpellIndex = SpellRows.IsValidIndex(SelectedSpellRow)
+			? SpellRows[SelectedSpellRow].SpellIndex
 			: INDEX_NONE;
 		return;
 	}
@@ -160,6 +191,16 @@ void FBattleCommandMenuModel::SelectIndex(int32 Index)
 		return;
 	}
 
+	if (Step == EBattleMenuStep::ChooseSpell)
+	{
+		if (SpellRows.IsValidIndex(Index) && SpellRows[Index].bEnabled)
+		{
+			SelectedSpellRow = Index;
+			SelectedSpellIndex = SpellRows[Index].SpellIndex;
+		}
+		return;
+	}
+
 	if (Step == EBattleMenuStep::ChooseTarget || Step == EBattleMenuStep::ChooseAllyTarget)
 	{
 		if (Targets.IsValidIndex(Index))
@@ -181,6 +222,7 @@ TOptional<FBattleCommandChoice> FBattleCommandMenuModel::Confirm(const FBattleSi
 		const EBattleCommand ChosenCommand = Options[SelectedOption].Command;
 		if (ChosenCommand == EBattleCommand::Attack)
 		{
+			bTargetForSpell = false;
 			RefreshLivingEnemies(Sim);
 			if (Targets.IsEmpty())
 			{
@@ -195,6 +237,7 @@ TOptional<FBattleCommandChoice> FBattleCommandMenuModel::Confirm(const FBattleSi
 
 		if (ChosenCommand == EBattleCommand::Item)
 		{
+			bTargetForSpell = false;
 			RefreshItemRows(Sim);
 			SelectedItemRow = INDEX_NONE;
 			SelectedItemSlotIndex = INDEX_NONE;
@@ -215,12 +258,83 @@ TOptional<FBattleCommandChoice> FBattleCommandMenuModel::Confirm(const FBattleSi
 			return TOptional<FBattleCommandChoice>();
 		}
 
+		if (ChosenCommand == EBattleCommand::Magic)
+		{
+			bTargetForSpell = false;
+			RefreshSpellRows(Sim);
+			SelectedSpellRow = INDEX_NONE;
+			SelectedSpellIndex = INDEX_NONE;
+			for (int32 RowIdx = 0; RowIdx < SpellRows.Num(); ++RowIdx)
+			{
+				if (SpellRows[RowIdx].bEnabled)
+				{
+					SelectedSpellRow = RowIdx;
+					SelectedSpellIndex = SpellRows[RowIdx].SpellIndex;
+					break;
+				}
+			}
+			if (SelectedSpellRow == INDEX_NONE)
+			{
+				return TOptional<FBattleCommandChoice>();
+			}
+			Step = EBattleMenuStep::ChooseSpell;
+			return TOptional<FBattleCommandChoice>();
+		}
+
 		FBattleCommandChoice Choice;
 		Choice.Command = ChosenCommand;
 		Choice.TargetIndex = INDEX_NONE;
 		Choice.ItemSlotIndex = INDEX_NONE;
+		Choice.SpellIndex = INDEX_NONE;
 		Close();
 		return TOptional<FBattleCommandChoice>(Choice);
+	}
+
+	if (Step == EBattleMenuStep::ChooseSpell)
+	{
+		if (!SpellRows.IsValidIndex(SelectedSpellRow) || !SpellRows[SelectedSpellRow].bEnabled)
+		{
+			return TOptional<FBattleCommandChoice>();
+		}
+
+		const FBattleCommandMenuSpellRow& Row = SpellRows[SelectedSpellRow];
+		SelectedSpellIndex = Row.SpellIndex;
+
+		if (Row.Target == EBattleSpellTarget::AllEnemies || Row.Target == EBattleSpellTarget::AllAllies)
+		{
+			if (!Sim.CanCastSpell(Row.SpellIndex, INDEX_NONE))
+			{
+				return TOptional<FBattleCommandChoice>();
+			}
+
+			FBattleCommandChoice Choice;
+			Choice.Command = EBattleCommand::Magic;
+			Choice.TargetIndex = INDEX_NONE;
+			Choice.ItemSlotIndex = INDEX_NONE;
+			Choice.SpellIndex = Row.SpellIndex;
+			Close();
+			return TOptional<FBattleCommandChoice>(Choice);
+		}
+
+		RefreshSpellTargets(Sim, Row.SpellIndex);
+		if (Targets.IsEmpty())
+		{
+			return TOptional<FBattleCommandChoice>();
+		}
+
+		bTargetForSpell = true;
+		if (Row.Target == EBattleSpellTarget::SingleEnemy)
+		{
+			const int32 RememberedSlot = Targets.IndexOfByKey(LastSelectedEnemyCombatantIndex);
+			SelectedTargetSlot = (RememberedSlot != INDEX_NONE) ? RememberedSlot : 0;
+			Step = EBattleMenuStep::ChooseTarget;
+		}
+		else
+		{
+			SelectedTargetSlot = 0;
+			Step = EBattleMenuStep::ChooseAllyTarget;
+		}
+		return TOptional<FBattleCommandChoice>();
 	}
 
 	if (Step == EBattleMenuStep::ChooseTarget)
@@ -236,12 +350,31 @@ TOptional<FBattleCommandChoice> FBattleCommandMenuModel::Confirm(const FBattleSi
 			return TOptional<FBattleCommandChoice>();
 		}
 
+		if (bTargetForSpell)
+		{
+			if (!Sim.CanCastSpell(SelectedSpellIndex, TargetCombatant))
+			{
+				return TOptional<FBattleCommandChoice>();
+			}
+
+			LastSelectedEnemyCombatantIndex = TargetCombatant;
+
+			FBattleCommandChoice Choice;
+			Choice.Command = EBattleCommand::Magic;
+			Choice.TargetIndex = TargetCombatant;
+			Choice.ItemSlotIndex = INDEX_NONE;
+			Choice.SpellIndex = SelectedSpellIndex;
+			Close();
+			return TOptional<FBattleCommandChoice>(Choice);
+		}
+
 		LastSelectedEnemyCombatantIndex = TargetCombatant;
 
 		FBattleCommandChoice Choice;
 		Choice.Command = EBattleCommand::Attack;
 		Choice.TargetIndex = TargetCombatant;
 		Choice.ItemSlotIndex = INDEX_NONE;
+		Choice.SpellIndex = INDEX_NONE;
 		Close();
 		return TOptional<FBattleCommandChoice>(Choice);
 	}
@@ -255,6 +388,7 @@ TOptional<FBattleCommandChoice> FBattleCommandMenuModel::Confirm(const FBattleSi
 
 		const FBattleCommandMenuItemRow& Row = ItemRows[SelectedItemRow];
 		SelectedItemSlotIndex = Row.InventorySlotIndex;
+		bTargetForSpell = false;
 
 		if (Row.Effect == EBattleItemEffect::PartyHealHP)
 		{
@@ -267,6 +401,7 @@ TOptional<FBattleCommandChoice> FBattleCommandMenuModel::Confirm(const FBattleSi
 			Choice.Command = EBattleCommand::Item;
 			Choice.TargetIndex = INDEX_NONE;
 			Choice.ItemSlotIndex = Row.InventorySlotIndex;
+			Choice.SpellIndex = INDEX_NONE;
 			Close();
 			return TOptional<FBattleCommandChoice>(Choice);
 		}
@@ -290,6 +425,22 @@ TOptional<FBattleCommandChoice> FBattleCommandMenuModel::Confirm(const FBattleSi
 		}
 
 		const int32 TargetCombatant = Targets[SelectedTargetSlot];
+		if (bTargetForSpell)
+		{
+			if (!Sim.CanCastSpell(SelectedSpellIndex, TargetCombatant))
+			{
+				return TOptional<FBattleCommandChoice>();
+			}
+
+			FBattleCommandChoice Choice;
+			Choice.Command = EBattleCommand::Magic;
+			Choice.TargetIndex = TargetCombatant;
+			Choice.ItemSlotIndex = INDEX_NONE;
+			Choice.SpellIndex = SelectedSpellIndex;
+			Close();
+			return TOptional<FBattleCommandChoice>(Choice);
+		}
+
 		if (!Sim.CanUseItemOnTarget(SelectedItemSlotIndex, TargetCombatant))
 		{
 			return TOptional<FBattleCommandChoice>();
@@ -299,6 +450,7 @@ TOptional<FBattleCommandChoice> FBattleCommandMenuModel::Confirm(const FBattleSi
 		Choice.Command = EBattleCommand::Item;
 		Choice.TargetIndex = TargetCombatant;
 		Choice.ItemSlotIndex = SelectedItemSlotIndex;
+		Choice.SpellIndex = INDEX_NONE;
 		Close();
 		return TOptional<FBattleCommandChoice>(Choice);
 	}
@@ -310,9 +462,33 @@ bool FBattleCommandMenuModel::Back()
 {
 	if (Step == EBattleMenuStep::ChooseAllyTarget)
 	{
-		Step = EBattleMenuStep::ChooseItem;
+		Step = bTargetForSpell ? EBattleMenuStep::ChooseSpell : EBattleMenuStep::ChooseItem;
+		bTargetForSpell = false;
 		Targets.Reset();
 		SelectedTargetSlot = INDEX_NONE;
+		return true;
+	}
+	if (Step == EBattleMenuStep::ChooseTarget)
+	{
+		if (bTargetForSpell)
+		{
+			Step = EBattleMenuStep::ChooseSpell;
+			bTargetForSpell = false;
+			Targets.Reset();
+			SelectedTargetSlot = INDEX_NONE;
+			return true;
+		}
+		Step = EBattleMenuStep::ChooseCommand;
+		SelectedTargetSlot = INDEX_NONE;
+		return true;
+	}
+	if (Step == EBattleMenuStep::ChooseSpell)
+	{
+		Step = EBattleMenuStep::ChooseCommand;
+		SpellRows.Reset();
+		SelectedSpellRow = INDEX_NONE;
+		SelectedSpellIndex = INDEX_NONE;
+		bTargetForSpell = false;
 		return true;
 	}
 	if (Step == EBattleMenuStep::ChooseItem)
@@ -321,12 +497,6 @@ bool FBattleCommandMenuModel::Back()
 		ItemRows.Reset();
 		SelectedItemRow = INDEX_NONE;
 		SelectedItemSlotIndex = INDEX_NONE;
-		return true;
-	}
-	if (Step == EBattleMenuStep::ChooseTarget)
-	{
-		Step = EBattleMenuStep::ChooseCommand;
-		SelectedTargetSlot = INDEX_NONE;
 		return true;
 	}
 	return false;
@@ -388,9 +558,32 @@ int32 FBattleCommandMenuModel::GetSelectedItemSlotIndex() const
 	{
 		return ItemRows[SelectedItemRow].InventorySlotIndex;
 	}
-	if (Step == EBattleMenuStep::ChooseAllyTarget)
+	if (Step == EBattleMenuStep::ChooseAllyTarget && !bTargetForSpell)
 	{
 		return SelectedItemSlotIndex;
+	}
+	return INDEX_NONE;
+}
+
+const TArray<FBattleCommandMenuSpellRow>& FBattleCommandMenuModel::GetSpellRows() const
+{
+	return SpellRows;
+}
+
+int32 FBattleCommandMenuModel::GetSelectedSpellRow() const
+{
+	return SelectedSpellRow;
+}
+
+int32 FBattleCommandMenuModel::GetSelectedSpellIndex() const
+{
+	if (Step == EBattleMenuStep::ChooseSpell && SpellRows.IsValidIndex(SelectedSpellRow))
+	{
+		return SpellRows[SelectedSpellRow].SpellIndex;
+	}
+	if ((Step == EBattleMenuStep::ChooseTarget || Step == EBattleMenuStep::ChooseAllyTarget) && bTargetForSpell)
+	{
+		return SelectedSpellIndex;
 	}
 	return INDEX_NONE;
 }
@@ -457,6 +650,40 @@ void FBattleCommandMenuModel::RefreshEligibleAllies(const FBattleSimulation& Sim
 	for (int32 CombatantIdx = 0; CombatantIdx < Sim.NumCombatants(); ++CombatantIdx)
 	{
 		if (Sim.CanUseItemOnTarget(InSlotIndex, CombatantIdx))
+		{
+			Targets.Add(CombatantIdx);
+		}
+	}
+}
+
+void FBattleCommandMenuModel::RefreshSpellRows(const FBattleSimulation& Sim)
+{
+	SpellRows.Reset();
+	const int32 ActiveIndex = Sim.GetActiveCombatant();
+	if (ActiveIndex < 0 || ActiveIndex >= Sim.NumCombatants())
+	{
+		return;
+	}
+	const FCombatantState& Hero = Sim.GetCombatant(ActiveIndex);
+	for (int32 SpellIdx = 0; SpellIdx < Hero.Setup.Spells.Num(); ++SpellIdx)
+	{
+		const FBattleSpellSpec& Spell = Hero.Setup.Spells[SpellIdx];
+		FBattleCommandMenuSpellRow& Row = SpellRows.AddDefaulted_GetRef();
+		Row.SpellIndex = SpellIdx;
+		Row.SpellId = Spell.Id;
+		Row.MPCost = Spell.MPCost;
+		Row.Element = Spell.Element;
+		Row.Target = Spell.Target;
+		Row.bEnabled = Sim.CanCastSpell(SpellIdx, INDEX_NONE);
+	}
+}
+
+void FBattleCommandMenuModel::RefreshSpellTargets(const FBattleSimulation& Sim, int32 InSpellIndex)
+{
+	Targets.Reset();
+	for (int32 CombatantIdx = 0; CombatantIdx < Sim.NumCombatants(); ++CombatantIdx)
+	{
+		if (Sim.CanCastSpell(InSpellIndex, CombatantIdx))
 		{
 			Targets.Add(CombatantIdx);
 		}

@@ -89,6 +89,36 @@ void FBattleTurnTimelineSpec::Define()
 		Timeline.AddCombatant(60, true);  // 1 party
 		TestTrue(TEXT("first 5 turns"), Timeline.Preview(5) == TArray<int32>{ 1, 0, 1, 0, 1 });
 	});
+
+	It(TEXT("updates Preview order via SetSpeed and clamps non-positive speeds to 1"), [this]()
+	{
+		FBattleTurnTimeline Timeline;
+		Timeline.AddCombatant(10, true);  // 0 slower initially
+		Timeline.AddCombatant(12, false); // 1 faster initially
+
+		TestTrue(TEXT("faster combatant acts first initially"), Timeline.Preview(2) == TArray<int32>{ 1, 0 });
+
+		// Boost combatant 0 so it overtakes combatant 1
+		Timeline.SetSpeed(0, 20);
+		TestTrue(TEXT("speed boost lets slower combatant overtake"), Timeline.Preview(3) == TArray<int32>{ 0, 1, 0 });
+
+		// Lower speed back to revert order
+		Timeline.SetSpeed(0, 10);
+		TestTrue(TEXT("lowering speed restores original order"), Timeline.Preview(2) == TArray<int32>{ 1, 0 });
+
+		// Non-positive speeds clamp strictly to 1 (verified against Speed 2 and equal Speed 1)
+		Timeline.SetSpeed(0, 0);
+		Timeline.SetSpeed(1, 2);
+		TestTrue(TEXT("zero speed clamps to 1 vs speed 2"), Timeline.Preview(6) == TArray<int32>{ 1, 1, 0, 1, 1, 0 });
+
+		Timeline.SetSpeed(1, -5);
+		TestTrue(TEXT("negative speed clamps to 1 tying with clamped zero"), Timeline.Preview(4) == TArray<int32>{ 0, 1, 0, 1 });
+
+		// Out-of-range indices are safely ignored
+		Timeline.SetSpeed(-1, 50);
+		Timeline.SetSpeed(99, 50);
+		TestTrue(TEXT("out of range SetSpeed leaves preview unchanged"), Timeline.Preview(4) == TArray<int32>{ 0, 1, 0, 1 });
+	});
 }
 
 #endif

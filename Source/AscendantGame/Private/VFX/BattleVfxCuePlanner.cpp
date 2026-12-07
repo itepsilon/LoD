@@ -8,6 +8,31 @@ namespace
 	constexpr FLinearColor HeavyImpactTint(1.0f, 0.38f, 0.22f);
 	constexpr FLinearColor ShieldAuraTint(0.35f, 0.68f, 0.98f);
 	constexpr FLinearColor EnemyBuffTint(0.95f, 0.42f, 0.20f);
+	constexpr FLinearColor EmberElementTint(1.0f, 0.36f, 0.12f);
+	constexpr FLinearColor GaleElementTint(0.26f, 0.92f, 0.76f);
+	constexpr FLinearColor StoneElementTint(0.92f, 0.68f, 0.24f);
+	constexpr FLinearColor AstralElementTint(1.0f, 0.90f, 0.42f);
+	constexpr FLinearColor EclipseElementTint(0.62f, 0.28f, 0.98f);
+}
+
+FLinearColor FBattleVfxCuePlanner::ColorForElement(EBattleElement InElement)
+{
+	switch (InElement)
+	{
+	case EBattleElement::Ember:
+		return EmberElementTint;
+	case EBattleElement::Gale:
+		return GaleElementTint;
+	case EBattleElement::Stone:
+		return StoneElementTint;
+	case EBattleElement::Astral:
+		return AstralElementTint;
+	case EBattleElement::Eclipse:
+		return EclipseElementTint;
+	case EBattleElement::None:
+	default:
+		return FLinearColor::White;
+	}
 }
 
 void FBattleVfxCuePlanner::Reset(int32 InNumCombatants)
@@ -17,6 +42,7 @@ void FBattleVfxCuePlanner::Reset(int32 InNumCombatants)
 	{
 		ActiveAuraMasks.SetNumZeroed(InNumCombatants);
 	}
+	PresentedAlive.Reset();
 	bPendingCounterRetaliation = false;
 }
 
@@ -54,6 +80,17 @@ void FBattleVfxCuePlanner::EnsureCapacity(int32 InCombatantIndex)
 	{
 		ActiveAuraMasks.SetNumZeroed(InCombatantIndex + 1);
 	}
+}
+
+bool FBattleVfxCuePlanner::IsPresentedAlive(int32 InCombatantIndex, const FBattleSimulation& InSim) const
+{
+	if (PresentedAlive.IsValidIndex(InCombatantIndex))
+	{
+		return PresentedAlive[InCombatantIndex];
+	}
+	return InCombatantIndex >= 0
+		&& InCombatantIndex < InSim.NumCombatants()
+		&& InSim.GetCombatant(InCombatantIndex).IsAlive();
 }
 
 bool FBattleVfxCuePlanner::IsAuraActive(int32 InCombatantIndex, EBattleVfxCue InAuraCue) const
@@ -126,6 +163,7 @@ void FBattleVfxCuePlanner::PlanForEvent(
 	{
 	case EBattleEventType::BattleStarted:
 		Reset(InSim.NumCombatants());
+		PresentedAlive.Init(true, InSim.NumCombatants());
 		break;
 
 	case EBattleEventType::TurnStarted:
@@ -190,6 +228,7 @@ void FBattleVfxCuePlanner::PlanForEvent(
 	{
 		const bool bEnemyAttacker = (InEvent.Source >= 0
 			&& InEvent.Source < InSim.NumCombatants()
+			&& InEvent.Source != InEvent.Target
 			&& InSim.GetCombatant(InEvent.Source).Setup.Side == EBattleSide::Enemy);
 		if (bEnemyAttacker)
 		{
@@ -239,12 +278,90 @@ void FBattleVfxCuePlanner::PlanForEvent(
 
 	case EBattleEventType::Revived:
 	{
+		if (PresentedAlive.IsValidIndex(InEvent.Target))
+		{
+			PresentedAlive[InEvent.Target] = true;
+		}
 		FBattleVfxSpawnRequest Burst;
 		Burst.Cue = EBattleVfxCue::HealShimmer;
 		Burst.Location = TargetAnchor.FocusLocation;
 		Burst.Rotation = FRotator::ZeroRotator;
 		Burst.Scale = 1.25f;
 		Burst.Tint = GoldTint;
+		Burst.TargetCombatant = InEvent.Target;
+		OutBursts.Add(Burst);
+		break;
+	}
+
+	case EBattleEventType::SpellCast:
+	{
+		EBattleSpellTarget TargetMode = (InEvent.Target != INDEX_NONE)
+			? EBattleSpellTarget::SingleEnemy
+			: EBattleSpellTarget::AllEnemies;
+		EBattleElement SpellElement = InEvent.Element;
+
+		if (InEvent.Source >= 0 && InEvent.Source < InSim.NumCombatants())
+		{
+			const TArray<FBattleSpellSpec>& Spells = InSim.GetCombatant(InEvent.Source).Setup.Spells;
+			if (Spells.IsValidIndex(InEvent.Index))
+			{
+				TargetMode = Spells[InEvent.Index].Target;
+				if (SpellElement == EBattleElement::None)
+				{
+					SpellElement = Spells[InEvent.Index].Element;
+				}
+			}
+		}
+
+		const bool bAllySpell = (TargetMode == EBattleSpellTarget::SingleAlly || TargetMode == EBattleSpellTarget::AllAllies);
+		const FLinearColor SpellTint = (SpellElement != EBattleElement::None)
+			? ColorForElement(SpellElement)
+			: (bAllySpell ? EmeraldHealTint : GoldTint);
+
+		auto EmitSpellBurst = [&](int32 TargetIndex)
+		{
+			const FBattleVfxCombatantAnchor Anchor = SafeAnchor(InAnchors, TargetIndex);
+			FBattleVfxSpawnRequest Burst;
+			Burst.Cue = bAllySpell ? EBattleVfxCue::HealShimmer : EBattleVfxCue::HeavyHit;
+			Burst.Location = Anchor.FocusLocation;
+			Burst.Rotation = bAllySpell
+				? FRotator::ZeroRotator
+				: OrientationFromTo(SourceAnchor.FocusLocation, Anchor.FocusLocation);
+			Burst.Scale = bAllySpell ? 1.15f : 1.25f;
+			Burst.Tint = SpellTint;
+			Burst.TargetCombatant = TargetIndex;
+			OutBursts.Add(Burst);
+		};
+
+		if (TargetMode == EBattleSpellTarget::AllEnemies || TargetMode == EBattleSpellTarget::AllAllies)
+		{
+			const EBattleSide TargetSide = (TargetMode == EBattleSpellTarget::AllAllies)
+				? EBattleSide::Party
+				: EBattleSide::Enemy;
+			for (int32 CombatantIdx = 0; CombatantIdx < InSim.NumCombatants(); ++CombatantIdx)
+			{
+				const FCombatantState& State = InSim.GetCombatant(CombatantIdx);
+				if (State.Setup.Side == TargetSide && IsPresentedAlive(CombatantIdx, InSim))
+				{
+					EmitSpellBurst(CombatantIdx);
+				}
+			}
+		}
+		else if (InEvent.Target >= 0 && InEvent.Target < InSim.NumCombatants())
+		{
+			EmitSpellBurst(InEvent.Target);
+		}
+		break;
+	}
+
+	case EBattleEventType::StatusTicked:
+	{
+		FBattleVfxSpawnRequest Burst;
+		Burst.Cue = EBattleVfxCue::GoodHit;
+		Burst.Location = TargetAnchor.FocusLocation;
+		Burst.Rotation = FRotator::ZeroRotator;
+		Burst.Scale = 0.85f;
+		Burst.Tint = ColorForElement(EBattleElement::Ember);
 		Burst.TargetCombatant = InEvent.Target;
 		OutBursts.Add(Burst);
 		break;
@@ -283,6 +400,10 @@ void FBattleVfxCuePlanner::PlanForEvent(
 
 	case EBattleEventType::CombatantDefeated:
 	{
+		if (PresentedAlive.IsValidIndex(InEvent.Target))
+		{
+			PresentedAlive[InEvent.Target] = false;
+		}
 		FBattleVfxSpawnRequest Burst;
 		Burst.Cue = EBattleVfxCue::DefeatBurst;
 		Burst.Location = TargetAnchor.FocusLocation;

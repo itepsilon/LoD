@@ -6,6 +6,7 @@ UAscendantInputSettings::UAscendantInputSettings()
 
 	StrikeKeys = {
 		EKeys::SpaceBar,
+		EKeys::Enter,
 		EKeys::Gamepad_FaceButton_Bottom
 	};
 

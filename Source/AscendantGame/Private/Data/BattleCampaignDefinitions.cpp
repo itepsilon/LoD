@@ -19,6 +19,8 @@ namespace
 			return EBattleItemEffect::ReviveAlly;
 		case EBattleConsumableEffect::PartyHealHP:
 			return EBattleItemEffect::PartyHealHP;
+		case EBattleConsumableEffect::RestoreMP:
+			return EBattleItemEffect::RestoreMP;
 		}
 		return EBattleItemEffect::HealHP;
 	}
@@ -107,6 +109,34 @@ void UCampaignDefinition::AddHeroEntry(
 	Heroes.Add(MoveTemp(Entry));
 }
 
+void UCampaignDefinition::SetHeroSpellUnlocks(
+	int32 InHeroIndex,
+	const TArray<UBattleSpellDefinition*>& InSpells,
+	const TArray<int32>& InUnlockLevels)
+{
+	if (!Heroes.IsValidIndex(InHeroIndex))
+	{
+		return;
+	}
+
+	FHeroCampaignEntry& Entry = Heroes[InHeroIndex];
+	Entry.SpellUnlocks.Reset();
+	Entry.SpellUnlocks.Reserve(InSpells.Num());
+	for (int32 SpellIdx = 0; SpellIdx < InSpells.Num(); ++SpellIdx)
+	{
+		if (!InSpells[SpellIdx])
+		{
+			continue;
+		}
+		FHeroSpellUnlockDef Unlock;
+		Unlock.Spell = InSpells[SpellIdx];
+		Unlock.UnlockLevel = InUnlockLevels.IsValidIndex(SpellIdx)
+			? FMath::Clamp(InUnlockLevels[SpellIdx], 1, BattleRules::MaxHeroLevel)
+			: 1;
+		Entry.SpellUnlocks.Add(Unlock);
+	}
+}
+
 void UCampaignDefinition::AddEncounterEntry(
 	FName InEncounterId,
 	const FText& InDisplayName,
@@ -160,6 +190,7 @@ void UCampaignDefinition::BuildCoreSpecs(
 		Spec.BaseStats.Attack = Entry.Hero->Attack;
 		Spec.BaseStats.Defense = Entry.Hero->Defense;
 		Spec.BaseStats.Speed = Entry.Hero->Speed;
+		Spec.BaseStats.MaxMP = Entry.Hero->MaxMP;
 		Spec.Chains.Reserve(Entry.ChainUnlocks.Num());
 		for (const FHeroChainUnlockDef& Unlock : Entry.ChainUnlocks)
 		{
@@ -171,6 +202,18 @@ void UCampaignDefinition::BuildCoreSpecs(
 			CoreUnlock.ChainId = EffectiveChainId(Unlock.ChainStrike.Get());
 			CoreUnlock.UnlockLevel = FMath::Clamp(Unlock.UnlockLevel, 1, BattleRules::MaxHeroLevel);
 			Spec.Chains.Add(CoreUnlock);
+		}
+		Spec.Spells.Reserve(Entry.SpellUnlocks.Num());
+		for (const FHeroSpellUnlockDef& SpellUnlock : Entry.SpellUnlocks)
+		{
+			if (!SpellUnlock.Spell)
+			{
+				continue;
+			}
+			FSpellUnlockEntry CoreSpellUnlock;
+			CoreSpellUnlock.SpellId = SpellUnlock.Spell->EffectiveId();
+			CoreSpellUnlock.UnlockLevel = FMath::Clamp(SpellUnlock.UnlockLevel, 1, BattleRules::MaxHeroLevel);
+			Spec.Spells.Add(CoreSpellUnlock);
 		}
 		OutHeroSpecs.Add(MoveTemp(Spec));
 	}
@@ -251,6 +294,49 @@ const UChainStrikeDefinition* UCampaignDefinition::FindChainDefinition(int32 InH
 			{
 				return Chain.Get();
 			}
+		}
+	}
+	return nullptr;
+}
+
+const UBattleSpellDefinition* UCampaignDefinition::FindSpellDefinition(int32 InHeroIndex, FName InSpellId) const
+{
+	if (!Heroes.IsValidIndex(InHeroIndex) || InSpellId.IsNone())
+	{
+		return nullptr;
+	}
+	const FHeroCampaignEntry& Entry = Heroes[InHeroIndex];
+	for (const FHeroSpellUnlockDef& Unlock : Entry.SpellUnlocks)
+	{
+		if (Unlock.Spell && Unlock.Spell->EffectiveId() == InSpellId)
+		{
+			return Unlock.Spell.Get();
+		}
+	}
+	if (Entry.Hero)
+	{
+		for (const TObjectPtr<UBattleSpellDefinition>& Spell : Entry.Hero->Spells)
+		{
+			if (Spell && Spell->EffectiveId() == InSpellId)
+			{
+				return Spell.Get();
+			}
+		}
+	}
+	return nullptr;
+}
+
+const UBattleSpellDefinition* UCampaignDefinition::FindAnySpellDefinition(FName InSpellId) const
+{
+	if (InSpellId.IsNone())
+	{
+		return nullptr;
+	}
+	for (int32 HeroIdx = 0; HeroIdx < Heroes.Num(); ++HeroIdx)
+	{
+		if (const UBattleSpellDefinition* Found = FindSpellDefinition(HeroIdx, InSpellId))
+		{
+			return Found;
 		}
 	}
 	return nullptr;
@@ -371,6 +457,15 @@ EDataValidationResult UCampaignDefinition::IsDataValid(FDataValidationContext& C
 		{
 			Context.AddError(FText::FromString(FString::Printf(TEXT("Heroes[%d] must have at least one Chain Strike unlocked at level 1"), HeroIdx)));
 			Result = EDataValidationResult::Invalid;
+		}
+		for (int32 SpellIdx = 0; SpellIdx < Entry.SpellUnlocks.Num(); ++SpellIdx)
+		{
+			const FHeroSpellUnlockDef& SpellUnlock = Entry.SpellUnlocks[SpellIdx];
+			if (!SpellUnlock.Spell)
+			{
+				Context.AddError(FText::FromString(FString::Printf(TEXT("Heroes[%d].SpellUnlocks[%d].Spell is null"), HeroIdx, SpellIdx)));
+				Result = EDataValidationResult::Invalid;
+			}
 		}
 	}
 
