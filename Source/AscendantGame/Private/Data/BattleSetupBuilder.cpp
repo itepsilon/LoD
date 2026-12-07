@@ -38,11 +38,21 @@ FCombatantSetup FBattleSetupBuilder::MakeHeroSetup(const UCombatantDefinition& H
 	Setup.Stats.Attack = Hero.Attack;
 	Setup.Stats.Defense = Hero.Defense;
 	Setup.Stats.Speed = Hero.Speed;
+	Setup.Stats.MaxMP = Hero.MaxMP;
+	Setup.Element = BattleElementToCore(Hero.Element);
 	if (const UChainStrikeDefinition* Equipped = Hero.GetEquippedChainStrike())
 	{
 		Setup.ChainStrike = Equipped->ToCore();
 	}
 	Setup.AscendedStrike = Hero.AscendedStrike.ToCore();
+	Setup.Spells.Reserve(Hero.Spells.Num());
+	for (const TObjectPtr<UBattleSpellDefinition>& Spell : Hero.Spells)
+	{
+		if (Spell)
+		{
+			Setup.Spells.Add(Spell->ToCore());
+		}
+	}
 	return Setup;
 }
 
@@ -55,11 +65,13 @@ FCombatantSetup FBattleSetupBuilder::MakeEnemySetup(const UEnemyDefinition& Enem
 	Setup.Stats.Attack = Enemy.Attack;
 	Setup.Stats.Defense = Enemy.Defense;
 	Setup.Stats.Speed = Enemy.Speed;
+	Setup.Element = BattleElementToCore(Enemy.Element);
 	Setup.Behavior.BasicWeight = Enemy.BasicWeight;
 	Setup.Behavior.StrongWeight = Enemy.StrongWeight;
 	Setup.Behavior.BuffWeight = Enemy.BuffWeight;
 	Setup.Behavior.CounterChance = Enemy.CounterChance;
 	Setup.XPReward = Enemy.XPReward;
+	Setup.StrongAttackStatus = BattleStatusToCore(Enemy.StrongAttackStatus);
 	return Setup;
 }
 
@@ -116,6 +128,16 @@ bool FBattleSetupBuilder::Build(
 					TEXT("Hero '%s': ChainStrikes[%d] is null"),
 					*Hero->GetName(),
 					ChainIndex));
+			}
+		}
+		for (int32 SpellIndex = 0; SpellIndex < Hero->Spells.Num(); ++SpellIndex)
+		{
+			if (!Hero->Spells[SpellIndex])
+			{
+				OutErrors.Add(FString::Printf(
+					TEXT("Hero '%s': Spells[%d] is null"),
+					*Hero->GetName(),
+					SpellIndex));
 			}
 		}
 		OutSetup.Combatants.Add(MakeHeroSetup(*Hero));
@@ -207,13 +229,38 @@ bool FBattleSetupBuilder::BuildForCampaign(
 
 		Combatant.Stats = FBattleProgression::ComputeScaledStats(BaseStats, HeroState->Level);
 		Combatant.InitialHP = FMath::Clamp(HeroState->CurrentHP, 1, Combatant.Stats.MaxHP);
+		Combatant.InitialMP = FMath::Clamp(HeroState->CurrentMP, 0, Combatant.Stats.MaxMP);
 		Combatant.InitialSpirit = FMath::Clamp(HeroState->CurrentSpirit, 0, BattleRules::MaxSpirit);
 
-		if (CampaignHeroIdx != INDEX_NONE)
+		const int32 DefHeroIdx = CampaignDef.Heroes.IndexOfByPredicate(
+			[&Combatant](const FHeroCampaignEntry& Entry)
+			{
+				if (!Entry.Hero)
+				{
+					return false;
+				}
+				const FName EntryId = Entry.Hero->CombatantId.IsNone() ? Entry.Hero->GetFName() : Entry.Hero->CombatantId;
+				return EntryId == Combatant.Id;
+			});
+		if (DefHeroIdx != INDEX_NONE)
 		{
-			if (const UChainStrikeDefinition* ChainDef = CampaignDef.FindChainDefinition(CampaignHeroIdx, HeroState->EquippedChainId))
+			if (const UChainStrikeDefinition* ChainDef = CampaignDef.FindChainDefinition(DefHeroIdx, HeroState->EquippedChainId))
 			{
 				Combatant.ChainStrike = ChainDef->ToCore();
+			}
+
+			const TArray<FHeroSpellUnlockDef>& SpellUnlocks = CampaignDef.Heroes[DefHeroIdx].SpellUnlocks;
+			if (!SpellUnlocks.IsEmpty())
+			{
+				Combatant.Spells.Reset();
+				Combatant.Spells.Reserve(SpellUnlocks.Num());
+				for (const FHeroSpellUnlockDef& Unlock : SpellUnlocks)
+				{
+					if (Unlock.Spell && HeroState->Level >= Unlock.UnlockLevel)
+					{
+						Combatant.Spells.Add(Unlock.Spell->ToCore());
+					}
+				}
 			}
 		}
 
