@@ -78,7 +78,7 @@ namespace
 		}
 	}
 
-	void ValidateBehavior(const FString& Label, const FEnemyBehavior& Behavior, TArray<FString>& OutErrors)
+	void ValidateBehavior(const FString& Label, const FEnemyBehavior& Behavior, bool bRequirePositiveTotal, TArray<FString>& OutErrors)
 	{
 		const bool bWeightsFinite = FMath::IsFinite(Behavior.BasicWeight)
 			&& FMath::IsFinite(Behavior.StrongWeight)
@@ -93,7 +93,7 @@ namespace
 			{
 				OutErrors.Add(FString::Printf(TEXT("%s: enemy action weights must not be negative"), *Label));
 			}
-			if (Behavior.BasicWeight + Behavior.StrongWeight + Behavior.BuffWeight <= 0.0f)
+			if (bRequirePositiveTotal && Behavior.BasicWeight + Behavior.StrongWeight + Behavior.BuffWeight <= 0.0f)
 			{
 				OutErrors.Add(FString::Printf(TEXT("%s: enemy action weights must sum to more than 0"), *Label));
 			}
@@ -226,10 +226,79 @@ bool FBattleSetupValidator::Validate(const FBattleSetup& Setup, TArray<FString>&
 		else
 		{
 			++NumEnemies;
-			ValidateBehavior(Label, Combatant.Behavior, OutErrors);
+			ValidateBehavior(Label, Combatant.Behavior, Combatant.BossPhases.IsEmpty(), OutErrors);
 			if (Combatant.XPReward < 0)
 			{
 				OutErrors.Add(FString::Printf(TEXT("%s: XPReward must not be negative"), *Label));
+			}
+		}
+
+		if (!Combatant.BossPhases.IsEmpty())
+		{
+			if (Combatant.Side != EBattleSide::Enemy)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: only Enemy combatants may define BossPhases"), *Label));
+			}
+			bool bAnyJudgmentWeight = false;
+			float PrevThreshold = 2.0f;
+			for (int32 PhaseIdx = 0; PhaseIdx < Combatant.BossPhases.Num(); ++PhaseIdx)
+			{
+				const FBossPhaseSpec& PhaseSpec = Combatant.BossPhases[PhaseIdx];
+				if (!FMath::IsFinite(PhaseSpec.MaxHPPercentThreshold))
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s: BossPhases[%d].MaxHPPercentThreshold must be finite"), *Label, PhaseIdx));
+				}
+				else if (PhaseIdx == 0)
+				{
+					if (!FMath::IsNearlyEqual(PhaseSpec.MaxHPPercentThreshold, 1.0f, 1e-4f))
+					{
+						OutErrors.Add(FString::Printf(TEXT("%s: BossPhases[0].MaxHPPercentThreshold must be 1.0"), *Label));
+					}
+					PrevThreshold = PhaseSpec.MaxHPPercentThreshold;
+				}
+				else
+				{
+					if (PhaseSpec.MaxHPPercentThreshold <= 0.0f || PhaseSpec.MaxHPPercentThreshold >= PrevThreshold)
+					{
+						OutErrors.Add(FString::Printf(TEXT("%s: BossPhases[%d].MaxHPPercentThreshold must be strictly descending in (0, 1)"), *Label, PhaseIdx));
+					}
+					PrevThreshold = PhaseSpec.MaxHPPercentThreshold;
+				}
+
+				const FEnemyBehavior& B = PhaseSpec.Behavior;
+				if (!FMath::IsFinite(B.BasicWeight) || !FMath::IsFinite(B.StrongWeight) || !FMath::IsFinite(B.BuffWeight)
+					|| !FMath::IsFinite(PhaseSpec.JudgmentWeight)
+					|| B.BasicWeight < 0.0f || B.StrongWeight < 0.0f || B.BuffWeight < 0.0f || PhaseSpec.JudgmentWeight < 0.0f)
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s: BossPhases[%d] weights must be finite and >= 0"), *Label, PhaseIdx));
+				}
+				else if ((B.BasicWeight + B.StrongWeight + B.BuffWeight + PhaseSpec.JudgmentWeight) <= 0.0f)
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s: BossPhases[%d] total action weight must be > 0"), *Label, PhaseIdx));
+				}
+				if (!FMath::IsFinite(B.CounterChance) || B.CounterChance < 0.0f || B.CounterChance > 1.0f)
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s: BossPhases[%d].CounterChance must be in [0, 1]"), *Label, PhaseIdx));
+				}
+				if (PhaseSpec.BonusAttack < 0 || PhaseSpec.BonusSpeed < 0)
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s: BossPhases[%d] BonusAttack and BonusSpeed must be >= 0"), *Label, PhaseIdx));
+				}
+				if (PhaseSpec.JudgmentWeight > 0.0f)
+				{
+					bAnyJudgmentWeight = true;
+				}
+			}
+			if (bAnyJudgmentWeight)
+			{
+				if (!FMath::IsFinite(Combatant.BossJudgment.DamageMultiplier) || Combatant.BossJudgment.DamageMultiplier <= 0.0f)
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s: BossJudgment.DamageMultiplier must be finite and > 0"), *Label));
+				}
+				if (Combatant.BossJudgment.CooldownTurns < 0)
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s: BossJudgment.CooldownTurns must be >= 0"), *Label));
+				}
 			}
 		}
 	}

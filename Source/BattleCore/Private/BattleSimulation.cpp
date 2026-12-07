@@ -48,7 +48,7 @@ ECommandResult FBattleSimulation::Start(const FBattleSetup& Setup, TArray<FStrin
 		State.Spirit = (CombatantSetup.Side == EBattleSide::Party) ? CombatantSetup.InitialSpirit : 0;
 		State.ChainStrikeCompletions = CombatantSetup.ChainStrikeCompletions;
 		State.ActiveStatuses.Reset();
-		Timeline.AddCombatant(CombatantSetup.Stats.Speed, CombatantSetup.Side == EBattleSide::Party);
+		Timeline.AddCombatant(EffectiveSpeed(Combatants.Num() - 1), CombatantSetup.Side == EBattleSide::Party);
 	}
 
 	Phase = EBattlePhase::AwaitingCommand;
@@ -269,7 +269,11 @@ int32 FBattleSimulation::EffectiveSpeed(int32 Index) const
 {
 	check(Combatants.IsValidIndex(Index));
 	const FCombatantState& Combatant = Combatants[Index];
-	const int32 BaseSpeed = Combatant.Setup.Stats.Speed;
+	int32 BaseSpeed = Combatant.Setup.Stats.Speed;
+	if (Combatant.Setup.IsBoss() && Combatant.Setup.BossPhases.IsValidIndex(Combatant.BossPhaseIndex))
+	{
+		BaseSpeed += Combatant.Setup.BossPhases[Combatant.BossPhaseIndex].BonusSpeed;
+	}
 	if (Combatant.HasStatus(EBattleStatus::Haste))
 	{
 		return FMath::Max(1, FMath::RoundToInt(static_cast<float>(BaseSpeed) * BattleRules::HasteSpeedMultiplier));
@@ -336,7 +340,7 @@ ECommandResult FBattleSimulation::Attack(int32 TargetIndex)
 	}
 
 	int32 CounterBeat = INDEX_NONE;
-	if (FBattleEnemyBrain::RollCounter(Combatants[TargetIndex].Setup.Behavior, Stream))
+	if (FBattleEnemyBrain::RollCounter(Combatants[TargetIndex].GetActiveBehavior(), Stream))
 	{
 		CounterBeat = FBattleEnemyBrain::ChooseCounterBeat(Attacker.Setup.ChainStrike.Beats.Num(), Stream);
 	}
@@ -711,7 +715,12 @@ TArray<int32> FBattleSimulation::LivingIndices(EBattleSide Side) const
 int32 FBattleSimulation::EffectiveAttack(int32 Index) const
 {
 	const FCombatantState& Combatant = Combatants[Index];
-	float Value = static_cast<float>(Combatant.Setup.Stats.Attack);
+	int32 BaseAttack = Combatant.Setup.Stats.Attack;
+	if (Combatant.Setup.IsBoss() && Combatant.Setup.BossPhases.IsValidIndex(Combatant.BossPhaseIndex))
+	{
+		BaseAttack += Combatant.Setup.BossPhases[Combatant.BossPhaseIndex].BonusAttack;
+	}
+	float Value = static_cast<float>(BaseAttack);
 	if (Combatant.IsAscended())
 	{
 		Value *= BattleRules::AscensionStatMultiplier;
@@ -746,7 +755,7 @@ int32 FBattleSimulation::ComputeDamage(
 	EBattleElement AttackElement,
 	EAffinityResult* OutAffinity)
 {
-	const EAffinityResult Affinity = FBattleElements::EvaluateAffinity(AttackElement, Combatants[Target].Setup.Element);
+	const EAffinityResult Affinity = FBattleElements::EvaluateAffinity(AttackElement, Combatants[Target].GetActiveElement());
 	if (OutAffinity)
 	{
 		*OutAffinity = Affinity;
@@ -797,6 +806,8 @@ void FBattleSimulation::ApplyDamage(
 
 	if (!Victim.IsAlive())
 	{
+		Victim.bJudgmentCharged = false;
+		Victim.JudgmentCooldownTurns = 0;
 		Timeline.SetAlive(Target, false);
 		Victim.ActiveStatuses.Reset();
 		Timeline.SetSpeed(Target, EffectiveSpeed(Target));
@@ -812,6 +823,57 @@ void FBattleSimulation::ApplyDamage(
 			Emit(EBattleEventType::EnemyBuffEnded, Target);
 		}
 	}
+	else if (Victim.Setup.IsBoss())
+	{
+		EvaluateBossPhaseShift(Target);
+	}
+}
+
+void FBattleSimulation::EvaluateBossPhaseShift(int32 TargetIndex)
+{
+	if (!Combatants.IsValidIndex(TargetIndex))
+	{
+		return;
+	}
+	FCombatantState& Victim = Combatants[TargetIndex];
+	if (!Victim.IsAlive() || !Victim.Setup.IsBoss() || Victim.Setup.Stats.MaxHP <= 0)
+	{
+		return;
+	}
+
+	const float HPRatio = static_cast<float>(Victim.HP) / static_cast<float>(Victim.Setup.Stats.MaxHP);
+	int32 TargetPhase = Victim.BossPhaseIndex;
+	for (int32 Idx = Victim.BossPhaseIndex + 1; Idx < Victim.Setup.BossPhases.Num(); ++Idx)
+	{
+		if (HPRatio <= Victim.Setup.BossPhases[Idx].MaxHPPercentThreshold + 1e-6f)
+		{
+			TargetPhase = Idx;
+		}
+	}
+	if (TargetPhase == Victim.BossPhaseIndex)
+	{
+		return;
+	}
+
+	Victim.BossPhaseIndex = TargetPhase;
+
+	for (int32 StatusIdx = Victim.ActiveStatuses.Num() - 1; StatusIdx >= 0; --StatusIdx)
+	{
+		const EBattleStatus StatusType = Victim.ActiveStatuses[StatusIdx].Type;
+		if (StatusType == EBattleStatus::Burn || StatusType == EBattleStatus::Sunder)
+		{
+			Victim.ActiveStatuses.RemoveAt(StatusIdx);
+			FBattleEvent& Expired = Emit(EBattleEventType::StatusExpired, TargetIndex, TargetIndex, 0);
+			Expired.Index = static_cast<int32>(StatusType);
+		}
+	}
+
+	Victim.bJudgmentCharged = false;
+	Timeline.SetSpeed(TargetIndex, EffectiveSpeed(TargetIndex));
+
+	FBattleEvent& ShiftEvent = Emit(EBattleEventType::BossPhaseShifted, TargetIndex, TargetIndex, Victim.BossPhaseIndex + 1);
+	ShiftEvent.Index = Victim.BossPhaseIndex;
+	ShiftEvent.Element = Victim.GetActiveElement();
 }
 
 void FBattleSimulation::ApplyStatus(int32 SourceIndex, int32 TargetIndex, EBattleStatus InStatus, int32 InTurns)
@@ -937,7 +999,7 @@ void FBattleSimulation::BeginNextTurn()
 		if (Current.HasStatus(EBattleStatus::Burn))
 		{
 			const int32 RawBurn = FMath::Max(1, FMath::RoundToInt(static_cast<float>(Current.Setup.Stats.MaxHP) * BattleRules::BurnMaxHPFraction));
-			const EAffinityResult BurnAffinity = FBattleElements::EvaluateAffinity(EBattleElement::Ember, Current.Setup.Element);
+			const EAffinityResult BurnAffinity = FBattleElements::EvaluateAffinity(EBattleElement::Ember, Current.GetActiveElement());
 			const int32 BurnAmt = FMath::Max(1, FMath::RoundToInt(static_cast<float>(RawBurn) * FBattleElements::AffinityMultiplier(BurnAffinity)));
 			FBattleEvent& TickEvent = Emit(EBattleEventType::StatusTicked, Active, Active, BurnAmt);
 			TickEvent.Index = static_cast<int32>(EBattleStatus::Burn);
@@ -963,7 +1025,83 @@ void FBattleSimulation::BeginNextTurn()
 void FBattleSimulation::RunEnemyTurn(int32 EnemyIndex)
 {
 	FCombatantState& Enemy = Combatants[EnemyIndex];
-	const EEnemyAction Action = FBattleEnemyBrain::ChooseAction(Enemy.Setup.Behavior, Stream);
+
+	if (Enemy.bJudgmentCharged)
+	{
+		Enemy.bJudgmentCharged = false;
+		Enemy.JudgmentCooldownTurns = FMath::Max(0, Enemy.Setup.BossJudgment.CooldownTurns);
+		const EBattleElement JudgmentElement = Enemy.GetActiveElement();
+		const EBattleStatus JudgmentStatus = Enemy.GetActiveStrongAttackStatus();
+
+		FBattleEvent& Unleashed = Emit(EBattleEventType::BossJudgmentUnleashed, EnemyIndex, INDEX_NONE, 0);
+		Unleashed.Element = JudgmentElement;
+
+		const TArray<int32> LivingParty = LivingIndices(EBattleSide::Party);
+		for (const int32 AllyIdx : LivingParty)
+		{
+			if (!Combatants[AllyIdx].IsAlive())
+			{
+				continue;
+			}
+			EAffinityResult Affinity = EAffinityResult::Neutral;
+			const int32 Damage = ComputeDamage(
+				EnemyIndex,
+				AllyIdx,
+				Enemy.Setup.BossJudgment.DamageMultiplier,
+				1.0f,
+				JudgmentElement,
+				&Affinity);
+			ApplyDamage(EnemyIndex, AllyIdx, Damage, JudgmentElement, Affinity);
+			if (Combatants[AllyIdx].IsAlive() && JudgmentStatus != EBattleStatus::None)
+			{
+				ApplyStatus(EnemyIndex, AllyIdx, JudgmentStatus, BattleRules::DefaultStatusTurns);
+			}
+		}
+
+		if (Enemy.BuffTurnsRemaining > 0)
+		{
+			--Enemy.BuffTurnsRemaining;
+			if (Enemy.BuffTurnsRemaining == 0)
+			{
+				Emit(EBattleEventType::EnemyBuffEnded, EnemyIndex);
+			}
+		}
+		TickCombatantStatuses(EnemyIndex);
+		CheckBattleEnd();
+		return;
+	}
+
+	if (Enemy.JudgmentCooldownTurns > 0)
+	{
+		--Enemy.JudgmentCooldownTurns;
+	}
+
+	const float EffectiveJudgmentWeight = (Enemy.Setup.IsBoss()
+		&& Enemy.JudgmentCooldownTurns == 0
+		&& Enemy.Setup.BossPhases.IsValidIndex(Enemy.BossPhaseIndex))
+		? Enemy.Setup.BossPhases[Enemy.BossPhaseIndex].JudgmentWeight
+		: 0.0f;
+
+	const EEnemyAction Action = FBattleEnemyBrain::ChooseAction(Enemy.GetActiveBehavior(), Stream, EffectiveJudgmentWeight);
+
+	if (Action == EEnemyAction::JudgmentWindup)
+	{
+		FBattleEvent& Chosen = Emit(EBattleEventType::EnemyActionChosen, EnemyIndex, INDEX_NONE);
+		Chosen.Index = static_cast<int32>(Action);
+		Enemy.bJudgmentCharged = true;
+		FBattleEvent& Windup = Emit(EBattleEventType::BossJudgmentWindup, EnemyIndex, INDEX_NONE, 0);
+		Windup.Element = Enemy.GetActiveElement();
+		if (Enemy.BuffTurnsRemaining > 0)
+		{
+			--Enemy.BuffTurnsRemaining;
+			if (Enemy.BuffTurnsRemaining == 0)
+			{
+				Emit(EBattleEventType::EnemyBuffEnded, EnemyIndex);
+			}
+		}
+		TickCombatantStatuses(EnemyIndex);
+		return;
+	}
 
 	if (Action == EEnemyAction::Buff)
 	{
@@ -981,7 +1119,7 @@ void FBattleSimulation::RunEnemyTurn(int32 EnemyIndex)
 	if (Target != INDEX_NONE)
 	{
 		const EBattleElement AttackElement = (Action == EEnemyAction::StrongAttack)
-			? Enemy.Setup.Element
+			? Enemy.GetActiveElement()
 			: EBattleElement::None;
 		EAffinityResult Affinity = EAffinityResult::Neutral;
 		const int32 Damage = ComputeDamage(
@@ -992,11 +1130,12 @@ void FBattleSimulation::RunEnemyTurn(int32 EnemyIndex)
 			AttackElement,
 			&Affinity);
 		ApplyDamage(EnemyIndex, Target, Damage, AttackElement, Affinity);
+		const EBattleStatus StrongStatus = Enemy.GetActiveStrongAttackStatus();
 		if (Action == EEnemyAction::StrongAttack
 			&& Combatants[Target].IsAlive()
-			&& Enemy.Setup.StrongAttackStatus != EBattleStatus::None)
+			&& StrongStatus != EBattleStatus::None)
 		{
-			ApplyStatus(EnemyIndex, Target, Enemy.Setup.StrongAttackStatus, BattleRules::DefaultStatusTurns);
+			ApplyStatus(EnemyIndex, Target, StrongStatus, BattleRules::DefaultStatusTurns);
 		}
 	}
 	if (Enemy.BuffTurnsRemaining > 0)

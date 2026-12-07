@@ -1,8 +1,13 @@
 #include "BattleEnemyBrain.h"
 
-EEnemyAction FBattleEnemyBrain::ChooseAction(const FEnemyBehavior& Behavior, FRandomStream& Stream)
+EEnemyAction FBattleEnemyBrain::ChooseAction(const FEnemyBehavior& Behavior, FRandomStream& Stream, float JudgmentWeight)
 {
-	const float Total = Behavior.BasicWeight + Behavior.StrongWeight + Behavior.BuffWeight;
+	const float SafeJudgment = FMath::Max(0.0f, JudgmentWeight);
+	const float Total = Behavior.BasicWeight + Behavior.StrongWeight + Behavior.BuffWeight + SafeJudgment;
+	if (Total <= 0.0f)
+	{
+		return EEnemyAction::BasicAttack;
+	}
 	const float Roll = Stream.GetFraction() * Total;
 	if (Roll < Behavior.BasicWeight)
 	{
@@ -12,7 +17,11 @@ EEnemyAction FBattleEnemyBrain::ChooseAction(const FEnemyBehavior& Behavior, FRa
 	{
 		return EEnemyAction::StrongAttack;
 	}
-	return EEnemyAction::Buff;
+	if (Roll < Behavior.BasicWeight + Behavior.StrongWeight + Behavior.BuffWeight)
+	{
+		return EEnemyAction::Buff;
+	}
+	return (SafeJudgment > 0.0f) ? EEnemyAction::JudgmentWindup : EEnemyAction::Buff;
 }
 
 int32 FBattleEnemyBrain::ChooseTarget(const TArray<int32>& LivingPartyIndices, FRandomStream& Stream)

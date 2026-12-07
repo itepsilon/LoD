@@ -43,11 +43,38 @@ struct FCombatantState
 	int32 AscendedTurnsRemaining = 0;
 	int32 BuffTurnsRemaining = 0;
 	int32 ChainStrikeCompletions = 0;
+	int32 BossPhaseIndex = 0;
+	bool bJudgmentCharged = false;
+	int32 JudgmentCooldownTurns = 0;
 	TArray<FActiveStatus> ActiveStatuses;
 
 	bool IsAlive() const { return HP > 0; }
 	bool IsAscended() const { return AscendedTurnsRemaining > 0; }
 	bool HasStatus(EBattleStatus InStatus) const { return GetStatusTurns(InStatus) > 0; }
+	EBattleElement GetActiveElement() const
+	{
+		if (Setup.IsBoss() && Setup.BossPhases.IsValidIndex(BossPhaseIndex))
+		{
+			return Setup.BossPhases[BossPhaseIndex].Element;
+		}
+		return Setup.Element;
+	}
+	const FEnemyBehavior& GetActiveBehavior() const
+	{
+		if (Setup.IsBoss() && Setup.BossPhases.IsValidIndex(BossPhaseIndex))
+		{
+			return Setup.BossPhases[BossPhaseIndex].Behavior;
+		}
+		return Setup.Behavior;
+	}
+	EBattleStatus GetActiveStrongAttackStatus() const
+	{
+		if (Setup.IsBoss() && Setup.BossPhases.IsValidIndex(BossPhaseIndex))
+		{
+			return Setup.BossPhases[BossPhaseIndex].StrongAttackStatus;
+		}
+		return Setup.StrongAttackStatus;
+	}
 	int32 GetStatusTurns(EBattleStatus InStatus) const
 	{
 		if (InStatus == EBattleStatus::None)
@@ -136,6 +163,7 @@ private:
 		int32 Amount,
 		EBattleElement Element = EBattleElement::None,
 		EAffinityResult Affinity = EAffinityResult::Neutral);
+	void EvaluateBossPhaseShift(int32 TargetIndex);
 	void ApplyStatus(int32 SourceIndex, int32 TargetIndex, EBattleStatus InStatus, int32 InTurns);
 	void TickCombatantStatuses(int32 CombatantIndex);
 	void AddSpirit(int32 Index, int32 Amount);

@@ -576,6 +576,21 @@ void FBattleProgressionSpec::Define()
 			TestEqual(TEXT("First hero kept CinderwardTalisman"), State.Party[0].EquippedGear.RelicId, FName(TEXT("CinderwardTalisman")));
 			TestTrue(TEXT("Over-allocated second hero Relic cleared"), State.Party[1].EquippedGear.RelicId.IsNone());
 		});
+
+		It(TEXT("derives IsCampaignCleared when all campaign encounters are cleared"), [this]()
+		{
+			const TArray<FEncounterCampaignSpec> Encounters = {
+				{ TEXT("OuterSteps"), 1, {}, {} },
+				{ TEXT("SanctumSovereign"), 5, {}, {} }
+			};
+			FCampaignState State;
+			TestFalse(TEXT("Empty encounter list never cleared"), FBattleProgression::IsCampaignCleared(State, {}));
+			TestFalse(TEXT("Unclear campaign returns false"), FBattleProgression::IsCampaignCleared(State, Encounters));
+			State.ClearedEncounters.Add(TEXT("OuterSteps"));
+			TestFalse(TEXT("Partial clears return false"), FBattleProgression::IsCampaignCleared(State, Encounters));
+			State.ClearedEncounters.Add(TEXT("SanctumSovereign"));
+			TestTrue(TEXT("All encounters cleared returns true"), FBattleProgression::IsCampaignCleared(State, Encounters));
+		});
 	});
 }
 

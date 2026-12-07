@@ -143,6 +143,23 @@ struct FEnemyBehavior
 	float CounterChance = 0.0f;
 };
 
+struct FBossPhaseSpec
+{
+	float MaxHPPercentThreshold = 1.0f;
+	EBattleElement Element = EBattleElement::None;
+	FEnemyBehavior Behavior;
+	float JudgmentWeight = 0.0f;
+	EBattleStatus StrongAttackStatus = EBattleStatus::None;
+	int32 BonusAttack = 0;
+	int32 BonusSpeed = 0;
+};
+
+struct FBossJudgmentSpec
+{
+	float DamageMultiplier = 1.45f;
+	int32 CooldownTurns = 2;
+};
+
 struct BATTLECORE_API FCombatantPassives
 {
 	uint8 WardElementMask = 0;
@@ -177,6 +194,9 @@ struct FCombatantSetup
 	FEnemyBehavior Behavior;
 	int32 XPReward = 0;
 	EBattleStatus StrongAttackStatus = EBattleStatus::None;
+	TArray<FBossPhaseSpec> BossPhases;
+	FBossJudgmentSpec BossJudgment;
+	bool IsBoss() const { return Side == EBattleSide::Enemy && !BossPhases.IsEmpty(); }
 };
 
 struct FBattleSettings
