@@ -178,6 +178,35 @@ def seed_chain_strike(asset_name: str, chain_id: str, display_name: str, beat_tu
     return asset
 
 
+def seed_spell(
+    asset_name: str,
+    spell_id: str,
+    display_name: str,
+    description: str,
+    element: unreal.BattleElementType,
+    target: unreal.BattleSpellTargetType,
+    mp_cost: int,
+    damage_multiplier: float,
+    heal_amount: int,
+    inflict_status: unreal.BattleStatusType,
+    status_turns: int = 2,
+) -> unreal.BattleSpellDefinition:
+    package_path = "/Game/Battle/Spells"
+    asset = load_or_create_data_asset(package_path, asset_name, unreal.BattleSpellDefinition)
+    asset.set_editor_property("spell_id", unreal.Name(spell_id))
+    asset.set_editor_property("display_name", unreal.Text(display_name))
+    asset.set_editor_property("description", unreal.Text(description))
+    asset.set_editor_property("element", element)
+    asset.set_editor_property("target", target)
+    asset.set_editor_property("mp_cost", mp_cost)
+    asset.set_editor_property("damage_multiplier", damage_multiplier)
+    asset.set_editor_property("heal_amount", heal_amount)
+    asset.set_editor_property("inflict_status", inflict_status)
+    asset.set_editor_property("status_turns", status_turns)
+    save_asset_checked(asset, f"{package_path}/{asset_name}")
+    return asset
+
+
 def seed_hero(
     asset_name: str,
     combatant_id: str,
@@ -186,6 +215,9 @@ def seed_hero(
     chains: list[unreal.ChainStrikeDefinition],
     dial: unreal.AscendedStrikeSpec,
     visual: unreal.CombatantVisualSpec,
+    max_mp: int,
+    element: unreal.BattleElementType,
+    spells: list[unreal.BattleSpellDefinition],
 ) -> unreal.CombatantDefinition:
     package_path = "/Game/Battle/Heroes"
     asset = load_or_create_data_asset(package_path, asset_name, unreal.CombatantDefinition)
@@ -195,9 +227,12 @@ def seed_hero(
     asset.set_editor_property("attack", stats[1])
     asset.set_editor_property("defense", stats[2])
     asset.set_editor_property("speed", stats[3])
+    asset.set_editor_property("max_mp", max_mp)
+    asset.set_editor_property("element", element)
     asset.set_editor_property("chain_strikes", chains)
     asset.set_editor_property("equipped_chain_strike", 0)
     asset.set_editor_property("ascended_strike", dial)
+    asset.set_editor_property("spells", spells)
     asset.set_editor_property("visual", visual)
     save_asset_checked(asset, f"{package_path}/{asset_name}")
     return asset
@@ -211,6 +246,8 @@ def seed_enemy(
     weights: tuple[float, float, float, float],
     xp_reward: int,
     visual: unreal.CombatantVisualSpec,
+    element: unreal.BattleElementType,
+    strong_attack_status: unreal.BattleStatusType,
 ) -> unreal.EnemyDefinition:
     package_path = "/Game/Battle/Enemies"
     asset = load_or_create_data_asset(package_path, asset_name, unreal.EnemyDefinition)
@@ -220,10 +257,12 @@ def seed_enemy(
     asset.set_editor_property("attack", stats[1])
     asset.set_editor_property("defense", stats[2])
     asset.set_editor_property("speed", stats[3])
+    asset.set_editor_property("element", element)
     asset.set_editor_property("basic_weight", weights[0])
     asset.set_editor_property("strong_weight", weights[1])
     asset.set_editor_property("buff_weight", weights[2])
     asset.set_editor_property("counter_chance", weights[3])
+    asset.set_editor_property("strong_attack_status", strong_attack_status)
     asset.set_editor_property("xp_reward", xp_reward)
     asset.set_editor_property("visual", visual)
     save_asset_checked(asset, f"{package_path}/{asset_name}")
@@ -1005,7 +1044,87 @@ def main() -> None:
         ],
     )
 
-    # Heroes: Rhen (warm red), Iselle (teal), Brannoc (ochre)
+    # Ascended Spells (2 per hero: Lv 1 & Lv 3)
+    cinder_flare = seed_spell(
+        "DA_Spell_CinderFlare",
+        "CinderFlare",
+        "Cinder Flare",
+        "Sears one foe with Ember fire and inflicts Burn for 2 turns.",
+        unreal.BattleElementType.EMBER,
+        unreal.BattleSpellTargetType.SINGLE_ENEMY,
+        20,
+        1.85,
+        0,
+        unreal.BattleStatusType.BURN,
+        2,
+    )
+    solar_tempest = seed_spell(
+        "DA_Spell_SolarTempest",
+        "SolarTempest",
+        "Solar Tempest",
+        "Engulfs all foes in a blazing Ember storm.",
+        unreal.BattleElementType.EMBER,
+        unreal.BattleSpellTargetType.ALL_ENEMIES,
+        35,
+        1.55,
+        0,
+        unreal.BattleStatusType.NONE,
+        2,
+    )
+    zephyr_mend = seed_spell(
+        "DA_Spell_ZephyrMend",
+        "ZephyrMend",
+        "Zephyr Mend",
+        "Restores 170 HP to all allies and grants Haste for 2 turns.",
+        unreal.BattleElementType.GALE,
+        unreal.BattleSpellTargetType.ALL_ALLIES,
+        20,
+        0.0,
+        170,
+        unreal.BattleStatusType.HASTE,
+        2,
+    )
+    tempest_lance = seed_spell(
+        "DA_Spell_TempestLance",
+        "TempestLance",
+        "Tempest Lance",
+        "Pierces one foe with a Gale spear and inflicts Sunder for 2 turns.",
+        unreal.BattleElementType.GALE,
+        unreal.BattleSpellTargetType.SINGLE_ENEMY,
+        35,
+        2.00,
+        0,
+        unreal.BattleStatusType.SUNDER,
+        2,
+    )
+    earthen_aegis = seed_spell(
+        "DA_Spell_EarthenAegis",
+        "EarthenAegis",
+        "Earthen Aegis",
+        "Restores 90 HP to all allies and raises Barrier for 2 turns.",
+        unreal.BattleElementType.STONE,
+        unreal.BattleSpellTargetType.ALL_ALLIES,
+        20,
+        0.0,
+        90,
+        unreal.BattleStatusType.BARRIER,
+        2,
+    )
+    tectonic_shatter = seed_spell(
+        "DA_Spell_TectonicShatter",
+        "TectonicShatter",
+        "Tectonic Shatter",
+        "Crushes all foes beneath Stone tremors and inflicts Sunder for 2 turns.",
+        unreal.BattleElementType.STONE,
+        unreal.BattleSpellTargetType.ALL_ENEMIES,
+        35,
+        1.65,
+        0,
+        unreal.BattleStatusType.SUNDER,
+        2,
+    )
+
+    # Heroes: Rhen (warm red, Ember), Iselle (teal, Gale), Brannoc (ochre, Stone)
     rhen = seed_hero(
         "DA_Hero_Rhen",
         "Rhen",
@@ -1014,6 +1133,9 @@ def main() -> None:
         [ember_rush, twin_fang, skyfall_edge],
         make_dial(1.2, [(0.20, 0.30), (0.65, 0.75)], 5, 0.85),
         make_visual(unreal.GreyboxShape.HUMANOID, (0.82, 0.25, 0.20), 1.0),
+        60,
+        unreal.BattleElementType.EMBER,
+        [cinder_flare, solar_tempest],
     )
     iselle = seed_hero(
         "DA_Hero_Iselle",
@@ -1023,6 +1145,9 @@ def main() -> None:
         [needle_dance, gale_thread, aether_spiral],
         make_dial(1.0, [(0.15, 0.24), (0.48, 0.57), (0.80, 0.89)], 6, 0.80),
         make_visual(unreal.GreyboxShape.HUMANOID, (0.16, 0.68, 0.66), 0.96),
+        80,
+        unreal.BattleElementType.GALE,
+        [zephyr_mend, tempest_lance],
     )
     brannoc = seed_hero(
         "DA_Hero_Brannoc",
@@ -1032,6 +1157,9 @@ def main() -> None:
         [anvil_drop, quarry_breaker, titan_sunder],
         make_dial(1.4, [(0.22, 0.34), (0.68, 0.80)], 4, 0.95),
         make_visual(unreal.GreyboxShape.HUMANOID, (0.80, 0.58, 0.20), 1.12),
+        55,
+        unreal.BattleElementType.STONE,
+        [earthen_aegis, tectonic_shatter],
     )
 
     # Enemies: Prologue (Tier 1)
@@ -1043,6 +1171,8 @@ def main() -> None:
         (1.0, 0.0, 0.0, 0.0),
         40,
         make_visual(unreal.GreyboxShape.HUMANOID, (0.36, 0.48, 0.34), 1.0),
+        unreal.BattleElementType.GALE,
+        unreal.BattleStatusType.NONE,
     )
     ironhide_brute = seed_enemy(
         "DA_Enemy_IronhideBrute",
@@ -1052,6 +1182,8 @@ def main() -> None:
         (0.50, 0.35, 0.15, 0.0),
         90,
         make_visual(unreal.GreyboxShape.BRUTE, (0.62, 0.30, 0.18), 1.18),
+        unreal.BattleElementType.STONE,
+        unreal.BattleStatusType.NONE,
     )
     mirror_wisp = seed_enemy(
         "DA_Enemy_MirrorWisp",
@@ -1061,6 +1193,8 @@ def main() -> None:
         (0.80, 0.0, 0.20, 0.25),
         70,
         make_visual(unreal.GreyboxShape.WISP, (0.58, 0.28, 0.82), 1.0),
+        unreal.BattleElementType.ASTRAL,
+        unreal.BattleStatusType.NONE,
     )
 
     # Enemies: Escalating Sanctum Variants (Tier 2 & Tier 3)
@@ -1072,6 +1206,8 @@ def main() -> None:
         (0.70, 0.30, 0.0, 0.15),
         95,
         make_visual(unreal.GreyboxShape.HUMANOID, (0.48, 0.50, 0.58), 1.04),
+        unreal.BattleElementType.EMBER,
+        unreal.BattleStatusType.BURN,
     )
     obsidian_juggernaut = seed_enemy(
         "DA_Enemy_ObsidianJuggernaut",
@@ -1081,6 +1217,8 @@ def main() -> None:
         (0.40, 0.45, 0.15, 0.0),
         130,
         make_visual(unreal.GreyboxShape.BRUTE, (0.24, 0.22, 0.30), 1.24),
+        unreal.BattleElementType.STONE,
+        unreal.BattleStatusType.SUNDER,
     )
     astral_archon = seed_enemy(
         "DA_Enemy_AstralArchon",
@@ -1090,6 +1228,8 @@ def main() -> None:
         (0.45, 0.35, 0.20, 0.30),
         260,
         make_visual(unreal.GreyboxShape.WISP, (0.92, 0.72, 0.28), 1.18),
+        unreal.BattleElementType.ASTRAL,
+        unreal.BattleStatusType.SUNDER,
     )
     eclipse_wisp = seed_enemy(
         "DA_Enemy_EclipseWisp",
@@ -1099,6 +1239,8 @@ def main() -> None:
         (0.65, 0.15, 0.20, 0.25),
         130,
         make_visual(unreal.GreyboxShape.WISP, (0.32, 0.18, 0.56), 1.06),
+        unreal.BattleElementType.ECLIPSE,
+        unreal.BattleStatusType.BURN,
     )
 
     ascend_seqs = seed_ascend_sequences()
@@ -1193,7 +1335,7 @@ def main() -> None:
         arena_theme,
     )
 
-    # Consumable Items (5 total)
+    # Consumable Items (6 total)
     sunleaf_tonic = seed_item(
         "DA_Item_SunleafTonic",
         "SunleafTonic",
@@ -1234,6 +1376,14 @@ def main() -> None:
         unreal.BattleConsumableEffect.PARTY_HEAL_HP,
         160,
     )
+    moondew_phial = seed_item(
+        "DA_Item_MoondewPhial",
+        "MoondewPhial",
+        "Moondew Phial",
+        "Restores 40 MP to one ally.",
+        unreal.BattleConsumableEffect.RESTORE_MP,
+        40,
+    )
 
     # Campaign Definition (DA_Campaign_Sanctum)
     campaign = load_or_create_data_asset(
@@ -1242,17 +1392,22 @@ def main() -> None:
         unreal.CampaignDefinition,
     )
     campaign.clear_all()
-    for item in (sunleaf_tonic, starwell_elixir, cinder_draught, dawnspark_balm, sanctum_mist):
+    for item in (sunleaf_tonic, starwell_elixir, cinder_draught, dawnspark_balm, sanctum_mist, moondew_phial):
         campaign.add_item(item)
 
     campaign.add_starting_item(sunleaf_tonic, 4)
     campaign.add_starting_item(cinder_draught, 2)
     campaign.add_starting_item(dawnspark_balm, 2)
     campaign.add_starting_item(sanctum_mist, 1)
+    campaign.add_starting_item(moondew_phial, 2)
 
     campaign.add_hero_entry(rhen, [ember_rush, twin_fang, skyfall_edge], [1, 2, 4])
     campaign.add_hero_entry(iselle, [needle_dance, gale_thread, aether_spiral], [1, 2, 4])
     campaign.add_hero_entry(brannoc, [anvil_drop, quarry_breaker, titan_sunder], [1, 2, 4])
+
+    campaign.set_hero_spell_unlocks(0, [cinder_flare, solar_tempest], [1, 3])
+    campaign.set_hero_spell_unlocks(1, [zephyr_mend, tempest_lance], [1, 3])
+    campaign.set_hero_spell_unlocks(2, [earthen_aegis, tectonic_shatter], [1, 3])
 
     campaign.add_encounter_entry(
         unreal.Name("OuterSteps"),
@@ -1267,8 +1422,8 @@ def main() -> None:
         unreal.Text("Colonnade Wardens"),
         2,
         encounter_wardens,
-        [starwell_elixir, dawnspark_balm],
-        [1, 1],
+        [starwell_elixir, dawnspark_balm, moondew_phial],
+        [1, 1, 1],
     )
     campaign.add_encounter_entry(
         unreal.Name("ShatteredDaisVanguard"),
