@@ -288,6 +288,45 @@ def seed_item(
     return asset
 
 
+def seed_gear(
+    asset_name: str,
+    gear_id: str,
+    display_name: str,
+    description: str,
+    slot: unreal.BattleGearSlotType,
+    restricted_hero: str = "",
+    bonuses: tuple[int, int, int, int, int] = (0, 0, 0, 0, 0),
+    ward_element: unreal.BattleElementType = unreal.BattleElementType.NONE,
+    immune_status: unreal.BattleStatusType = unreal.BattleStatusType.NONE,
+    spirit_gain_bonus: float = 0.0,
+    spell_power_bonus: float = 0.0,
+    weapon_tint: tuple[float, float, float] | None = None,
+) -> unreal.BattleGearDefinition:
+    pkg = "/Game/Battle/Gear"
+    gear = load_or_create_data_asset(pkg, asset_name, unreal.BattleGearDefinition)
+    gear.set_editor_property("gear_id", unreal.Name(gear_id))
+    gear.set_editor_property("display_name", unreal.Text(display_name))
+    gear.set_editor_property("description", unreal.Text(description))
+    gear.set_editor_property("slot", slot)
+    gear.set_editor_property("restricted_hero_id", unreal.Name(restricted_hero) if restricted_hero else unreal.Name("None"))
+    gear.set_editor_property("bonus_max_hp", bonuses[0])
+    gear.set_editor_property("bonus_attack", bonuses[1])
+    gear.set_editor_property("bonus_defense", bonuses[2])
+    gear.set_editor_property("bonus_speed", bonuses[3])
+    gear.set_editor_property("bonus_max_mp", bonuses[4])
+    gear.set_editor_property("ward_element", ward_element)
+    gear.set_editor_property("immune_status", immune_status)
+    gear.set_editor_property("spirit_gain_bonus", spirit_gain_bonus)
+    gear.set_editor_property("spell_power_bonus", spell_power_bonus)
+    if weapon_tint is not None:
+        gear.set_editor_property("override_weapon_tint", True)
+        gear.set_editor_property("weapon_tint", unreal.LinearColor(r=weapon_tint[0], g=weapon_tint[1], b=weapon_tint[2], a=1.0))
+    else:
+        gear.set_editor_property("override_weapon_tint", False)
+    save_asset_checked(gear, f"{pkg}/{asset_name}")
+    return gear
+
+
 def seed_encounter(
     asset_name: str,
     party: list[unreal.CombatantDefinition],
@@ -1385,6 +1424,83 @@ def main() -> None:
         40,
     )
 
+    # Equipment & Relics (13 total)
+    iron_broadblade = seed_gear(
+        "DA_Gear_IronBroadblade", "IronBroadblade", "Iron Broadblade",
+        "Balanced Sanctum vanguard steel issued to sworn bladebearers.",
+        unreal.BattleGearSlotType.WEAPON, "Rhen",
+    )
+    zephyr_foil = seed_gear(
+        "DA_Gear_ZephyrFoil", "ZephyrFoil", "Zephyr Foil",
+        "Featherweight lance-blade tuned for swift gale thrusts.",
+        unreal.BattleGearSlotType.WEAPON, "Iselle",
+    )
+    quarry_maul = seed_gear(
+        "DA_Gear_QuarryMaul", "QuarryMaul", "Quarry Maul",
+        "Stone-carved warhammer built to shatter wardened armor.",
+        unreal.BattleGearSlotType.WEAPON, "Brannoc",
+    )
+    wayfarer_brigandine = seed_gear(
+        "DA_Gear_WayfarerBrigandine", "WayfarerBrigandine", "Wayfarer Brigandine",
+        "Riveted travel coat offering dependable protection across the Outer Steps.",
+        unreal.BattleGearSlotType.ARMOR,
+    )
+    vanguard_crest = seed_gear(
+        "DA_Gear_VanguardCrest", "VanguardCrest", "Vanguard Crest",
+        "Sun-etched clasp that hastens footsteps and kindles Chain Strike Spirit.",
+        unreal.BattleGearSlotType.RELIC, "", (0, 0, 0, 2, 0),
+        spirit_gain_bonus=0.25,
+    )
+    cinderward_talisman = seed_gear(
+        "DA_Gear_CinderwardTalisman", "CinderwardTalisman", "Cinderward Talisman",
+        "Obsidian-rimmed charm that quenches Ember strikes and wards off Burn.",
+        unreal.BattleGearSlotType.RELIC, "", (0, 0, 4, 0, 0),
+        ward_element=unreal.BattleElementType.EMBER,
+        immune_status=unreal.BattleStatusType.BURN,
+    )
+    ironwill_anklet = seed_gear(
+        "DA_Gear_IronwillAnklet", "IronwillAnklet", "Ironwill Anklet",
+        "Runed iron band that fortifies stance and prevents Sunder.",
+        unreal.BattleGearSlotType.RELIC, "", (40, 0, 6, 0, 0),
+        immune_status=unreal.BattleStatusType.SUNDER,
+    )
+    stoneward_hauberk = seed_gear(
+        "DA_Gear_StonewardHauberk", "StonewardHauberk", "Stoneward Hauberk",
+        "Layered basalt mail forged to blunt Stone impacts.",
+        unreal.BattleGearSlotType.ARMOR, "", (50, 0, 8, 0, 0),
+        ward_element=unreal.BattleElementType.STONE,
+    )
+    sunforged_broadblade = seed_gear(
+        "DA_Gear_SunforgedBroadblade", "SunforgedBroadblade", "Sunforged Broadblade",
+        "Solar-tempered greatsword that surges with golden heat on every beat.",
+        unreal.BattleGearSlotType.WEAPON, "Rhen", (40, 14, 0, 0, 0),
+        spirit_gain_bonus=0.10, weapon_tint=(1.00, 0.72, 0.22),
+    )
+    aethergrace_lance = seed_gear(
+        "DA_Gear_AethergraceLance", "AethergraceLance", "Aethergrace Lance",
+        "Crystalline wind-lance channeling swift strikes and deeper MP reserves.",
+        unreal.BattleGearSlotType.WEAPON, "Iselle", (0, 11, 0, 3, 20),
+        weapon_tint=(0.26, 0.96, 0.84),
+    )
+    starweaver_charm = seed_gear(
+        "DA_Gear_StarweaverCharm", "StarweaverCharm", "Starweaver Charm",
+        "Astral filament pendant that amplifies Ascended Spells and heals.",
+        unreal.BattleGearSlotType.RELIC, "", (0, 0, 0, 0, 25),
+        spell_power_bonus=0.25,
+    )
+    monolith_warhammer = seed_gear(
+        "DA_Gear_MonolithWarhammer", "MonolithWarhammer", "Monolith Warhammer",
+        "Colossal Sanctum pillar-maul gilded in ancient bronze.",
+        unreal.BattleGearSlotType.WEAPON, "Brannoc", (60, 18, 6, 0, 0),
+        weapon_tint=(0.96, 0.58, 0.18),
+    )
+    astral_aegis_plate = seed_gear(
+        "DA_Gear_AstralAegisPlate", "AstralAegisPlate", "Astral Aegis Plate",
+        "Starlit sanctuary armor tempering incoming Astral assaults.",
+        unreal.BattleGearSlotType.ARMOR, "", (80, 0, 12, 0, 15),
+        ward_element=unreal.BattleElementType.ASTRAL,
+    )
+
     # Campaign Definition (DA_Campaign_Sanctum)
     campaign = load_or_create_data_asset(
         "/Game/Battle/Campaign",
@@ -1401,6 +1517,16 @@ def main() -> None:
     campaign.add_starting_item(sanctum_mist, 1)
     campaign.add_starting_item(moondew_phial, 2)
 
+    for gear in (
+        iron_broadblade, zephyr_foil, quarry_maul, wayfarer_brigandine,
+        vanguard_crest, cinderward_talisman, ironwill_anklet, stoneward_hauberk,
+        sunforged_broadblade, aethergrace_lance, starweaver_charm,
+        monolith_warhammer, astral_aegis_plate,
+    ):
+        campaign.add_gear(gear)
+
+    campaign.add_starting_gear(vanguard_crest, 1)
+
     campaign.add_hero_entry(rhen, [ember_rush, twin_fang, skyfall_edge], [1, 2, 4])
     campaign.add_hero_entry(iselle, [needle_dance, gale_thread, aether_spiral], [1, 2, 4])
     campaign.add_hero_entry(brannoc, [anvil_drop, quarry_breaker, titan_sunder], [1, 2, 4])
@@ -1408,6 +1534,10 @@ def main() -> None:
     campaign.set_hero_spell_unlocks(0, [cinder_flare, solar_tempest], [1, 3])
     campaign.set_hero_spell_unlocks(1, [zephyr_mend, tempest_lance], [1, 3])
     campaign.set_hero_spell_unlocks(2, [earthen_aegis, tectonic_shatter], [1, 3])
+
+    campaign.set_hero_starter_gear(0, iron_broadblade, wayfarer_brigandine, None)
+    campaign.set_hero_starter_gear(1, zephyr_foil, wayfarer_brigandine, None)
+    campaign.set_hero_starter_gear(2, quarry_maul, wayfarer_brigandine, None)
 
     campaign.add_encounter_entry(
         unreal.Name("OuterSteps"),
@@ -1433,6 +1563,9 @@ def main() -> None:
         [sanctum_mist, starwell_elixir],
         [1, 1],
     )
+    campaign.set_encounter_first_clear_gear(0, [cinderward_talisman, ironwill_anklet])
+    campaign.set_encounter_first_clear_gear(1, [sunforged_broadblade, aethergrace_lance])
+    campaign.set_encounter_first_clear_gear(2, [monolith_warhammer, astral_aegis_plate])
     save_asset_checked(campaign, "/Game/Battle/Campaign/DA_Campaign_Sanctum")
 
     seed_arena_map()
