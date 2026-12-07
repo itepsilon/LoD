@@ -83,7 +83,8 @@ public:
 	void ShowModel(
 		const FBattleCommandMenuModel& Model,
 		TFunctionRef<FText(int32)> NameOf,
-		TFunction<FText(FName)> ItemNameOf = {});
+		TFunction<FText(FName)> ItemNameOf = {},
+		TFunction<FText(FName)> SpellNameOf = {});
 
 	FOnBattleMenuIndexClicked OnIndexClicked;
 

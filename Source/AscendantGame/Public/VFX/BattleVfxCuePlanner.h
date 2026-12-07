@@ -48,6 +48,8 @@ public:
 
 	bool IsAuraActive(int32 InCombatantIndex, EBattleVfxCue InAuraCue) const;
 
+	static FLinearColor ColorForElement(EBattleElement InElement);
+
 private:
 	static uint8 AuraBit(EBattleVfxCue InAuraCue);
 	static FRotator OrientationFromTo(const FVector& From, const FVector& To);

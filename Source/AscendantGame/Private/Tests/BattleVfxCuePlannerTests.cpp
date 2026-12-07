@@ -260,6 +260,139 @@ void FBattleVfxCuePlannerSpec::Define()
 		TestFalse(TEXT("EnemyBuffAura cleared on defeat"), Planner.IsAuraActive(1, EBattleVfxCue::EnemyBuffAura));
 		TestEqual(TEXT("Defeat emitted deactivation for active EnemyBuffAura"), AuraChanges.Num(), 1);
 	});
+
+	It(TEXT("plans element-tinted SpellCast bursts for single and AoE spells and Ember GoodHit on StatusTicked"), [this]()
+	{
+		FBattleSetup Setup = MakeThreeVsThree(7);
+		Setup.Combatants[0].Stats.MaxMP = 100;
+		Setup.Combatants[0].Spells = {
+			FBattleSpellSpec{ TEXT("CinderFlare"), EBattleElement::Ember, EBattleSpellTarget::SingleEnemy, 20, 1.6f, 0, EBattleStatus::Burn, 2 },
+			FBattleSpellSpec{ TEXT("GaleTempest"), EBattleElement::Gale, EBattleSpellTarget::AllEnemies, 35, 1.2f, 0, EBattleStatus::None, 2 },
+			FBattleSpellSpec{ TEXT("AstralMending"), EBattleElement::Astral, EBattleSpellTarget::SingleAlly, 15, 0.0f, 80, EBattleStatus::None, 2 },
+			FBattleSpellSpec{ TEXT("StoneBulwark"), EBattleElement::Stone, EBattleSpellTarget::AllAllies, 30, 0.0f, 0, EBattleStatus::Barrier, 2 }
+		};
+
+		FBattleSimulation Sim;
+		TestEqual(TEXT("Start ok"), Sim.Start(Setup), ECommandResult::Ok);
+		(void)Sim.ConsumeEvents();
+
+		TArray<FBattleVfxCombatantAnchor> Anchors;
+		for (int32 Idx = 0; Idx < 6; ++Idx)
+		{
+			const double X = (Idx < 3) ? -300.0 : 300.0;
+			const double Y = static_cast<double>((Idx % 3) - 1) * 180.0;
+			Anchors.Add(FBattleVfxCombatantAnchor{ FVector(X, Y, 0.0), FVector(X, Y, 135.0), FLinearColor::White });
+		}
+
+		// Verify ColorForElement returns expected element colors
+		const FLinearColor EmberColor = FBattleVfxCuePlanner::ColorForElement(EBattleElement::Ember);
+		const FLinearColor GaleColor = FBattleVfxCuePlanner::ColorForElement(EBattleElement::Gale);
+		const FLinearColor StoneColor = FBattleVfxCuePlanner::ColorForElement(EBattleElement::Stone);
+		const FLinearColor AstralColor = FBattleVfxCuePlanner::ColorForElement(EBattleElement::Astral);
+		const FLinearColor EclipseColor = FBattleVfxCuePlanner::ColorForElement(EBattleElement::Eclipse);
+		TestTrue(TEXT("Ember tint matches spec"), EmberColor.Equals(FLinearColor(1.0f, 0.36f, 0.12f), 1e-3f));
+		TestTrue(TEXT("Gale tint matches spec"), GaleColor.Equals(FLinearColor(0.26f, 0.92f, 0.76f), 1e-3f));
+		TestTrue(TEXT("Stone tint matches spec"), StoneColor.Equals(FLinearColor(0.92f, 0.68f, 0.24f), 1e-3f));
+		TestTrue(TEXT("Astral tint matches spec"), AstralColor.Equals(FLinearColor(1.0f, 0.90f, 0.42f), 1e-3f));
+		TestTrue(TEXT("Eclipse tint matches spec"), EclipseColor.Equals(FLinearColor(0.62f, 0.28f, 0.98f), 1e-3f));
+
+		FBattleVfxCuePlanner Planner;
+		Planner.Reset(6);
+		TArray<FBattleVfxSpawnRequest> Bursts;
+		TArray<FBattleAuraChange> AuraChanges;
+
+		// SingleEnemy SpellCast -> 1 Ember-tinted HeavyHit (scale 1.25) at enemy 4
+		FBattleEvent SingleOffense;
+		SingleOffense.Type = EBattleEventType::SpellCast;
+		SingleOffense.Source = 0;
+		SingleOffense.Target = 4;
+		SingleOffense.Index = 0;
+		SingleOffense.Element = EBattleElement::Ember;
+		Planner.PlanForEvent(SingleOffense, Sim, Anchors, Bursts, AuraChanges);
+		if (TestEqual(TEXT("SingleEnemy SpellCast spawns 1 burst"), Bursts.Num(), 1))
+		{
+			TestEqual(TEXT("Cue is HeavyHit"), Bursts[0].Cue, EBattleVfxCue::HeavyHit);
+			TestNearlyEqual(TEXT("Scale is 1x25"), Bursts[0].Scale, 1.25f, 1e-4f);
+			TestTrue(TEXT("Location at enemy 4 focus"), Bursts[0].Location.Equals(Anchors[4].FocusLocation, 1e-3));
+			TestTrue(TEXT("Tint is Ember"), Bursts[0].Tint.Equals(EmberColor, 1e-3f));
+			TestEqual(TEXT("TargetCombatant is 4"), Bursts[0].TargetCombatant, 4);
+		}
+
+		// AllEnemies SpellCast -> 3 Gale-tinted HeavyHit bursts (one per living enemy 3,4,5)
+		Bursts.Reset();
+		FBattleEvent AoEOffense;
+		AoEOffense.Type = EBattleEventType::SpellCast;
+		AoEOffense.Source = 0;
+		AoEOffense.Target = INDEX_NONE;
+		AoEOffense.Index = 1;
+		AoEOffense.Element = EBattleElement::Gale;
+		Planner.PlanForEvent(AoEOffense, Sim, Anchors, Bursts, AuraChanges);
+		if (TestEqual(TEXT("AllEnemies SpellCast spawns 3 bursts"), Bursts.Num(), 3))
+		{
+			for (int32 i = 0; i < 3; ++i)
+			{
+				TestEqual(TEXT("AoE cue is HeavyHit"), Bursts[i].Cue, EBattleVfxCue::HeavyHit);
+				TestNearlyEqual(TEXT("AoE scale is 1x25"), Bursts[i].Scale, 1.25f, 1e-4f);
+				TestTrue(TEXT("AoE tint is Gale"), Bursts[i].Tint.Equals(GaleColor, 1e-3f));
+				TestEqual(TEXT("AoE target matches enemy"), Bursts[i].TargetCombatant, 3 + i);
+				TestTrue(TEXT("AoE location matches enemy focus"), Bursts[i].Location.Equals(Anchors[3 + i].FocusLocation, 1e-3));
+			}
+		}
+
+		// SingleAlly SpellCast -> 1 Astral-tinted HealShimmer at ally 1
+		Bursts.Reset();
+		FBattleEvent SingleAlly;
+		SingleAlly.Type = EBattleEventType::SpellCast;
+		SingleAlly.Source = 0;
+		SingleAlly.Target = 1;
+		SingleAlly.Index = 2;
+		SingleAlly.Element = EBattleElement::Astral;
+		Planner.PlanForEvent(SingleAlly, Sim, Anchors, Bursts, AuraChanges);
+		if (TestEqual(TEXT("SingleAlly SpellCast spawns 1 burst"), Bursts.Num(), 1))
+		{
+			TestEqual(TEXT("Ally cue is HealShimmer"), Bursts[0].Cue, EBattleVfxCue::HealShimmer);
+			TestTrue(TEXT("Ally tint is Astral"), Bursts[0].Tint.Equals(AstralColor, 1e-3f));
+			TestTrue(TEXT("Ally location at ally 1 focus"), Bursts[0].Location.Equals(Anchors[1].FocusLocation, 1e-3));
+			TestEqual(TEXT("Ally TargetCombatant is 1"), Bursts[0].TargetCombatant, 1);
+		}
+
+		// AllAllies SpellCast -> 3 Stone-tinted HealShimmer bursts (one per living ally 0,1,2)
+		Bursts.Reset();
+		FBattleEvent AoEAlly;
+		AoEAlly.Type = EBattleEventType::SpellCast;
+		AoEAlly.Source = 0;
+		AoEAlly.Target = INDEX_NONE;
+		AoEAlly.Index = 3;
+		AoEAlly.Element = EBattleElement::Stone;
+		Planner.PlanForEvent(AoEAlly, Sim, Anchors, Bursts, AuraChanges);
+		if (TestEqual(TEXT("AllAllies SpellCast spawns 3 bursts"), Bursts.Num(), 3))
+		{
+			for (int32 i = 0; i < 3; ++i)
+			{
+				TestEqual(TEXT("AoE ally cue is HealShimmer"), Bursts[i].Cue, EBattleVfxCue::HealShimmer);
+				TestTrue(TEXT("AoE ally tint is Stone"), Bursts[i].Tint.Equals(StoneColor, 1e-3f));
+				TestEqual(TEXT("AoE ally target matches hero"), Bursts[i].TargetCombatant, i);
+			}
+		}
+
+		// StatusTicked -> Ember-tinted GoodHit (scale 0.85) at target focus
+		Bursts.Reset();
+		FBattleEvent TickEvt;
+		TickEvt.Type = EBattleEventType::StatusTicked;
+		TickEvt.Source = 3;
+		TickEvt.Target = 3;
+		TickEvt.Index = static_cast<int32>(EBattleStatus::Burn);
+		TickEvt.Amount = 15;
+		TickEvt.Element = EBattleElement::Ember;
+		Planner.PlanForEvent(TickEvt, Sim, Anchors, Bursts, AuraChanges);
+		if (TestEqual(TEXT("StatusTicked spawns 1 burst"), Bursts.Num(), 1))
+		{
+			TestEqual(TEXT("StatusTicked cue is GoodHit"), Bursts[0].Cue, EBattleVfxCue::GoodHit);
+			TestNearlyEqual(TEXT("StatusTicked scale is 0x85"), Bursts[0].Scale, 0.85f, 1e-4f);
+			TestTrue(TEXT("StatusTicked tint is Ember"), Bursts[0].Tint.Equals(EmberColor, 1e-3f));
+			TestTrue(TEXT("StatusTicked location at target focus"), Bursts[0].Location.Equals(Anchors[3].FocusLocation, 1e-3));
+		}
+	});
 }
 
 #endif

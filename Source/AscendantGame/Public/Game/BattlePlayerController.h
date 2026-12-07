@@ -40,6 +40,7 @@ public:
 	void HandleConfirm();
 	void HandleBack();
 	void OnStrike();
+	void OnMouseStrike();
 	void OnNavigate(int32 DeltaX, int32 DeltaY);
 	void OnOptions();
 	void SwitchCampTab(int32 Delta);

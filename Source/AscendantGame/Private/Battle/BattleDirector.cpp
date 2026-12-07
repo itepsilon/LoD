@@ -309,6 +309,11 @@ ECommandResult ABattleDirector::SubmitItemCommand(int32 InSlotIndex, int32 InTar
 	return Flow.SubmitItemCommand(InSlotIndex, InTargetIndex);
 }
 
+ECommandResult ABattleDirector::SubmitSpellCommand(int32 InSpellIndex, int32 InTargetIndex)
+{
+	return Flow.SubmitSpellCommand(InSpellIndex, InTargetIndex);
+}
+
 bool ABattleDirector::LaunchCampaignEncounter(int32 InEncounterIndex)
 {
 	UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem();
@@ -348,6 +353,45 @@ FText ABattleDirector::GetItemDisplayName(FName InItemId) const
 		}
 	}
 	return FText::FromName(InItemId);
+}
+
+FText ABattleDirector::GetSpellDisplayName(FName InSpellId) const
+{
+	if (InSpellId.IsNone())
+	{
+		return FText::GetEmpty();
+	}
+	if (const UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem())
+	{
+		if (const UCampaignDefinition* CampaignDef = CampaignSub->GetCampaignDefinition())
+		{
+			if (const UBattleSpellDefinition* SpellDef = CampaignDef->FindAnySpellDefinition(InSpellId))
+			{
+				if (!SpellDef->DisplayName.IsEmpty())
+				{
+					return SpellDef->DisplayName;
+				}
+			}
+		}
+	}
+	if (Encounter)
+	{
+		for (const UCombatantDefinition* HeroDef : Encounter->Party)
+		{
+			if (!HeroDef)
+			{
+				continue;
+			}
+			for (const UBattleSpellDefinition* SpellDef : HeroDef->Spells)
+			{
+				if (SpellDef && SpellDef->EffectiveId() == InSpellId && !SpellDef->DisplayName.IsEmpty())
+				{
+					return SpellDef->DisplayName;
+				}
+			}
+		}
+	}
+	return FText::FromName(InSpellId);
 }
 
 UAscendantCampaignSubsystem* ABattleDirector::GetCampaignSubsystem() const
@@ -745,6 +789,37 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 		if (SourceActor)
 		{
 			SourceActor->SetDefending(true);
+		}
+		break;
+
+	case EBattleEventType::SpellCast:
+		if (SourceActor)
+		{
+			SourceActor->PlayStrikeJab();
+		}
+		if (CameraRig)
+		{
+			if (TargetActor != nullptr)
+			{
+				const FVector OtherLocation = SourceActor ? SourceActor->GetFocusLocation() : ArenaCenter;
+				CameraRig->SetShot(EBattleShot::TargetFocus, TargetActor->GetFocusLocation(), OtherLocation);
+			}
+			else
+			{
+				CameraRig->SetShot(EBattleShot::Overview, ArenaCenter, ArenaCenter);
+			}
+			CameraRig->AddShake(ShakeLight, 0.2f);
+		}
+		break;
+
+	case EBattleEventType::StatusTicked:
+		if (TargetActor)
+		{
+			TargetActor->PlayHitReaction(false);
+		}
+		if (CameraRig)
+		{
+			CameraRig->AddShake(ShakeLight, 0.14f);
 		}
 		break;
 

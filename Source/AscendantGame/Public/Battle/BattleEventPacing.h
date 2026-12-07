@@ -19,6 +19,8 @@ struct ASCENDANTGAME_API FBattleEventPacing
 	UPROPERTY(EditAnywhere, Category="Pacing") float Defended = 0.6f;
 	UPROPERTY(EditAnywhere, Category="Pacing") float ItemUsed = 0.55f;
 	UPROPERTY(EditAnywhere, Category="Pacing") float Revived = 0.70f;
+	UPROPERTY(EditAnywhere, Category="Pacing") float SpellCast = 0.75f;
+	UPROPERTY(EditAnywhere, Category="Pacing") float StatusTicked = 0.45f;
 	UPROPERTY(EditAnywhere, Category="Pacing") float Ascended = 1.6f;
 	UPROPERTY(EditAnywhere, Category="Pacing") float AscensionEnded = 0.8f;
 	UPROPERTY(EditAnywhere, Category="Pacing") float CombatantDefeated = 0.9f;

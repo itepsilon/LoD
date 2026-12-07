@@ -412,6 +412,110 @@ void FBattleAudioCuePlannerSpec::Define()
 		TestNearlyEqual(TEXT("Ascended Striking Strike 1"), AscendedStrikeMix.Strike, 1.0f, 1e-4f);
 		TestNearlyEqual(TEXT("Ascended Striking Ascended 1"), AscendedStrikeMix.Ascended, 1.0f, 1e-4f);
 	});
+
+	It(TEXT("plans cues for SpellCast StatusApplied and StatusTicked events"), [this]()
+	{
+		FBattleSetup Setup = MakeOneVsOne(42);
+		Setup.Combatants[0].Stats.MaxMP = 60;
+		Setup.Combatants[0].Spells = {
+			FBattleSpellSpec{ TEXT("CinderFlare"), EBattleElement::Ember, EBattleSpellTarget::SingleEnemy, 20, 1.6f, 0, EBattleStatus::Burn, 2 },
+			FBattleSpellSpec{ TEXT("RadiantChorus"), EBattleElement::Astral, EBattleSpellTarget::AllAllies, 25, 0.0f, 80, EBattleStatus::Barrier, 2 }
+		};
+
+		FBattleSimulation Sim;
+		TestEqual(TEXT("Start ok"), Sim.Start(Setup), ECommandResult::Ok);
+		(void)Sim.ConsumeEvents();
+
+		FBattleAudioCuePlanner Planner;
+		TArray<FBattleSoundRequest> Requests;
+
+		// Offensive spell -> AscendTransform (0.85 volume, element pitch in 0.95..1.15)
+		FBattleEvent OffensiveSpell;
+		OffensiveSpell.Type = EBattleEventType::SpellCast;
+		OffensiveSpell.Source = 0;
+		OffensiveSpell.Target = 1;
+		OffensiveSpell.Index = 0;
+		OffensiveSpell.Element = EBattleElement::Ember;
+		Planner.PlanForEvent(OffensiveSpell, Sim, Requests);
+		if (TestEqual(TEXT("Offensive SpellCast emits one cue"), Requests.Num(), 1))
+		{
+			TestEqual(TEXT("Offensive SpellCast uses AscendTransform"), Requests[0].Cue, EBattleSoundCue::AscendTransform);
+			TestNearlyEqual(TEXT("Offensive SpellCast volume 0x85"), Requests[0].VolumeMultiplier, 0.85f, 1e-4f);
+			TestTrue(TEXT("Offensive SpellCast pitch within 0x95 to 1x15"),
+				Requests[0].PitchMultiplier >= 0.95f && Requests[0].PitchMultiplier <= 1.15f);
+		}
+
+		// Ally spell -> Heal (0.95 volume, 1.08 pitch)
+		Requests.Reset();
+		FBattleEvent AllySpell;
+		AllySpell.Type = EBattleEventType::SpellCast;
+		AllySpell.Source = 0;
+		AllySpell.Target = INDEX_NONE;
+		AllySpell.Index = 1;
+		AllySpell.Element = EBattleElement::Astral;
+		Planner.PlanForEvent(AllySpell, Sim, Requests);
+		if (TestEqual(TEXT("Ally SpellCast emits one cue"), Requests.Num(), 1))
+		{
+			TestEqual(TEXT("Ally SpellCast uses Heal"), Requests[0].Cue, EBattleSoundCue::Heal);
+			TestNearlyEqual(TEXT("Ally SpellCast volume 0x95"), Requests[0].VolumeMultiplier, 0.95f, 1e-4f);
+			TestNearlyEqual(TEXT("Ally SpellCast pitch 1x08"), Requests[0].PitchMultiplier, 1.08f, 1e-4f);
+		}
+
+		// StatusApplied buff (Barrier, Haste) -> Heal (0.80, 1.12)
+		for (const EBattleStatus BuffStatus : { EBattleStatus::Barrier, EBattleStatus::Haste })
+		{
+			Requests.Reset();
+			FBattleEvent BuffEvt;
+			BuffEvt.Type = EBattleEventType::StatusApplied;
+			BuffEvt.Source = 0;
+			BuffEvt.Target = 0;
+			BuffEvt.Index = static_cast<int32>(BuffStatus);
+			BuffEvt.Amount = 2;
+			Planner.PlanForEvent(BuffEvt, Sim, Requests);
+			if (TestEqual(TEXT("Buff StatusApplied emits one cue"), Requests.Num(), 1))
+			{
+				TestEqual(TEXT("Buff StatusApplied uses Heal"), Requests[0].Cue, EBattleSoundCue::Heal);
+				TestNearlyEqual(TEXT("Buff StatusApplied volume 0x80"), Requests[0].VolumeMultiplier, 0.80f, 1e-4f);
+				TestNearlyEqual(TEXT("Buff StatusApplied pitch 1x12"), Requests[0].PitchMultiplier, 1.12f, 1e-4f);
+			}
+		}
+
+		// StatusApplied debuff (Burn, Sunder) -> EnemyBuff (0.85, 0.92)
+		for (const EBattleStatus DebuffStatus : { EBattleStatus::Burn, EBattleStatus::Sunder })
+		{
+			Requests.Reset();
+			FBattleEvent DebuffEvt;
+			DebuffEvt.Type = EBattleEventType::StatusApplied;
+			DebuffEvt.Source = 0;
+			DebuffEvt.Target = 1;
+			DebuffEvt.Index = static_cast<int32>(DebuffStatus);
+			DebuffEvt.Amount = 2;
+			Planner.PlanForEvent(DebuffEvt, Sim, Requests);
+			if (TestEqual(TEXT("Debuff StatusApplied emits one cue"), Requests.Num(), 1))
+			{
+				TestEqual(TEXT("Debuff StatusApplied uses EnemyBuff"), Requests[0].Cue, EBattleSoundCue::EnemyBuff);
+				TestNearlyEqual(TEXT("Debuff StatusApplied volume 0x85"), Requests[0].VolumeMultiplier, 0.85f, 1e-4f);
+				TestNearlyEqual(TEXT("Debuff StatusApplied pitch 0x92"), Requests[0].PitchMultiplier, 0.92f, 1e-4f);
+			}
+		}
+
+		// StatusTicked -> DamageLight (0.75, 1.05)
+		Requests.Reset();
+		FBattleEvent TickEvt;
+		TickEvt.Type = EBattleEventType::StatusTicked;
+		TickEvt.Source = 1;
+		TickEvt.Target = 1;
+		TickEvt.Index = static_cast<int32>(EBattleStatus::Burn);
+		TickEvt.Amount = 12;
+		TickEvt.Element = EBattleElement::Ember;
+		Planner.PlanForEvent(TickEvt, Sim, Requests);
+		if (TestEqual(TEXT("StatusTicked emits one cue"), Requests.Num(), 1))
+		{
+			TestEqual(TEXT("StatusTicked uses DamageLight"), Requests[0].Cue, EBattleSoundCue::DamageLight);
+			TestNearlyEqual(TEXT("StatusTicked volume 0x75"), Requests[0].VolumeMultiplier, 0.75f, 1e-4f);
+			TestNearlyEqual(TEXT("StatusTicked pitch 1x05"), Requests[0].PitchMultiplier, 1.05f, 1e-4f);
+		}
+	});
 }
 
 #endif

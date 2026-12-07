@@ -20,7 +20,8 @@ enum class EBattleCommand : uint8
 	Attack,
 	Defend,
 	Item,
-	Ascend
+	Ascend,
+	Magic
 };
 
 class ASCENDANTGAME_API FBattleFlow
@@ -45,6 +46,9 @@ public:
 
 	/** Only in AwaitingCommand (else WrongPhase). Uses a pouch item slot on an optional ally TargetIndex. */
 	ECommandResult SubmitItemCommand(int32 InSlotIndex, int32 InTargetIndex = INDEX_NONE);
+
+	/** Only in AwaitingCommand (else WrongPhase). Casts an Ascended spell on an optional TargetIndex. */
+	ECommandResult SubmitSpellCommand(int32 InSpellIndex, int32 InTargetIndex = INDEX_NONE);
 
 	/** Ignored unless Striking. PressSeconds uses the same clock as Tick's NowSeconds. */
 	void StrikePressed(double PressSeconds);

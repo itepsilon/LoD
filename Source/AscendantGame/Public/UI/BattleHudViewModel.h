@@ -12,7 +12,11 @@ struct FBattleStatusRow
 	FText Name;
 	int32 HP = 0;
 	int32 MaxHP = 1;
+	int32 MP = 0;
+	int32 MaxMP = 0;
 	int32 Spirit = 0;
+	EBattleElement Element = EBattleElement::None;
+	TArray<FActiveStatus> ActiveStatuses;
 	bool bAscended = false;
 	bool bDefending = false;
 	bool bActive = false;
@@ -32,4 +36,7 @@ struct ASCENDANTGAME_API FBattleHudViewModel
 	static TArray<FBattleTurnEntry> BuildTurnOrder(const FBattleSimulation& Sim, TFunctionRef<FText(int32)> NameOf);
 	static float Fraction(int32 Value, int32 Max);
 	static FText CommandLabel(EBattleCommand Command, bool bAscended);
+	static FText ElementTag(EBattleElement Element);
+	static FText StatusTag(EBattleStatus Status);
+	static FText StatusDisplayName(EBattleStatus Status);
 };

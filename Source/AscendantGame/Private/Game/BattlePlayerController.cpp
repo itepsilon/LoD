@@ -346,6 +346,7 @@ void ABattlePlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::E, IE_Pressed, this, &ABattlePlayerController::OnCampNextTab).bConsumeInput = false;
 	InputComponent->BindKey(EKeys::Gamepad_LeftShoulder, IE_Pressed, this, &ABattlePlayerController::OnCampPrevTab).bConsumeInput = false;
 	InputComponent->BindKey(EKeys::Gamepad_RightShoulder, IE_Pressed, this, &ABattlePlayerController::OnCampNextTab).bConsumeInput = false;
+	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ABattlePlayerController::OnMouseStrike).bConsumeInput = false;
 }
 
 void ABattlePlayerController::BeginPlay()
@@ -896,6 +897,7 @@ void ABattlePlayerController::HandleMenuIndexClicked(int32 Index)
 	const bool bSelectionAccepted =
 		(Step == EBattleMenuStep::ChooseCommand && MenuModel.GetSelectedOption() == Index)
 		|| (Step == EBattleMenuStep::ChooseItem && MenuModel.GetSelectedItemRow() == Index)
+		|| (Step == EBattleMenuStep::ChooseSpell && MenuModel.GetSelectedSpellRow() == Index)
 		|| ((Step == EBattleMenuStep::ChooseTarget || Step == EBattleMenuStep::ChooseAllyTarget)
 			&& MenuModel.GetSelectedTargetSlot() == Index);
 
@@ -1253,6 +1255,10 @@ void ABattlePlayerController::HandleConfirm()
 			{
 				ActiveDirector->SubmitItemCommand(Choice->ItemSlotIndex, Choice->TargetIndex);
 			}
+			else if (Choice->Command == EBattleCommand::Magic)
+			{
+				ActiveDirector->SubmitSpellCommand(Choice->SpellIndex, Choice->TargetIndex);
+			}
 			else
 			{
 				ActiveDirector->SubmitCommand(Choice->Command, Choice->TargetIndex);
@@ -1343,6 +1349,20 @@ void ABattlePlayerController::OnStrike()
 	if (ActiveDirector && ActiveDirector->GetFlowState() == EBattleFlowState::Striking)
 	{
 		ActiveDirector->StrikePressedAt(ActiveDirector->GetNow());
+	}
+}
+
+void ABattlePlayerController::OnMouseStrike()
+{
+	if (ActiveModal != EActiveModal::None)
+	{
+		return;
+	}
+
+	ABattleDirector* ActiveDirector = ResolveAndBindDirector();
+	if (ActiveDirector && ActiveDirector->GetFlowState() == EBattleFlowState::Striking)
+	{
+		OnStrike();
 	}
 }
 
@@ -1492,6 +1512,19 @@ void ABattlePlayerController::OnNavigate(int32 DeltaX, int32 DeltaY)
 			MenuModel.MoveSelection(DeltaY);
 			OnMenuChanged();
 			if (MenuModel.GetSelectedItemRow() != PrevItemRow)
+			{
+				PlayUISound(EBattleSoundCue::MenuNavigate);
+			}
+		}
+	}
+	else if (Step == EBattleMenuStep::ChooseSpell)
+	{
+		if (DeltaY != 0)
+		{
+			const int32 PrevSpellRow = MenuModel.GetSelectedSpellRow();
+			MenuModel.MoveSelection(DeltaY);
+			OnMenuChanged();
+			if (MenuModel.GetSelectedSpellRow() != PrevSpellRow)
 			{
 				PlayUISound(EBattleSoundCue::MenuNavigate);
 			}
