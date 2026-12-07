@@ -13,6 +13,7 @@ enum class EBattleOptionRow : uint8
 	SfxVolume,
 	LatencyOffset,
 	Calibrate,
+	RetreatToCamp,
 	Close
 };
 
@@ -20,6 +21,7 @@ enum class EBattleOptionsAction : uint8
 {
 	None,
 	OpenCalibration,
+	RetreatToCamp,
 	Close
 };
 
@@ -36,8 +38,10 @@ public:
 		bool bInAudioBeatGuide = true,
 		int32 InMusicVolumePercent = 70,
 		int32 InSfxVolumePercent = 85,
-		EAscendCinematicMode InAscendCinematicMode = EAscendCinematicMode::Full);
+		EAscendCinematicMode InAscendCinematicMode = EAscendCinematicMode::Full,
+		bool bInCanRetreatToCamp = false);
 	void MoveSelection(int32 Delta);
+	void SelectIndex(int32 InRowIndex);
 	void Adjust(int32 Direction);
 	EBattleOptionsAction Confirm();
 	void SetLatencyOffsetMs(float InMilliseconds);
@@ -47,6 +51,8 @@ public:
 
 	EBattleOptionRow GetSelectedRow() const;
 	int32 GetSelectedIndex() const { return SelectedIndex; }
+	bool IsRowEnabled(int32 InRowIndex) const;
+	bool CanRetreatToCamp() const { return bCanRetreatToCamp; }
 	float GetLatencyOffsetMs() const { return LatencyOffsetMs; }
 	bool IsTimingAssistEnabled() const { return bTimingAssist; }
 	bool IsAutoStrikeEnabled() const { return bAutoStrike; }
@@ -57,12 +63,13 @@ public:
 	bool IsDirty() const;
 
 private:
-	static constexpr int32 NumRows = 9;
+	static constexpr int32 NumRows = 10;
 	static float SanitizeLatencyMs(float InMilliseconds);
 	static int32 SanitizeVolumePercent(int32 InPercent);
 	static EAscendCinematicMode SanitizeAscendCinematicMode(EAscendCinematicMode InMode);
 
 	int32 SelectedIndex = 0;
+	bool bCanRetreatToCamp = false;
 	float LatencyOffsetMs = 0.0f;
 	bool bTimingAssist = false;
 	bool bAutoStrike = false;

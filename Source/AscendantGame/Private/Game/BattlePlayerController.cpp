@@ -1,25 +1,55 @@
 #include "Game/BattlePlayerController.h"
 #include "Blueprint/UserWidget.h"
+#include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "HAL/PlatformTime.h"
+#include "InputCoreTypes.h"
 #include "InputTriggers.h"
 #include "Arena/BattleCameraRig.h"
 #include "Audio/BattleAudioPlayer.h"
 #include "Battle/BattleDirector.h"
+#include "Campaign/AscendantCampaignSubsystem.h"
+#include "Data/BattleCampaignDefinitions.h"
+#include "Data/BattleDefinitions.h"
 #include "Data/BattleJuiceTheme.h"
 #include "Game/AscendantBattleGameMode.h"
 #include "Input/AscendantInputSettings.h"
 #include "Input/BattleInputConfig.h"
 #include "Settings/AscendantUserSettings.h"
 #include "UI/BattleCalibrationWidget.h"
+#include "UI/BattleCampWidget.h"
 #include "UI/BattleCommandMenuWidget.h"
 #include "UI/BattleHUDWidget.h"
 #include "UI/BattleOptionsWidget.h"
 #include "UI/BattleResultsWidget.h"
+#include "UI/BattleText.h"
+
+namespace
+{
+	void ExtractCampaignCoreSpecs(
+		const UAscendantCampaignSubsystem* InSub,
+		TArray<FHeroCampaignSpec>& OutHeroes,
+		TArray<FBattleItemSpec>& OutCatalog,
+		TArray<FEncounterCampaignSpec>& OutEncounters)
+	{
+		OutHeroes.Reset();
+		OutCatalog.Reset();
+		OutEncounters.Reset();
+		if (!InSub)
+		{
+			return;
+		}
+		if (const UCampaignDefinition* Def = InSub->GetCampaignDefinition())
+		{
+			TArray<FBattleInventorySlot> UnusedStartingInv;
+			Def->BuildCoreSpecs(OutHeroes, OutCatalog, UnusedStartingInv, OutEncounters);
+		}
+	}
+}
 
 ABattlePlayerController::ABattlePlayerController()
 {
@@ -81,6 +111,13 @@ void ABattlePlayerController::EnsureHUD()
 	{
 		ResWidget->OnIndexClicked.AddUObject(this, &ABattlePlayerController::HandleResultsIndexClicked);
 	}
+	if (UBattleCampWidget* CampWdg = HUDWidget->GetCampWidget())
+	{
+		CampWdg->OnTabClicked.AddUObject(this, &ABattlePlayerController::HandleCampTabClicked);
+		CampWdg->OnRowClicked.AddUObject(this, &ABattlePlayerController::HandleCampRowClicked);
+		CampWdg->OnSubActionClicked.AddUObject(this, &ABattlePlayerController::HandleCampSubActionClicked);
+		CampWdg->OnCloseClicked.AddUObject(this, &ABattlePlayerController::HandleCampCloseClicked);
+	}
 
 	if (LocalPlayer && World->GetGameViewport())
 	{
@@ -102,6 +139,10 @@ void ABattlePlayerController::EnsureHUD()
 		else if (ActiveModal == EActiveModal::Calibration)
 		{
 			HUDWidget->ShowCalibration(CurrentClockSeconds());
+		}
+		else if (ActiveModal == EActiveModal::Camp)
+		{
+			RefreshCampModal();
 		}
 	}
 }
@@ -136,6 +177,23 @@ ABattleDirector* ABattlePlayerController::GetDirector() const
 	}
 
 	return nullptr;
+}
+
+UAscendantCampaignSubsystem* ABattlePlayerController::GetCampaignSubsystem() const
+{
+	const UWorld* GameWorld = GetWorld();
+	UGameInstance* GI = GameWorld ? GameWorld->GetGameInstance() : nullptr;
+	return GI ? GI->GetSubsystem<UAscendantCampaignSubsystem>() : nullptr;
+}
+
+bool ABattlePlayerController::IsCampaignResultsActive(const ABattleDirector* ActiveDirector) const
+{
+	if (!ActiveDirector || !ActiveDirector->bUseCampaignState)
+	{
+		return false;
+	}
+	const UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem();
+	return CampaignSub != nullptr && CampaignSub->GetCampaignDefinition() != nullptr;
 }
 
 ABattleDirector* ABattlePlayerController::ResolveAndBindDirector()
@@ -244,6 +302,11 @@ void ABattlePlayerController::SetupInputComponent()
 	EnhancedInput->BindAction(InputConfig->NavigateLeft, ETriggerEvent::Started, this, &ABattlePlayerController::OnNavigateLeft);
 	EnhancedInput->BindAction(InputConfig->NavigateRight, ETriggerEvent::Started, this, &ABattlePlayerController::OnNavigateRight);
 	EnhancedInput->BindAction(InputConfig->Options, ETriggerEvent::Started, this, &ABattlePlayerController::OnOptions);
+
+	InputComponent->BindKey(EKeys::Q, IE_Pressed, this, &ABattlePlayerController::OnCampPrevTab);
+	InputComponent->BindKey(EKeys::E, IE_Pressed, this, &ABattlePlayerController::OnCampNextTab);
+	InputComponent->BindKey(EKeys::Gamepad_LeftShoulder, IE_Pressed, this, &ABattlePlayerController::OnCampPrevTab);
+	InputComponent->BindKey(EKeys::Gamepad_RightShoulder, IE_Pressed, this, &ABattlePlayerController::OnCampNextTab);
 }
 
 void ABattlePlayerController::BeginPlay()
@@ -392,6 +455,9 @@ void ABattlePlayerController::OpenOptionsModal()
 		}
 	}
 
+	const bool bCanRetreatToCamp = IsCampaignResultsActive(ActiveDirector)
+		&& ActiveDirector->GetFlowState() != EBattleFlowState::Finished;
+
 	OptionsModel.Open(
 		InitialLatencyMs,
 		bInitialAssist,
@@ -399,7 +465,8 @@ void ABattlePlayerController::OpenOptionsModal()
 		bInitialAudioBeatGuide,
 		InitialMusicVolumePercent,
 		InitialSfxVolumePercent,
-		InitialAscendCinematicMode);
+		InitialAscendCinematicMode,
+		bCanRetreatToCamp);
 	ActiveModal = EActiveModal::Options;
 	OnMenuChanged();
 	if (HUDWidget)
@@ -409,7 +476,7 @@ void ABattlePlayerController::OpenOptionsModal()
 	PlayUISound(EBattleSoundCue::MenuConfirm);
 }
 
-void ABattlePlayerController::CloseOptionsAndApply()
+void ABattlePlayerController::ApplyOptionsSettings()
 {
 	ABattleDirector* ActiveDirector = ResolveAndBindDirector();
 
@@ -441,7 +508,13 @@ void ABattlePlayerController::CloseOptionsAndApply()
 			OptionsModel.IsTimingAssistEnabled(),
 			OptionsModel.IsAutoStrikeEnabled());
 	}
+}
 
+void ABattlePlayerController::CloseOptionsAndApply()
+{
+	ApplyOptionsSettings();
+
+	const ABattleDirector* ActiveDirector = ResolveAndBindDirector();
 	if (ActiveDirector && ActiveDirector->GetFlowState() == EBattleFlowState::Finished)
 	{
 		ActiveModal = EActiveModal::Results;
@@ -458,6 +531,172 @@ void ABattlePlayerController::CloseOptionsAndApply()
 	}
 }
 
+void ABattlePlayerController::OpenCampModal()
+{
+	const UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem();
+	if (!CampaignSub || !CampaignSub->GetCampaignDefinition())
+	{
+		return;
+	}
+
+	CampModel.Open();
+	ActiveModal = EActiveModal::Camp;
+	OnMenuChanged();
+	RefreshCampModal();
+}
+
+void ABattlePlayerController::CloseCampModal()
+{
+	const ABattleDirector* ActiveDirector = ResolveAndBindDirector();
+	if (ActiveDirector && ActiveDirector->GetFlowState() == EBattleFlowState::Finished)
+	{
+		ActiveModal = EActiveModal::Results;
+		ShowResultsForCurrentBattle();
+	}
+	else
+	{
+		ActiveModal = EActiveModal::None;
+		if (HUDWidget)
+		{
+			HUDWidget->CloseModal();
+		}
+		OnMenuChanged();
+	}
+}
+
+void ABattlePlayerController::RefreshCampModal()
+{
+	if (!HUDWidget)
+	{
+		return;
+	}
+	if (const UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem())
+	{
+		HUDWidget->ShowCamp(CampModel, *CampaignSub);
+	}
+}
+
+void ABattlePlayerController::ExecuteCampAction(const FBattleCampAction& Action)
+{
+	UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem();
+	if (!CampaignSub)
+	{
+		return;
+	}
+	const UCampaignDefinition* CampaignDef = CampaignSub->GetCampaignDefinition();
+	if (!CampaignDef)
+	{
+		return;
+	}
+
+	TArray<FHeroCampaignSpec> Heroes;
+	TArray<FBattleItemSpec> Catalog;
+	TArray<FEncounterCampaignSpec> Encounters;
+	ExtractCampaignCoreSpecs(CampaignSub, Heroes, Catalog, Encounters);
+
+	switch (Action.Type)
+	{
+	case EBattleCampActionType::EquipChain:
+		if (CampaignSub->EquipHeroChainStrike(Action.PrimaryIndex, Action.TargetId))
+		{
+			const UChainStrikeDefinition* ChainDef = CampaignDef->FindChainDefinition(Action.PrimaryIndex, Action.TargetId);
+			const FText ChainName = (ChainDef && !ChainDef->DisplayName.IsEmpty())
+				? ChainDef->DisplayName
+				: FText::FromName(Action.TargetId);
+			CampModel.SetStatusMessage(BattleText::Format(TEXT("Camp_EquippedChain"), { ChainName }));
+			RefreshCampModal();
+			PlayUISound(EBattleSoundCue::MenuConfirm);
+		}
+		break;
+
+	case EBattleCampActionType::UseCampItem:
+		if (CampaignSub->UseCampItem(Action.PrimaryIndex, Action.SecondaryIndex))
+		{
+			const UBattleItemDefinition* ItemDef = CampaignDef->FindItemDefinition(Action.TargetId);
+			const FText ItemName = (ItemDef && !ItemDef->DisplayName.IsEmpty())
+				? ItemDef->DisplayName
+				: FText::FromName(Action.TargetId);
+			CampModel.ClampSelection(CampaignSub->GetState(), Heroes, Catalog, Encounters);
+			CampModel.SetStatusMessage(BattleText::Format(TEXT("Camp_UsedItem"), { ItemName }));
+			RefreshCampModal();
+			PlayUISound(EBattleSoundCue::Heal);
+		}
+		break;
+
+	case EBattleCampActionType::RestAtCamp:
+		CampaignSub->RestAtCamp();
+		CampModel.SetStatusMessage(BattleText::Get(TEXT("Camp_RestDone")));
+		RefreshCampModal();
+		PlayUISound(EBattleSoundCue::Heal);
+		break;
+
+	case EBattleCampActionType::LaunchEncounter:
+	{
+		ABattleDirector* ActiveDirector = ResolveAndBindDirector();
+		if (ActiveDirector && ActiveDirector->LaunchCampaignEncounter(Action.PrimaryIndex))
+		{
+			PlayUISound(EBattleSoundCue::MenuConfirm);
+			if (ActiveModal == EActiveModal::Camp)
+			{
+				ActiveModal = EActiveModal::None;
+				if (HUDWidget)
+				{
+					HUDWidget->CloseModal();
+				}
+				OnMenuChanged();
+			}
+		}
+		else
+		{
+			PlayUISound(EBattleSoundCue::MenuBack);
+		}
+		break;
+	}
+
+	case EBattleCampActionType::SaveSlot:
+		if (CampaignSub->SaveToSlot(Action.PrimaryIndex))
+		{
+			CampModel.SetStatusMessage(BattleText::Format(TEXT("Camp_SavedSlot"), { FText::AsNumber(Action.PrimaryIndex + 1) }));
+			RefreshCampModal();
+			PlayUISound(EBattleSoundCue::MenuConfirm);
+		}
+		break;
+
+	case EBattleCampActionType::LoadSlot:
+		if (CampaignSub->LoadFromSlot(Action.PrimaryIndex))
+		{
+			CampModel.ClampSelection(CampaignSub->GetState(), Heroes, Catalog, Encounters);
+			CampModel.SetStatusMessage(BattleText::Format(TEXT("Camp_LoadedSlot"), { FText::AsNumber(Action.PrimaryIndex + 1) }));
+			RefreshCampModal();
+			PlayUISound(EBattleSoundCue::MenuConfirm);
+		}
+		else
+		{
+			CampModel.SetStatusMessage(BattleText::Format(TEXT("Camp_LoadFailed"), { FText::AsNumber(Action.PrimaryIndex + 1) }));
+			RefreshCampModal();
+			PlayUISound(EBattleSoundCue::MenuBack);
+		}
+		break;
+
+	case EBattleCampActionType::StartNewCampaign:
+		CampaignSub->StartNewCampaign();
+		CampModel.ClampSelection(CampaignSub->GetState(), Heroes, Catalog, Encounters);
+		CampModel.SetStatusMessage(BattleText::Get(TEXT("Camp_NewCampaignDone")));
+		RefreshCampModal();
+		PlayUISound(EBattleSoundCue::MenuConfirm);
+		break;
+
+	case EBattleCampActionType::CloseCamp:
+		CloseCampModal();
+		PlayUISound(EBattleSoundCue::MenuBack);
+		break;
+
+	case EBattleCampActionType::None:
+	default:
+		break;
+	}
+}
+
 void ABattlePlayerController::ShowResultsForCurrentBattle()
 {
 	const ABattleDirector* ActiveDirector = GetDirector();
@@ -468,6 +707,37 @@ void ABattlePlayerController::ShowResultsForCurrentBattle()
 
 	const FBattleSimulation& Sim = ActiveDirector->GetSimulation();
 	const bool bVictory = (Sim.GetPhase() == EBattlePhase::Victory);
+
+	if (IsCampaignResultsActive(ActiveDirector))
+	{
+		if (const UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem())
+		{
+			if (const UCampaignDefinition* CampaignDef = CampaignSub->GetCampaignDefinition())
+			{
+				if (bVictory && ActiveDirector->HasCampaignVictorySummary())
+				{
+					const int32 ActiveIdx = CampaignSub->GetState().ActiveEncounterIndex;
+					const bool bHasNext = CampaignDef->Encounters.IsValidIndex(ActiveIdx + 1)
+						&& CampaignDef->Encounters[ActiveIdx + 1].Encounter != nullptr;
+					SelectedResultsButton = bHasNext ? 0 : 1;
+					HUDWidget->ShowCampaignResults(
+						true,
+						ActiveDirector->GetLastVictorySummary(),
+						CampaignDef,
+						bHasNext,
+						SelectedResultsButton);
+					return;
+				}
+				if (!bVictory)
+				{
+					SelectedResultsButton = 0;
+					HUDWidget->ShowCampaignResults(false, FVictorySummary(), CampaignDef, false, SelectedResultsButton);
+					return;
+				}
+			}
+		}
+	}
+
 	int32 TotalXP = CachedVictoryXP;
 	if (bVictory && TotalXP <= 0)
 	{
@@ -481,6 +751,7 @@ void ABattlePlayerController::ShowResultsForCurrentBattle()
 		}
 	}
 
+	SelectedResultsButton = 0;
 	HUDWidget->ShowResults(bVictory, TotalXP);
 }
 
@@ -498,9 +769,12 @@ void ABattlePlayerController::HandleMenuIndexClicked(int32 Index)
 	}
 
 	MenuModel.SelectIndex(Index);
+	const EBattleMenuStep Step = MenuModel.GetStep();
 	const bool bSelectionAccepted =
-		(MenuModel.GetStep() == EBattleMenuStep::ChooseCommand && MenuModel.GetSelectedOption() == Index) ||
-		(MenuModel.GetStep() == EBattleMenuStep::ChooseTarget && MenuModel.GetSelectedTargetSlot() == Index);
+		(Step == EBattleMenuStep::ChooseCommand && MenuModel.GetSelectedOption() == Index)
+		|| (Step == EBattleMenuStep::ChooseItem && MenuModel.GetSelectedItemRow() == Index)
+		|| ((Step == EBattleMenuStep::ChooseTarget || Step == EBattleMenuStep::ChooseAllyTarget)
+			&& MenuModel.GetSelectedTargetSlot() == Index);
 
 	OnMenuChanged();
 	if (bSelectionAccepted)
@@ -511,22 +785,135 @@ void ABattlePlayerController::HandleMenuIndexClicked(int32 Index)
 
 void ABattlePlayerController::HandleOptionsIndexClicked(int32 Index)
 {
-	if (ActiveModal != EActiveModal::Options)
+	if (ActiveModal != EActiveModal::Options || !OptionsModel.IsRowEnabled(Index))
 	{
 		return;
 	}
 
-	OptionsModel.MoveSelection(Index - OptionsModel.GetSelectedIndex());
+	OptionsModel.SelectIndex(Index);
 	HandleConfirm();
 }
 
 void ABattlePlayerController::HandleResultsIndexClicked(int32 Index)
 {
-	(void)Index;
-	if (ActiveModal == EActiveModal::Results)
+	if (ActiveModal != EActiveModal::Results)
+	{
+		return;
+	}
+
+	if (HUDWidget && HUDWidget->GetResultsWidget())
+	{
+		if (!HUDWidget->GetResultsWidget()->SelectButtonIndex(Index))
+		{
+			return;
+		}
+		SelectedResultsButton = HUDWidget->GetResultsWidget()->GetSelectedActionIndex();
+	}
+	else
+	{
+		SelectedResultsButton = Index;
+	}
+	HandleConfirm();
+}
+
+void ABattlePlayerController::HandleCampTabClicked(int32 TabIndex)
+{
+	if (ActiveModal != EActiveModal::Camp || TabIndex < 0 || TabIndex >= FBattleCampModel::NumTabs)
+	{
+		return;
+	}
+	const EBattleCampTab TargetTab = static_cast<EBattleCampTab>(TabIndex);
+	if (CampModel.GetActiveTab() != TargetTab)
+	{
+		CampModel.SetTab(TargetTab);
+		RefreshCampModal();
+		PlayUISound(EBattleSoundCue::MenuNavigate);
+	}
+}
+
+void ABattlePlayerController::HandleCampRowClicked(int32 RowIndex)
+{
+	if (ActiveModal != EActiveModal::Camp)
+	{
+		return;
+	}
+
+	const UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem();
+	if (!CampaignSub)
+	{
+		return;
+	}
+	TArray<FHeroCampaignSpec> Heroes;
+	TArray<FBattleItemSpec> Catalog;
+	TArray<FEncounterCampaignSpec> Encounters;
+	ExtractCampaignCoreSpecs(CampaignSub, Heroes, Catalog, Encounters);
+
+	const int32 PrevRow = CampModel.GetSelectedRow();
+	CampModel.SelectRow(RowIndex, CampaignSub->GetState(), Heroes, Catalog, Encounters);
+	const int32 SubCount = CampModel.GetSubOptionCount(CampModel.GetSelectedRow(), CampaignSub->GetState(), Heroes, Catalog);
+	if (SubCount == 0 || PrevRow == RowIndex)
 	{
 		HandleConfirm();
 	}
+	else
+	{
+		RefreshCampModal();
+		PlayUISound(EBattleSoundCue::MenuNavigate);
+	}
+}
+
+void ABattlePlayerController::HandleCampSubActionClicked(int32 SubIndex)
+{
+	if (ActiveModal != EActiveModal::Camp)
+	{
+		return;
+	}
+
+	const UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem();
+	if (!CampaignSub)
+	{
+		return;
+	}
+	TArray<FHeroCampaignSpec> Heroes;
+	TArray<FBattleItemSpec> Catalog;
+	TArray<FEncounterCampaignSpec> Encounters;
+	ExtractCampaignCoreSpecs(CampaignSub, Heroes, Catalog, Encounters);
+
+	CampModel.SelectSubOption(SubIndex, CampaignSub->GetState(), Heroes, Catalog);
+	HandleConfirm();
+}
+
+void ABattlePlayerController::HandleCampCloseClicked()
+{
+	if (ActiveModal == EActiveModal::Camp)
+	{
+		HandleBack();
+	}
+}
+
+void ABattlePlayerController::SwitchCampTab(int32 Delta)
+{
+	if (ActiveModal != EActiveModal::Camp || Delta == 0)
+	{
+		return;
+	}
+	const EBattleCampTab PrevTab = CampModel.GetActiveTab();
+	CampModel.SwitchTab(Delta);
+	if (CampModel.GetActiveTab() != PrevTab)
+	{
+		RefreshCampModal();
+		PlayUISound(EBattleSoundCue::MenuNavigate);
+	}
+}
+
+void ABattlePlayerController::OnCampPrevTab()
+{
+	SwitchCampTab(-1);
+}
+
+void ABattlePlayerController::OnCampNextTab()
+{
+	SwitchCampTab(1);
 }
 
 void ABattlePlayerController::HandleConfirm()
@@ -582,6 +969,12 @@ void ABattlePlayerController::HandleConfirm()
 			}
 			PlayUISound(EBattleSoundCue::MenuConfirm);
 		}
+		else if (Action == EBattleOptionsAction::RetreatToCamp)
+		{
+			ApplyOptionsSettings();
+			OpenCampModal();
+			PlayUISound(EBattleSoundCue::MenuConfirm);
+		}
 		else if (Action == EBattleOptionsAction::Close)
 		{
 			CloseOptionsAndApply();
@@ -604,9 +997,61 @@ void ABattlePlayerController::HandleConfirm()
 		return;
 	}
 
+	if (ActiveModal == EActiveModal::Camp)
+	{
+		const UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem();
+		if (!CampaignSub)
+		{
+			return;
+		}
+		TArray<FHeroCampaignSpec> Heroes;
+		TArray<FBattleItemSpec> Catalog;
+		TArray<FEncounterCampaignSpec> Encounters;
+		ExtractCampaignCoreSpecs(CampaignSub, Heroes, Catalog, Encounters);
+
+		const FBattleCampAction Action = CampModel.Confirm(CampaignSub->GetState(), Heroes, Catalog, Encounters);
+		ExecuteCampAction(Action);
+		return;
+	}
+
 	if (ActiveModal == EActiveModal::Results)
 	{
+		const int32 ChosenBtn = (HUDWidget && HUDWidget->GetResultsWidget())
+			? HUDWidget->GetResultsWidget()->GetSelectedActionIndex()
+			: SelectedResultsButton;
 		PlayUISound(EBattleSoundCue::MenuConfirm);
+
+		if (ActiveDirector && IsCampaignResultsActive(ActiveDirector))
+		{
+			const bool bVictory = (ActiveDirector->GetSimulation().GetPhase() == EBattlePhase::Victory);
+			if (bVictory && ActiveDirector->HasCampaignVictorySummary())
+			{
+				if (ChosenBtn == 0)
+				{
+					if (const UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem())
+					{
+						const int32 NextIdx = CampaignSub->GetState().ActiveEncounterIndex + 1;
+						if (ActiveDirector->LaunchCampaignEncounter(NextIdx))
+						{
+							return;
+						}
+					}
+					ShowResultsForCurrentBattle();
+					return;
+				}
+				if (ChosenBtn == 1)
+				{
+					OpenCampModal();
+					return;
+				}
+			}
+			else if (!bVictory && ChosenBtn == 1)
+			{
+				OpenCampModal();
+				return;
+			}
+		}
+
 		ActiveModal = EActiveModal::None;
 		if (HUDWidget)
 		{
@@ -644,7 +1089,14 @@ void ABattlePlayerController::HandleConfirm()
 		}
 		if (Choice.IsSet())
 		{
-			ActiveDirector->SubmitCommand(Choice->Command, Choice->TargetIndex);
+			if (Choice->Command == EBattleCommand::Item)
+			{
+				ActiveDirector->SubmitItemCommand(Choice->ItemSlotIndex, Choice->TargetIndex);
+			}
+			else
+			{
+				ActiveDirector->SubmitCommand(Choice->Command, Choice->TargetIndex);
+			}
 		}
 	}
 	else if (FlowState == EBattleFlowState::Finished)
@@ -671,6 +1123,13 @@ void ABattlePlayerController::HandleBack()
 	{
 		CloseOptionsAndApply();
 		PlayUISound(EBattleSoundCue::MenuBack);
+		return;
+	}
+
+	if (ActiveModal == EActiveModal::Camp)
+	{
+		const FBattleCampAction Action = CampModel.Back();
+		ExecuteCampAction(Action);
 		return;
 	}
 
@@ -755,6 +1214,55 @@ void ABattlePlayerController::OnNavigate(int32 DeltaX, int32 DeltaY)
 
 	if (ActiveModal == EActiveModal::Results)
 	{
+		if (UBattleResultsWidget* ResWidget = HUDWidget ? HUDWidget->GetResultsWidget() : nullptr)
+		{
+			const int32 StepDelta = (DeltaX != 0) ? DeltaX : DeltaY;
+			if (StepDelta != 0)
+			{
+				const int32 PrevButton = ResWidget->GetSelectedActionIndex();
+				ResWidget->MoveSelection(StepDelta);
+				SelectedResultsButton = ResWidget->GetSelectedActionIndex();
+				if (SelectedResultsButton != PrevButton)
+				{
+					PlayUISound(EBattleSoundCue::MenuNavigate);
+				}
+			}
+		}
+		return;
+	}
+
+	if (ActiveModal == EActiveModal::Camp)
+	{
+		const UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem();
+		if (!CampaignSub)
+		{
+			return;
+		}
+		TArray<FHeroCampaignSpec> Heroes;
+		TArray<FBattleItemSpec> Catalog;
+		TArray<FEncounterCampaignSpec> Encounters;
+		ExtractCampaignCoreSpecs(CampaignSub, Heroes, Catalog, Encounters);
+
+		bool bChanged = false;
+		if (DeltaY != 0)
+		{
+			const int32 PrevRow = CampModel.GetSelectedRow();
+			const int32 PrevSub = CampModel.GetSelectedSubIndex();
+			CampModel.MoveRow(DeltaY, CampaignSub->GetState(), Heroes, Catalog, Encounters);
+			bChanged = (CampModel.GetSelectedRow() != PrevRow) || (CampModel.GetSelectedSubIndex() != PrevSub);
+		}
+		else if (DeltaX != 0)
+		{
+			const int32 PrevSub = CampModel.GetSelectedSubIndex();
+			CampModel.MoveSubOption(DeltaX, CampaignSub->GetState(), Heroes, Catalog, Encounters);
+			bChanged = (CampModel.GetSelectedSubIndex() != PrevSub);
+		}
+
+		if (bChanged)
+		{
+			PlayUISound(EBattleSoundCue::MenuNavigate);
+			RefreshCampModal();
+		}
 		return;
 	}
 
@@ -808,7 +1316,8 @@ void ABattlePlayerController::OnNavigate(int32 DeltaX, int32 DeltaY)
 		return;
 	}
 
-	if (MenuModel.GetStep() == EBattleMenuStep::ChooseCommand)
+	const EBattleMenuStep Step = MenuModel.GetStep();
+	if (Step == EBattleMenuStep::ChooseCommand)
 	{
 		if (DeltaY != 0)
 		{
@@ -821,7 +1330,20 @@ void ABattlePlayerController::OnNavigate(int32 DeltaX, int32 DeltaY)
 			}
 		}
 	}
-	else if (MenuModel.GetStep() == EBattleMenuStep::ChooseTarget)
+	else if (Step == EBattleMenuStep::ChooseItem)
+	{
+		if (DeltaY != 0)
+		{
+			const int32 PrevItemRow = MenuModel.GetSelectedItemRow();
+			MenuModel.MoveSelection(DeltaY);
+			OnMenuChanged();
+			if (MenuModel.GetSelectedItemRow() != PrevItemRow)
+			{
+				PlayUISound(EBattleSoundCue::MenuNavigate);
+			}
+		}
+	}
+	else if (Step == EBattleMenuStep::ChooseTarget || Step == EBattleMenuStep::ChooseAllyTarget)
 	{
 		const int32 StepDelta = (DeltaY != 0) ? DeltaY : DeltaX;
 		if (StepDelta != 0)
@@ -874,6 +1396,11 @@ void ABattlePlayerController::OnOptions()
 	{
 		CloseOptionsAndApply();
 		PlayUISound(EBattleSoundCue::MenuBack);
+		return;
+	}
+
+	if (ActiveModal == EActiveModal::Camp)
+	{
 		return;
 	}
 

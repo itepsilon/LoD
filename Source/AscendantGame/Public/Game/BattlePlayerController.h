@@ -4,18 +4,20 @@
 #include "GameFramework/PlayerController.h"
 #include "BattleEvents.h"
 #include "Battle/BattleFlow.h"
+#include "UI/BattleCampModel.h"
 #include "UI/BattleCommandMenuModel.h"
 #include "UI/BattleOptionsModel.h"
 #include "BattlePlayerController.generated.h"
 
 class ABattleDirector;
+class UAscendantCampaignSubsystem;
 class UBattleHUDWidget;
 class UBattleInputConfig;
 enum class EBattleSoundCue : uint8;
 
 /**
  * Gamepad-first Enhanced Input battle controller.
- * Routes input across battle strikes, command/target menus, accessibility options, latency calibration, and battle results.
+ * Routes input across battle strikes, command/item/target menus, accessibility options, calibration, camp, and battle results.
  */
 UCLASS()
 class ASCENDANTGAME_API ABattlePlayerController : public APlayerController
@@ -29,6 +31,8 @@ public:
 	UBattleHUDWidget* GetHUDWidget() const { return HUDWidget; }
 	const FBattleCommandMenuModel& GetMenuModel() const { return MenuModel; }
 	const FBattleOptionsModel& GetOptionsModel() const { return OptionsModel; }
+	const FBattleCampModel& GetCampModel() const { return CampModel; }
+	int32 GetSelectedResultsButton() const { return SelectedResultsButton; }
 
 	/** UI click paths and logical controller actions (also bound to Enhanced Input). */
 	void HandleMenuIndexClicked(int32 Index);
@@ -37,6 +41,7 @@ public:
 	void OnStrike();
 	void OnNavigate(int32 DeltaX, int32 DeltaY);
 	void OnOptions();
+	void SwitchCampTab(int32 Delta);
 
 protected:
 	virtual void BeginPlay() override;
@@ -51,16 +56,24 @@ private:
 		None,
 		Options,
 		Calibration,
-		Results
+		Results,
+		Camp
 	};
 
 	void EnsureInputConfig();
 	void EnsureHUD();
 	ABattleDirector* ResolveAndBindDirector();
 	void UnbindDirector();
+	UAscendantCampaignSubsystem* GetCampaignSubsystem() const;
+	bool IsCampaignResultsActive(const ABattleDirector* ActiveDirector) const;
 
 	void OpenOptionsModal();
+	void ApplyOptionsSettings();
 	void CloseOptionsAndApply();
+	void OpenCampModal();
+	void CloseCampModal();
+	void RefreshCampModal();
+	void ExecuteCampAction(const FBattleCampAction& Action);
 	void ShowResultsForCurrentBattle();
 	double CurrentClockSeconds() const;
 
@@ -70,12 +83,18 @@ private:
 
 	void HandleOptionsIndexClicked(int32 Index);
 	void HandleResultsIndexClicked(int32 Index);
+	void HandleCampTabClicked(int32 TabIndex);
+	void HandleCampRowClicked(int32 RowIndex);
+	void HandleCampSubActionClicked(int32 SubIndex);
+	void HandleCampCloseClicked();
 	void HandlePresentEvent(const FBattleEvent& Event, bool bLive);
 
 	void OnNavigateUp();
 	void OnNavigateDown();
 	void OnNavigateLeft();
 	void OnNavigateRight();
+	void OnCampPrevTab();
+	void OnCampNextTab();
 	void HandleFlowStateChanged(EBattleFlowState NewState);
 
 	UPROPERTY(Transient)
@@ -90,6 +109,8 @@ private:
 
 	FBattleCommandMenuModel MenuModel;
 	FBattleOptionsModel OptionsModel;
+	FBattleCampModel CampModel;
 	EActiveModal ActiveModal = EActiveModal::None;
 	int32 CachedVictoryXP = 0;
+	int32 SelectedResultsButton = 0;
 };

@@ -9,7 +9,10 @@
 #include "BattleHUDWidget.generated.h"
 
 class ABattleDirector;
+class FBattleCampModel;
+class UAscendantCampaignSubsystem;
 class UBattleCalibrationWidget;
+class UBattleCampWidget;
 class UBattleChainRingWidget;
 class UBattleCombatantStatusWidget;
 class UBattleCommandMenuWidget;
@@ -19,10 +22,12 @@ class UBattlePopupLayerWidget;
 class UBattleResultsWidget;
 class UBattleTurnOrderWidget;
 class UBorder;
+class UCampaignDefinition;
 class UCanvasPanel;
 class UOverlay;
 class UTextBlock;
 class UVerticalBox;
+struct FVictorySummary;
 
 /**
  * Root C++-constructed UMG HUD for battles.
@@ -41,8 +46,16 @@ public:
 	void RefreshAll();
 
 	void ShowResults(bool bVictory, int32 TotalXP);
+	void ShowCampaignResults(
+		bool bVictory,
+		const FVictorySummary& InSummary,
+		const UCampaignDefinition* InCampaignDef,
+		bool bInHasNextEncounter,
+		int32 InSelectedButton = 0);
 	void ShowOptions(const FBattleOptionsModel& Model);
 	void ShowCalibration(double NowSeconds);
+	void ShowCamp(const FBattleCampModel& Model, const UAscendantCampaignSubsystem& Subsystem);
+	void HideCamp();
 	void CloseModal();
 	void SetCinematicMode(bool bInActive);
 	bool IsLetterboxVisible() const { return bCinematicModeActive; }
@@ -51,6 +64,7 @@ public:
 	UBattleOptionsWidget* GetOptionsWidget() const { return OptionsWidget; }
 	UBattleCalibrationWidget* GetCalibrationWidget() const { return CalibrationWidget; }
 	UBattleResultsWidget* GetResultsWidget() const { return ResultsWidget; }
+	UBattleCampWidget* GetCampWidget() const { return CampWidget; }
 
 	UOverlay* GetPromptLayer() const { return PromptLayer; }
 	UOverlay* GetPopupLayer() const { return PopupLayer; }
@@ -65,6 +79,7 @@ private:
 	static constexpr int32 MaxCombatantsPerSide = 6;
 
 	void UnbindDirector();
+	void CollapseModalWidgets();
 	void HandlePresentEvent(const FBattleEvent& Event, bool bLive);
 	void HandleFlowStateChanged(EBattleFlowState NewState);
 	void UpdateStrikePrompts();
@@ -139,4 +154,7 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBattleResultsWidget> ResultsWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBattleCampWidget> CampWidget;
 };

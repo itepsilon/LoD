@@ -15,6 +15,8 @@
 #include "Arena/BattleCombatantActor.h"
 #include "Battle/BattleDirector.h"
 #include "UI/BattleCalibrationWidget.h"
+#include "UI/BattleCampModel.h"
+#include "UI/BattleCampWidget.h"
 #include "UI/BattleChainRingWidget.h"
 #include "UI/BattleCombatantStatusWidget.h"
 #include "UI/BattleCommandMenuWidget.h"
@@ -245,6 +247,10 @@ void UBattleHUDWidget::NativeOnInitialized()
 	ResultsWidget = WidgetTree->ConstructWidget<UBattleResultsWidget>(UBattleResultsWidget::StaticClass(), TEXT("ResultsWidget"));
 	ResultsWidget->SetVisibility(ESlateVisibility::Collapsed);
 	CenterInModalOverlay(*ModalLayer, ResultsWidget);
+
+	CampWidget = WidgetTree->ConstructWidget<UBattleCampWidget>(UBattleCampWidget::StaticClass(), TEXT("CampWidget"));
+	CampWidget->SetVisibility(ESlateVisibility::Collapsed);
+	CenterInModalOverlay(*ModalLayer, CampWidget);
 }
 
 void UBattleHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -492,6 +498,16 @@ void UBattleHUDWidget::SpawnPopupForEvent(const FBattleEvent& Event)
 		break;
 	}
 
+	case EBattleEventType::Revived:
+	{
+		const int32 Recipient = (Event.Target != INDEX_NONE) ? Event.Target : Event.Source;
+		PopupLayerWidget->AddPopup(
+			BattleText::Format(TEXT("Popup_Revived"), { FText::AsNumber(Event.Amount) }),
+			CombatantFocusLocation(Recipient, 24.0),
+			EBattlePopupStyle::Heal);
+		break;
+	}
+
 	case EBattleEventType::MasteryLevelUp:
 		PopupLayerWidget->AddPopup(
 			BattleText::Format(TEXT("Label_MasteryUp"), { FText::AsNumber(Event.Amount) }),
@@ -526,10 +542,20 @@ void UBattleHUDWidget::ShowCommandMenu(const FBattleCommandMenuModel& Model)
 	{
 		return;
 	}
-	CommandMenu->ShowModel(Model, [this](int32 CombatantIndex)
-	{
-		return ResolveCombatantName(CombatantIndex);
-	});
+	CommandMenu->ShowModel(
+		Model,
+		[this](int32 CombatantIndex)
+		{
+			return ResolveCombatantName(CombatantIndex);
+		},
+		[this](FName ItemId)
+		{
+			if (const ABattleDirector* ActiveDirector = BoundDirector.Get())
+			{
+				return ActiveDirector->GetItemDisplayName(ItemId);
+			}
+			return FText::FromName(ItemId);
+		});
 }
 
 void UBattleHUDWidget::HideCommandMenu()
@@ -540,12 +566,8 @@ void UBattleHUDWidget::HideCommandMenu()
 	}
 }
 
-void UBattleHUDWidget::ShowResults(bool bVictory, int32 TotalXP)
+void UBattleHUDWidget::CollapseModalWidgets()
 {
-	if (ModalBackdrop)
-	{
-		ModalBackdrop->SetVisibility(ESlateVisibility::Visible);
-	}
 	if (OptionsWidget)
 	{
 		OptionsWidget->SetVisibility(ESlateVisibility::Collapsed);
@@ -554,6 +576,23 @@ void UBattleHUDWidget::ShowResults(bool bVictory, int32 TotalXP)
 	{
 		CalibrationWidget->SetVisibility(ESlateVisibility::Collapsed);
 	}
+	if (ResultsWidget)
+	{
+		ResultsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (CampWidget)
+	{
+		CampWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
+void UBattleHUDWidget::ShowResults(bool bVictory, int32 TotalXP)
+{
+	if (ModalBackdrop)
+	{
+		ModalBackdrop->SetVisibility(ESlateVisibility::Visible);
+	}
+	CollapseModalWidgets();
 	if (ResultsWidget)
 	{
 		ResultsWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
@@ -568,20 +607,39 @@ void UBattleHUDWidget::ShowResults(bool bVictory, int32 TotalXP)
 	}
 }
 
+void UBattleHUDWidget::ShowCampaignResults(
+	bool bVictory,
+	const FVictorySummary& InSummary,
+	const UCampaignDefinition* InCampaignDef,
+	bool bInHasNextEncounter,
+	int32 InSelectedButton)
+{
+	if (ModalBackdrop)
+	{
+		ModalBackdrop->SetVisibility(ESlateVisibility::Visible);
+	}
+	CollapseModalWidgets();
+	if (ResultsWidget)
+	{
+		ResultsWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		if (bVictory)
+		{
+			ResultsWidget->ShowCampaignVictory(InSummary, InCampaignDef, bInHasNextEncounter, InSelectedButton);
+		}
+		else
+		{
+			ResultsWidget->ShowCampaignDefeat(InSelectedButton);
+		}
+	}
+}
+
 void UBattleHUDWidget::ShowOptions(const FBattleOptionsModel& Model)
 {
 	if (ModalBackdrop)
 	{
 		ModalBackdrop->SetVisibility(ESlateVisibility::Visible);
 	}
-	if (ResultsWidget)
-	{
-		ResultsWidget->SetVisibility(ESlateVisibility::Collapsed);
-	}
-	if (CalibrationWidget)
-	{
-		CalibrationWidget->SetVisibility(ESlateVisibility::Collapsed);
-	}
+	CollapseModalWidgets();
 	if (OptionsWidget)
 	{
 		OptionsWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
@@ -595,18 +653,41 @@ void UBattleHUDWidget::ShowCalibration(double NowSeconds)
 	{
 		ModalBackdrop->SetVisibility(ESlateVisibility::Visible);
 	}
-	if (ResultsWidget)
-	{
-		ResultsWidget->SetVisibility(ESlateVisibility::Collapsed);
-	}
-	if (OptionsWidget)
-	{
-		OptionsWidget->SetVisibility(ESlateVisibility::Collapsed);
-	}
+	CollapseModalWidgets();
 	if (CalibrationWidget)
 	{
 		CalibrationWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		CalibrationWidget->StartCalibration(NowSeconds);
+	}
+}
+
+void UBattleHUDWidget::ShowCamp(const FBattleCampModel& Model, const UAscendantCampaignSubsystem& Subsystem)
+{
+	if (ModalBackdrop)
+	{
+		ModalBackdrop->SetVisibility(ESlateVisibility::Visible);
+	}
+	CollapseModalWidgets();
+	if (CampWidget)
+	{
+		CampWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		CampWidget->ShowCamp(Model, Subsystem);
+	}
+}
+
+void UBattleHUDWidget::HideCamp()
+{
+	if (CampWidget)
+	{
+		CampWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	const bool bAnyOtherVisible =
+		(OptionsWidget && OptionsWidget->GetVisibility() != ESlateVisibility::Collapsed)
+		|| (CalibrationWidget && CalibrationWidget->GetVisibility() != ESlateVisibility::Collapsed)
+		|| (ResultsWidget && ResultsWidget->GetVisibility() != ESlateVisibility::Collapsed);
+	if (!bAnyOtherVisible && ModalBackdrop)
+	{
+		ModalBackdrop->SetVisibility(ESlateVisibility::Collapsed);
 	}
 }
 
@@ -616,18 +697,7 @@ void UBattleHUDWidget::CloseModal()
 	{
 		ModalBackdrop->SetVisibility(ESlateVisibility::Collapsed);
 	}
-	if (OptionsWidget)
-	{
-		OptionsWidget->SetVisibility(ESlateVisibility::Collapsed);
-	}
-	if (CalibrationWidget)
-	{
-		CalibrationWidget->SetVisibility(ESlateVisibility::Collapsed);
-	}
-	if (ResultsWidget)
-	{
-		ResultsWidget->SetVisibility(ESlateVisibility::Collapsed);
-	}
+	CollapseModalWidgets();
 }
 
 void UBattleHUDWidget::SetCinematicMode(bool bInActive)
