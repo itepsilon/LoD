@@ -329,13 +329,13 @@ void FBattleVfxCuePlannerSpec::Define()
 		Planner.PlanForEvent(AoEOffense, Sim, Anchors, Bursts, AuraChanges);
 		if (TestEqual(TEXT("AllEnemies SpellCast spawns 3 bursts"), Bursts.Num(), 3))
 		{
-			for (int32 i = 0; i < 3; ++i)
+			for (int32 Idx = 0; Idx < 3; ++Idx)
 			{
-				TestEqual(TEXT("AoE cue is HeavyHit"), Bursts[i].Cue, EBattleVfxCue::HeavyHit);
-				TestNearlyEqual(TEXT("AoE scale is 1x25"), Bursts[i].Scale, 1.25f, 1e-4f);
-				TestTrue(TEXT("AoE tint is Gale"), Bursts[i].Tint.Equals(GaleColor, 1e-3f));
-				TestEqual(TEXT("AoE target matches enemy"), Bursts[i].TargetCombatant, 3 + i);
-				TestTrue(TEXT("AoE location matches enemy focus"), Bursts[i].Location.Equals(Anchors[3 + i].FocusLocation, 1e-3));
+				TestEqual(TEXT("AoE cue is HeavyHit"), Bursts[Idx].Cue, EBattleVfxCue::HeavyHit);
+				TestNearlyEqual(TEXT("AoE scale is 1x25"), Bursts[Idx].Scale, 1.25f, 1e-4f);
+				TestTrue(TEXT("AoE tint is Gale"), Bursts[Idx].Tint.Equals(GaleColor, 1e-3f));
+				TestEqual(TEXT("AoE target matches enemy"), Bursts[Idx].TargetCombatant, 3 + Idx);
+				TestTrue(TEXT("AoE location matches enemy focus"), Bursts[Idx].Location.Equals(Anchors[3 + Idx].FocusLocation, 1e-3));
 			}
 		}
 
@@ -367,11 +367,11 @@ void FBattleVfxCuePlannerSpec::Define()
 		Planner.PlanForEvent(AoEAlly, Sim, Anchors, Bursts, AuraChanges);
 		if (TestEqual(TEXT("AllAllies SpellCast spawns 3 bursts"), Bursts.Num(), 3))
 		{
-			for (int32 i = 0; i < 3; ++i)
+			for (int32 Idx = 0; Idx < 3; ++Idx)
 			{
-				TestEqual(TEXT("AoE ally cue is HealShimmer"), Bursts[i].Cue, EBattleVfxCue::HealShimmer);
-				TestTrue(TEXT("AoE ally tint is Stone"), Bursts[i].Tint.Equals(StoneColor, 1e-3f));
-				TestEqual(TEXT("AoE ally target matches hero"), Bursts[i].TargetCombatant, i);
+				TestEqual(TEXT("AoE ally cue is HealShimmer"), Bursts[Idx].Cue, EBattleVfxCue::HealShimmer);
+				TestTrue(TEXT("AoE ally tint is Stone"), Bursts[Idx].Tint.Equals(StoneColor, 1e-3f));
+				TestEqual(TEXT("AoE ally target matches hero"), Bursts[Idx].TargetCombatant, Idx);
 			}
 		}
 
@@ -392,6 +392,131 @@ void FBattleVfxCuePlannerSpec::Define()
 			TestTrue(TEXT("StatusTicked tint is Ember"), Bursts[0].Tint.Equals(EmberColor, 1e-3f));
 			TestTrue(TEXT("StatusTicked location at target focus"), Bursts[0].Location.Equals(Anchors[3].FocusLocation, 1e-3));
 		}
+	});
+
+	It(TEXT("emits AoE SpellCast bursts for targets killed by the cast and skips them on subsequent casts after defeat"), [this]()
+	{
+		FBattleSetup Setup = MakeThreeVsThree(7);
+		Setup.Combatants[0].Stats.MaxHP = 500;
+		Setup.Combatants[0].Stats.Speed = 60;
+		Setup.Combatants[0].Stats.Attack = 200;
+		Setup.Combatants[0].Stats.MaxMP = 100;
+		Setup.Combatants[0].InitialMP = 100;
+		Setup.Combatants[0].InitialSpirit = BattleRules::MaxSpirit;
+		Setup.Combatants[0].Spells = {
+			FBattleSpellSpec{ TEXT("GaleTempest"), EBattleElement::Gale, EBattleSpellTarget::AllEnemies, 30, 1.5f, 0, EBattleStatus::None, 2 }
+		};
+		Setup.Combatants[1].Stats.MaxHP = 500;
+		Setup.Combatants[1].Stats.Speed = 10;
+		Setup.Combatants[2].Stats.MaxHP = 500;
+		Setup.Combatants[2].Stats.Speed = 10;
+
+		// Enemies 3 and 4 die on first AoE cast; enemy 5 survives first cast and dies on second (battle-winning) AoE cast.
+		Setup.Combatants[3].Stats.MaxHP = 50;
+		Setup.Combatants[3].Stats.Speed = 1;
+		Setup.Combatants[4].Stats.MaxHP = 50;
+		Setup.Combatants[4].Stats.Speed = 1;
+		Setup.Combatants[5].Stats.MaxHP = 600;
+		Setup.Combatants[5].Stats.Speed = 1;
+
+		FBattleSimulation Sim;
+		TestEqual(TEXT("Start ok"), Sim.Start(Setup), ECommandResult::Ok);
+
+		TArray<FBattleVfxCombatantAnchor> Anchors;
+		for (int32 Idx = 0; Idx < 6; ++Idx)
+		{
+			const double X = (Idx < 3) ? -300.0 : 300.0;
+			const double Y = static_cast<double>((Idx % 3) - 1) * 180.0;
+			Anchors.Add(FBattleVfxCombatantAnchor{ FVector(X, Y, 0.0), FVector(X, Y, 135.0), FLinearColor::White });
+		}
+
+		FBattleVfxCuePlanner Planner;
+		TArray<FBattleVfxSpawnRequest> Bursts;
+		TArray<FBattleAuraChange> AuraChanges;
+
+		auto ReplayEvents = [&](const TArray<FBattleEvent>& Events)
+		{
+			for (const FBattleEvent& Evt : Events)
+			{
+				Planner.PlanForEvent(Evt, Sim, Anchors, Bursts, AuraChanges);
+			}
+		};
+
+		// Process BattleStarted and initial TurnStarted.
+		ReplayEvents(Sim.ConsumeEvents());
+
+		// Hero 0 ascends, then advance turns until Hero 0 is active again.
+		TestEqual(TEXT("Hero 0 ascends"), Sim.Ascend(), ECommandResult::Ok);
+		ReplayEvents(Sim.ConsumeEvents());
+		while (Sim.GetActiveCombatant() != 0 && !Sim.IsOver())
+		{
+			TestEqual(TEXT("Ally defends"), Sim.Defend(), ECommandResult::Ok);
+			ReplayEvents(Sim.ConsumeEvents());
+		}
+		TestEqual(TEXT("Hero 0 active"), Sim.GetActiveCombatant(), 0);
+		TestTrue(TEXT("Hero 0 Ascended"), Sim.GetCombatant(0).IsAscended());
+
+		// First lethal AoE cast kills enemies 3 and 4 immediately in Sim, leaving enemy 5 alive.
+		TestEqual(TEXT("First AoE CastSpell ok"), Sim.CastSpell(0), ECommandResult::Ok);
+		const TArray<FBattleEvent> FirstCastEvents = Sim.ConsumeEvents();
+		TestFalse(TEXT("Enemy 3 dead post-resolution in Sim"), Sim.GetCombatant(3).IsAlive());
+		TestFalse(TEXT("Enemy 4 dead post-resolution in Sim"), Sim.GetCombatant(4).IsAlive());
+		TestTrue(TEXT("Enemy 5 alive post-resolution in Sim"), Sim.GetCombatant(5).IsAlive());
+
+		const FLinearColor GaleColor = FBattleVfxCuePlanner::ColorForElement(EBattleElement::Gale);
+		bool bSawFirstSpellCast = false;
+		for (const FBattleEvent& Evt : FirstCastEvents)
+		{
+			Bursts.Reset();
+			Planner.PlanForEvent(Evt, Sim, Anchors, Bursts, AuraChanges);
+			if (Evt.Type == EBattleEventType::SpellCast)
+			{
+				bSawFirstSpellCast = true;
+				if (TestEqual(TEXT("First lethal AoE SpellCast spawns bursts on all 3 enemies"), Bursts.Num(), 3))
+				{
+					for (int32 Idx = 0; Idx < 3; ++Idx)
+					{
+						TestEqual(TEXT("First AoE cue is HeavyHit"), Bursts[Idx].Cue, EBattleVfxCue::HeavyHit);
+						TestTrue(TEXT("First AoE tint is Gale"), Bursts[Idx].Tint.Equals(GaleColor, 1e-3f));
+						TestEqual(TEXT("First AoE hits enemy 3..5"), Bursts[Idx].TargetCombatant, 3 + Idx);
+					}
+				}
+			}
+		}
+		TestTrue(TEXT("Processed first SpellCast event"), bSawFirstSpellCast);
+
+		// Advance until Hero 0 acts again; enemies 3 and 4 have now been marked defeated in presentation.
+		while (Sim.GetActiveCombatant() != 0 && !Sim.IsOver())
+		{
+			TestEqual(TEXT("Ally defends before second AoE"), Sim.Defend(), ECommandResult::Ok);
+			ReplayEvents(Sim.ConsumeEvents());
+		}
+		TestEqual(TEXT("Hero 0 active for second cast"), Sim.GetActiveCombatant(), 0);
+		TestTrue(TEXT("Hero 0 still Ascended"), Sim.GetCombatant(0).IsAscended());
+
+		// Second AoE cast kills the remaining enemy 5 (battle-winning Victory).
+		TestEqual(TEXT("Second AoE CastSpell ok"), Sim.CastSpell(0), ECommandResult::Ok);
+		const TArray<FBattleEvent> SecondCastEvents = Sim.ConsumeEvents();
+		TestFalse(TEXT("Enemy 5 now dead post-resolution in Sim"), Sim.GetCombatant(5).IsAlive());
+		TestTrue(TEXT("Battle won on second AoE"), Sim.IsOver());
+
+		bool bSawSecondSpellCast = false;
+		for (const FBattleEvent& Evt : SecondCastEvents)
+		{
+			Bursts.Reset();
+			Planner.PlanForEvent(Evt, Sim, Anchors, Bursts, AuraChanges);
+			if (Evt.Type == EBattleEventType::SpellCast)
+			{
+				bSawSecondSpellCast = true;
+				if (TestEqual(TEXT("Second AoE SpellCast skips defeated enemies 3 and 4 and hits only enemy 5"), Bursts.Num(), 1))
+				{
+					TestEqual(TEXT("Second AoE cue is HeavyHit"), Bursts[0].Cue, EBattleVfxCue::HeavyHit);
+					TestTrue(TEXT("Second AoE tint is Gale"), Bursts[0].Tint.Equals(GaleColor, 1e-3f));
+					TestEqual(TEXT("Second AoE targets only enemy 5"), Bursts[0].TargetCombatant, 5);
+				}
+			}
+		}
+		TestTrue(TEXT("Processed second SpellCast event"), bSawSecondSpellCast);
 	});
 }
 

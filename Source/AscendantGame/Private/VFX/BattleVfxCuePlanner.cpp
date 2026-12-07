@@ -42,6 +42,7 @@ void FBattleVfxCuePlanner::Reset(int32 InNumCombatants)
 	{
 		ActiveAuraMasks.SetNumZeroed(InNumCombatants);
 	}
+	PresentedAlive.Reset();
 	bPendingCounterRetaliation = false;
 }
 
@@ -79,6 +80,17 @@ void FBattleVfxCuePlanner::EnsureCapacity(int32 InCombatantIndex)
 	{
 		ActiveAuraMasks.SetNumZeroed(InCombatantIndex + 1);
 	}
+}
+
+bool FBattleVfxCuePlanner::IsPresentedAlive(int32 InCombatantIndex, const FBattleSimulation& InSim) const
+{
+	if (PresentedAlive.IsValidIndex(InCombatantIndex))
+	{
+		return PresentedAlive[InCombatantIndex];
+	}
+	return InCombatantIndex >= 0
+		&& InCombatantIndex < InSim.NumCombatants()
+		&& InSim.GetCombatant(InCombatantIndex).IsAlive();
 }
 
 bool FBattleVfxCuePlanner::IsAuraActive(int32 InCombatantIndex, EBattleVfxCue InAuraCue) const
@@ -151,6 +163,7 @@ void FBattleVfxCuePlanner::PlanForEvent(
 	{
 	case EBattleEventType::BattleStarted:
 		Reset(InSim.NumCombatants());
+		PresentedAlive.Init(true, InSim.NumCombatants());
 		break;
 
 	case EBattleEventType::TurnStarted:
@@ -264,6 +277,10 @@ void FBattleVfxCuePlanner::PlanForEvent(
 
 	case EBattleEventType::Revived:
 	{
+		if (PresentedAlive.IsValidIndex(InEvent.Target))
+		{
+			PresentedAlive[InEvent.Target] = true;
+		}
 		FBattleVfxSpawnRequest Burst;
 		Burst.Cue = EBattleVfxCue::HealShimmer;
 		Burst.Location = TargetAnchor.FocusLocation;
@@ -323,7 +340,7 @@ void FBattleVfxCuePlanner::PlanForEvent(
 			for (int32 CombatantIdx = 0; CombatantIdx < InSim.NumCombatants(); ++CombatantIdx)
 			{
 				const FCombatantState& State = InSim.GetCombatant(CombatantIdx);
-				if (State.Setup.Side == TargetSide && State.IsAlive())
+				if (State.Setup.Side == TargetSide && IsPresentedAlive(CombatantIdx, InSim))
 				{
 					EmitSpellBurst(CombatantIdx);
 				}
@@ -382,6 +399,10 @@ void FBattleVfxCuePlanner::PlanForEvent(
 
 	case EBattleEventType::CombatantDefeated:
 	{
+		if (PresentedAlive.IsValidIndex(InEvent.Target))
+		{
+			PresentedAlive[InEvent.Target] = false;
+		}
 		FBattleVfxSpawnRequest Burst;
 		Burst.Cue = EBattleVfxCue::DefeatBurst;
 		Burst.Location = TargetAnchor.FocusLocation;
