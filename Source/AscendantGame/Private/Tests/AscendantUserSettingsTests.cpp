@@ -19,6 +19,11 @@ void FAscendantUserSettingsSpec::Define()
 		TestEqual(TEXT("default latency 0 ms"), Settings->GetInputLatencyOffsetMs(), 0.0f);
 		TestFalse(TEXT("default Timing Assist off"), Settings->IsTimingAssistEnabled());
 		TestFalse(TEXT("default Auto-Strike off"), Settings->IsAutoStrikeEnabled());
+		TestEqual(TEXT("default MusicVolumePercent 70"), Settings->GetMusicVolumePercent(), 70);
+		TestEqual(TEXT("default SfxVolumePercent 85"), Settings->GetSfxVolumePercent(), 85);
+		TestTrue(TEXT("default AudioBeatGuide on"), Settings->IsAudioBeatGuideEnabled());
+		TestNearlyEqual(TEXT("default normalized music 0x70"), Settings->GetMusicVolumeNormalized(), 0.70f, 1e-4f);
+		TestNearlyEqual(TEXT("default normalized sfx 0x85"), Settings->GetSfxVolumeNormalized(), 0.85f, 1e-4f);
 
 		if (GEngine && GEngine->GetGameUserSettings())
 		{
@@ -44,6 +49,40 @@ void FAscendantUserSettingsSpec::Define()
 
 		Settings->SetInputLatencyOffsetMs(std::numeric_limits<float>::quiet_NaN());
 		TestEqual(TEXT("NaN sanitized to 0 ms"), Settings->GetInputLatencyOffsetMs(), 0.0f);
+	});
+
+	It(TEXT("clamps music and sfx volume percents to 0 through 100 and resets all fields in SetToDefaults"), [this]()
+	{
+		UAscendantUserSettings* Settings = NewObject<UAscendantUserSettings>(GetTransientPackage());
+
+		Settings->SetMusicVolumePercent(135);
+		TestEqual(TEXT("music clamped at 100"), Settings->GetMusicVolumePercent(), 100);
+		TestNearlyEqual(TEXT("music normalized 1"), Settings->GetMusicVolumeNormalized(), 1.0f, 1e-4f);
+
+		Settings->SetMusicVolumePercent(-15);
+		TestEqual(TEXT("music clamped at 0"), Settings->GetMusicVolumePercent(), 0);
+		TestNearlyEqual(TEXT("music normalized 0"), Settings->GetMusicVolumeNormalized(), 0.0f, 1e-4f);
+
+		Settings->SetSfxVolumePercent(140);
+		TestEqual(TEXT("sfx clamped at 100"), Settings->GetSfxVolumePercent(), 100);
+
+		Settings->SetSfxVolumePercent(-5);
+		TestEqual(TEXT("sfx clamped at 0"), Settings->GetSfxVolumePercent(), 0);
+
+		Settings->SetAudioBeatGuideEnabled(false);
+		TestFalse(TEXT("AudioBeatGuide toggled off"), Settings->IsAudioBeatGuideEnabled());
+
+		Settings->SetInputLatencyOffsetMs(40.0f);
+		Settings->SetTimingAssistEnabled(true);
+		Settings->SetAutoStrikeEnabled(true);
+
+		Settings->SetToDefaults();
+		TestEqual(TEXT("reset latency 0"), Settings->GetInputLatencyOffsetMs(), 0.0f);
+		TestFalse(TEXT("reset TimingAssist false"), Settings->IsTimingAssistEnabled());
+		TestFalse(TEXT("reset AutoStrike false"), Settings->IsAutoStrikeEnabled());
+		TestEqual(TEXT("reset MusicVolumePercent 70"), Settings->GetMusicVolumePercent(), 70);
+		TestEqual(TEXT("reset SfxVolumePercent 85"), Settings->GetSfxVolumePercent(), 85);
+		TestTrue(TEXT("reset AudioBeatGuide true"), Settings->IsAudioBeatGuideEnabled());
 	});
 
 	It(TEXT("converts milliseconds to seconds and propagates flags and seed in MakeBattleSettings"), [this]()
