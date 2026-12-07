@@ -280,6 +280,65 @@ void FBattleContentSpec::Define()
 			}
 		}
 
+		const EBattleAnimCue BruteCues[] = {
+			EBattleAnimCue::Idle,
+			EBattleAnimCue::RunForward,
+			EBattleAnimCue::ReturnHome,
+			EBattleAnimCue::EnemyAttack,
+			EBattleAnimCue::EnemyHeavyAttack,
+			EBattleAnimCue::CounterAttack,
+			EBattleAnimCue::EnemyBuff,
+			EBattleAnimCue::HitLight,
+			EBattleAnimCue::HitHeavy,
+			EBattleAnimCue::DefeatCollapse,
+			EBattleAnimCue::VictoryLoop
+		};
+		TestEqual(TEXT("DA_AnimSet_Brute has all 11 authored clips"), BruteSet->Clips.Num(), static_cast<int32>(UE_ARRAY_COUNT(BruteCues)));
+		for (EBattleAnimCue Cue : BruteCues)
+		{
+			TestTrue(FString::Printf(TEXT("Brute Clips contains cue %d"), static_cast<int32>(Cue)), BruteSet->Clips.Contains(Cue));
+			UAnimSequence* Clip = BruteSet->ResolveClip(Cue);
+			if (TestNotNull(FString::Printf(TEXT("Brute cue %d resolved"), static_cast<int32>(Cue)), Clip))
+			{
+				TestTrue(FString::Printf(TEXT("Brute cue %d duration positive"), static_cast<int32>(Cue)), Clip->GetPlayLength() > 0.1f);
+				if (BruteMesh && Clip->GetSkeleton())
+				{
+					TestTrue(
+						FString::Printf(TEXT("Brute cue %d compatible with SKM_Brute"), static_cast<int32>(Cue)),
+						Clip->GetSkeleton()->IsCompatibleMesh(BruteMesh));
+				}
+			}
+		}
+
+		const EBattleAnimCue WispCues[] = {
+			EBattleAnimCue::Idle,
+			EBattleAnimCue::RunForward,
+			EBattleAnimCue::ReturnHome,
+			EBattleAnimCue::EnemyAttack,
+			EBattleAnimCue::CounterAttack,
+			EBattleAnimCue::EnemyBuff,
+			EBattleAnimCue::HitLight,
+			EBattleAnimCue::HitHeavy,
+			EBattleAnimCue::DefeatCollapse,
+			EBattleAnimCue::VictoryLoop
+		};
+		TestEqual(TEXT("DA_AnimSet_Wisp has all 10 authored clips"), WispSet->Clips.Num(), static_cast<int32>(UE_ARRAY_COUNT(WispCues)));
+		for (EBattleAnimCue Cue : WispCues)
+		{
+			TestTrue(FString::Printf(TEXT("Wisp Clips contains cue %d"), static_cast<int32>(Cue)), WispSet->Clips.Contains(Cue));
+			UAnimSequence* Clip = WispSet->ResolveClip(Cue);
+			if (TestNotNull(FString::Printf(TEXT("Wisp cue %d resolved"), static_cast<int32>(Cue)), Clip))
+			{
+				TestTrue(FString::Printf(TEXT("Wisp cue %d duration positive"), static_cast<int32>(Cue)), Clip->GetPlayLength() > 0.1f);
+				if (WispMesh && Clip->GetSkeleton())
+				{
+					TestTrue(
+						FString::Printf(TEXT("Wisp cue %d compatible with SKM_Wisp"), static_cast<int32>(Cue)),
+						Clip->GetSkeleton()->IsCompatibleMesh(WispMesh));
+				}
+			}
+		}
+
 		const UStaticMesh* Broadblade = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Weapons/SM_Weapon_Broadblade.SM_Weapon_Broadblade"));
 		const UStaticMesh* RapierLance = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Weapons/SM_Weapon_RapierLance.SM_Weapon_RapierLance"));
 		const UStaticMesh* Warhammer = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Weapons/SM_Weapon_Warhammer.SM_Weapon_Warhammer"));
@@ -297,6 +356,16 @@ void FBattleContentSpec::Define()
 			TestEqual(FString::Printf(TEXT("Hero %d wired to DA_AnimSet_Humanoid"), HeroIdx), Hero->Visual.ResolveAnimSet(), const_cast<UCombatantAnimSet*>(HumanoidSet));
 			TestNotNull(FString::Printf(TEXT("Hero %d resolves signature weapon"), HeroIdx), Hero->Visual.ResolveWeaponMesh());
 			TestEqual(FString::Printf(TEXT("Hero %d uses weapon_r socket"), HeroIdx), Hero->Visual.WeaponSocketName, FName(TEXT("weapon_r")));
+		}
+
+		if (Encounter->Party.Num() == 3 && Encounter->Party[0] && Encounter->Party[1] && Encounter->Party[2])
+		{
+			TestEqual(TEXT("Party[0] is Rhen"), Encounter->Party[0]->CombatantId, FName(TEXT("Rhen")));
+			TestEqual(TEXT("Rhen equips Broadblade"), Encounter->Party[0]->Visual.ResolveWeaponMesh(), const_cast<UStaticMesh*>(Broadblade));
+			TestEqual(TEXT("Party[1] is Iselle"), Encounter->Party[1]->CombatantId, FName(TEXT("Iselle")));
+			TestEqual(TEXT("Iselle equips RapierLance"), Encounter->Party[1]->Visual.ResolveWeaponMesh(), const_cast<UStaticMesh*>(RapierLance));
+			TestEqual(TEXT("Party[2] is Brannoc"), Encounter->Party[2]->CombatantId, FName(TEXT("Brannoc")));
+			TestEqual(TEXT("Brannoc equips Warhammer"), Encounter->Party[2]->Visual.ResolveWeaponMesh(), const_cast<UStaticMesh*>(Warhammer));
 		}
 
 		if (Encounter->Enemies.Num() == 3 && Encounter->Enemies[0] && Encounter->Enemies[1] && Encounter->Enemies[2])

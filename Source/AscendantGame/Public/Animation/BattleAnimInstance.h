@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "Templates/Atomic.h"
 #include "BattleAnimInstance.generated.h"
 
 class UAnimSequenceBase;
@@ -44,11 +45,68 @@ public:
 		: FAnimInstanceProxy(InAnimInstance)
 	{
 	}
+	FBattleAnimInstanceProxy(const FBattleAnimInstanceProxy& Other)
+		: FAnimInstanceProxy(Other)
+		, ActiveSeq(Other.ActiveSeq)
+		, ActiveTime(Other.ActiveTime)
+		, bActiveLooping(Other.bActiveLooping)
+		, PrevSeq(Other.PrevSeq)
+		, PrevTime(Other.PrevTime)
+		, bPrevLooping(Other.bPrevLooping)
+		, BlendAlpha(Other.BlendAlpha)
+		, EvaluationCount(Other.EvaluationCount.Load())
+	{
+	}
+	FBattleAnimInstanceProxy(FBattleAnimInstanceProxy&& Other)
+		: FAnimInstanceProxy(Other)
+		, ActiveSeq(Other.ActiveSeq)
+		, ActiveTime(Other.ActiveTime)
+		, bActiveLooping(Other.bActiveLooping)
+		, PrevSeq(Other.PrevSeq)
+		, PrevTime(Other.PrevTime)
+		, bPrevLooping(Other.bPrevLooping)
+		, BlendAlpha(Other.BlendAlpha)
+		, EvaluationCount(Other.EvaluationCount.Load())
+	{
+	}
+	FBattleAnimInstanceProxy& operator=(const FBattleAnimInstanceProxy& Other)
+	{
+		if (this != &Other)
+		{
+			FAnimInstanceProxy::operator=(Other);
+			ActiveSeq = Other.ActiveSeq;
+			ActiveTime = Other.ActiveTime;
+			bActiveLooping = Other.bActiveLooping;
+			PrevSeq = Other.PrevSeq;
+			PrevTime = Other.PrevTime;
+			bPrevLooping = Other.bPrevLooping;
+			BlendAlpha = Other.BlendAlpha;
+			EvaluationCount.Store(Other.EvaluationCount.Load());
+		}
+		return *this;
+	}
+	FBattleAnimInstanceProxy& operator=(FBattleAnimInstanceProxy&& Other)
+	{
+		if (this != &Other)
+		{
+			FAnimInstanceProxy::operator=(MoveTemp(Other));
+			ActiveSeq = Other.ActiveSeq;
+			ActiveTime = Other.ActiveTime;
+			bActiveLooping = Other.bActiveLooping;
+			PrevSeq = Other.PrevSeq;
+			PrevTime = Other.PrevTime;
+			bPrevLooping = Other.bPrevLooping;
+			BlendAlpha = Other.BlendAlpha;
+			EvaluationCount.Store(Other.EvaluationCount.Load());
+		}
+		return *this;
+	}
 
 	virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override;
 	virtual bool Evaluate(FPoseContext& Output) override;
 
-	uint32 GetEvaluationCount() const { return EvaluationCount; }
+	void IncrementEvaluationCount() { ++EvaluationCount; }
+	uint32 GetEvaluationCount() const { return EvaluationCount.Load(); }
 
 private:
 	const UAnimSequenceBase* ActiveSeq = nullptr;
@@ -60,7 +118,7 @@ private:
 	bool bPrevLooping = true;
 
 	float BlendAlpha = 1.0f;
-	uint32 EvaluationCount = 0;
+	TAtomic<uint32> EvaluationCount{ 0 };
 };
 
 /**

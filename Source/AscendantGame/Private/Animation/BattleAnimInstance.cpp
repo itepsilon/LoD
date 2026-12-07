@@ -66,7 +66,7 @@ void FBattleAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float De
 
 bool FBattleAnimInstanceProxy::Evaluate(FPoseContext& Output)
 {
-	++EvaluationCount;
+	IncrementEvaluationCount();
 	Output.ResetToRefPose();
 
 	if (!ActiveSeq)
@@ -128,7 +128,15 @@ void UBattleAnimInstance::SetPoseRequest(const FBattleAnimPoseRequest& InRequest
 
 uint32 UBattleAnimInstance::GetEvaluationCount() const
 {
-	return bProxyInitialized ? BattleProxy.GetEvaluationCount() : 0u;
+	if (!bProxyInitialized)
+	{
+		return 0u;
+	}
+	if (IsInGameThread())
+	{
+		return GetProxyOnGameThread<FBattleAnimInstanceProxy>().GetEvaluationCount();
+	}
+	return BattleProxy.GetEvaluationCount();
 }
 
 FAnimInstanceProxy* UBattleAnimInstance::CreateAnimInstanceProxy()

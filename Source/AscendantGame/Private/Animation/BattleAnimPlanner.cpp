@@ -254,6 +254,11 @@ void FBattleAnimPlanner::SyncChainStrike(double InDisplayTime, bool bInHitStop)
 		return;
 	}
 
+	if (bInHitStop)
+	{
+		return;
+	}
+
 	if (Mode == EMode::ChainDash)
 	{
 		if (InDisplayTime < ChainDashEndTime)
@@ -291,7 +296,12 @@ void FBattleAnimPlanner::NotifyBeatJudged(int32 InBeatIndex, EBeatResult InResul
 	const float ImpactNorm = QueryMetrics(Cue).ImpactNormalizedTime;
 	if (Sample.ActiveCue != Cue)
 	{
-		TransitionToCue(Cue, ImpactNorm, false, CrossfadeChainStepSeconds);
+		TransitionToCue(Cue, ImpactNorm, false, 0.0f);
+	}
+	else
+	{
+		CrossfadeDuration = 0.0f;
+		Sample.BlendAlpha = 1.0f;
 	}
 	ContactHoldImpactNorm = FMath::Max(Sample.ActiveNormalizedTime, ImpactNorm);
 	Sample.ActiveNormalizedTime = ContactHoldImpactNorm;
@@ -338,7 +348,7 @@ void FBattleAnimPlanner::NotifyDialJudged(int32 InPressIndex, bool bInHit)
 	++DialHitsLanded;
 
 	const float ImpactNorm = QueryMetrics(Cue).ImpactNormalizedTime;
-	StartOneShot(Cue, ImpactNorm, 1.0f, DialSwingDurationSeconds, CrossfadeChainStepSeconds, false);
+	StartOneShot(Cue, ImpactNorm, 1.0f, DialSwingDurationSeconds, 0.0f, false);
 }
 
 void FBattleAnimPlanner::EndStrike(float InReturnHomeDuration)

@@ -106,6 +106,17 @@ void FBattleAnimPlannerSpec::Define()
 		Planner.SyncChainStrike(0.80, false);
 		Planner.NotifyBeatJudged(0, EBeatResult::Miss, 0.95);
 		TestEqual(TEXT("Miss selects WhiffRecoil"), Planner.GetCurrentSample().ActiveCue, EBattleAnimCue::WhiffRecoil);
+
+		// Early hit during RunForward snaps immediately to contact pose with BlendAlpha == 1 during hit-stop
+		Planner.BeginChainStrike({ 0.80, 1.40 });
+		Planner.SyncChainStrike(0.10, false);
+		TestEqual(TEXT("early beat still in RunForward"), Planner.GetCurrentSample().ActiveCue, EBattleAnimCue::RunForward);
+		Planner.NotifyBeatJudged(0, EBeatResult::Good, 0.10);
+		Planner.SyncChainStrike(0.14, true);
+		Planner.Tick(0.05f, true);
+		TestEqual(TEXT("early beat snaps to SlashA"), Planner.GetCurrentSample().ActiveCue, EBattleAnimCue::SlashA);
+		TestNearlyEqual(TEXT("early beat BlendAlpha is 1 during hit-stop"), Planner.GetCurrentSample().BlendAlpha, 1.0f, 1e-4f);
+		TestNearlyEqual(TEXT("early beat cursor stays at ImpactNormalizedTime during hit-stop"), Planner.GetCurrentSample().ActiveNormalizedTime, 0.45f, 1e-4f);
 	});
 
 	It(TEXT("drives Ascended Strike DialSlash alternation finisher and whiff"), [this]()
@@ -123,7 +134,9 @@ void FBattleAnimPlannerSpec::Define()
 
 		Planner.NotifyDialJudged(0, true);
 		TestEqual(TEXT("first dial hit plays DialSlash"), Planner.GetCurrentSample().ActiveCue, EBattleAnimCue::DialSlash);
+		TestNearlyEqual(TEXT("dial hit BlendAlpha is 1 immediately on contact"), Planner.GetCurrentSample().BlendAlpha, 1.0f, 1e-4f);
 		Planner.Tick(0.04f, true);
+		TestNearlyEqual(TEXT("dial hit BlendAlpha stays 1 during hit-stop"), Planner.GetCurrentSample().BlendAlpha, 1.0f, 1e-4f);
 		TestNearlyEqual(TEXT("dial hit holds contact during hit-stop"), Planner.GetCurrentSample().ActiveNormalizedTime, 0.45f, 1e-4f);
 		Planner.Tick(0.25f, false);
 

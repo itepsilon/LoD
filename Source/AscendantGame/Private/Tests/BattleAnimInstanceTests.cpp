@@ -2,6 +2,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Data/CombatantAnimSet.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/GameInstance.h"
@@ -9,6 +10,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
 #include "UObject/Package.h"
 #include "AscendantGameTestFlags.h"
 
@@ -145,6 +147,110 @@ void FBattleAnimInstanceSpec::Define()
 
 		TestWorld.Tick(1.0f / 30.0f);
 		TestTrue(TEXT("Evaluate executed cleanly with mismatched skeleton"), AnimInst->GetEvaluationCount() > EvalAfterNull);
+	});
+
+	It(TEXT("evaluates compatible skeletons and crossfades BlendTwoPosesTogether across alpha 0, half, and 1"), [this]()
+	{
+		FScopedAnimInstanceTestWorld TestWorld;
+		if (!TestTrue(TEXT("created blend test world"), TestWorld.Create()))
+		{
+			return;
+		}
+
+		USkeletalMesh* MeshToUse = nullptr;
+		UAnimSequence* PrevClip = nullptr;
+		UAnimSequence* ActiveClip = nullptr;
+		bool bHasSeededDistinctPoses = false;
+
+		if (FPackageName::DoesPackageExist(TEXT("/Game/Battle/AnimSets/DA_AnimSet_Humanoid")))
+		{
+			if (const UCombatantAnimSet* HumanoidSet = LoadObject<UCombatantAnimSet>(
+				nullptr,
+				TEXT("/Game/Battle/AnimSets/DA_AnimSet_Humanoid.DA_AnimSet_Humanoid")))
+			{
+				MeshToUse = HumanoidSet->ResolveSkeletalMesh();
+				PrevClip = HumanoidSet->ResolveClip(EBattleAnimCue::Idle);
+				ActiveClip = HumanoidSet->ResolveClip(EBattleAnimCue::SlashA);
+				bHasSeededDistinctPoses = (MeshToUse != nullptr && PrevClip != nullptr && ActiveClip != nullptr && PrevClip != ActiveClip);
+			}
+		}
+
+		if (!MeshToUse)
+		{
+			MeshToUse = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
+			if (!TestNotNull(TEXT("loaded fallback SkeletalCube"), MeshToUse))
+			{
+				return;
+			}
+			PrevClip = NewObject<UAnimSequence>(GetTransientPackage());
+			PrevClip->SetSkeleton(MeshToUse->GetSkeleton());
+			ActiveClip = NewObject<UAnimSequence>(GetTransientPackage());
+			ActiveClip->SetSkeleton(MeshToUse->GetSkeleton());
+		}
+
+		AActor* HostActor = TestWorld.World->SpawnActor<AActor>();
+		USkeletalMeshComponent* SkelComp = NewObject<USkeletalMeshComponent>(HostActor);
+		HostActor->SetRootComponent(SkelComp);
+		SkelComp->RegisterComponent();
+		SkelComp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+		SkelComp->SetSkeletalMeshAsset(MeshToUse);
+		SkelComp->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+		SkelComp->SetAnimInstanceClass(UBattleAnimInstance::StaticClass());
+		SkelComp->InitAnim(true);
+
+		UBattleAnimInstance* AnimInst = Cast<UBattleAnimInstance>(SkelComp->GetAnimInstance());
+		if (!TestNotNull(TEXT("UBattleAnimInstance instantiated for blend test"), AnimInst))
+		{
+			return;
+		}
+
+		FBattleAnimPoseRequest Req;
+		Req.PreviousSequence = PrevClip;
+		Req.PreviousTimeSeconds = 0.0f;
+		Req.bPreviousLooping = true;
+		Req.ActiveSequence = ActiveClip;
+		Req.ActiveTimeSeconds = bHasSeededDistinctPoses ? (0.45f * ActiveClip->GetPlayLength()) : 0.0f;
+		Req.bActiveLooping = false;
+
+		Req.BlendAlpha = 0.0f;
+		AnimInst->SetPoseRequest(Req);
+		TestWorld.Tick(1.0f / 30.0f);
+		const uint32 EvalAtZero = AnimInst->GetEvaluationCount();
+		TestTrue(TEXT("Evaluate ran at BlendAlpha 0.0"), EvalAtZero > 0);
+		const FVector HandAtZero = bHasSeededDistinctPoses
+			? SkelComp->GetBoneTransform(FName(TEXT("hand_r")), RTS_Component).GetLocation()
+			: FVector::ZeroVector;
+
+		Req.BlendAlpha = 0.5f;
+		AnimInst->SetPoseRequest(Req);
+		TestWorld.Tick(1.0f / 30.0f);
+		const uint32 EvalAtHalf = AnimInst->GetEvaluationCount();
+		TestTrue(TEXT("Evaluate ran at BlendAlpha 0.5"), EvalAtHalf > EvalAtZero);
+		const FVector HandAtHalf = bHasSeededDistinctPoses
+			? SkelComp->GetBoneTransform(FName(TEXT("hand_r")), RTS_Component).GetLocation()
+			: FVector::ZeroVector;
+
+		Req.BlendAlpha = 1.0f;
+		AnimInst->SetPoseRequest(Req);
+		TestWorld.Tick(1.0f / 30.0f);
+		const uint32 EvalAtOne = AnimInst->GetEvaluationCount();
+		TestTrue(TEXT("Evaluate ran at BlendAlpha 1.0"), EvalAtOne > EvalAtHalf);
+		const FVector HandAtOne = bHasSeededDistinctPoses
+			? SkelComp->GetBoneTransform(FName(TEXT("hand_r")), RTS_Component).GetLocation()
+			: FVector::ZeroVector;
+
+		if (bHasSeededDistinctPoses)
+		{
+			TestTrue(
+				TEXT("SlashA active pose differs cleanly from Idle previous pose"),
+				FVector::Dist(HandAtZero, HandAtOne) > 5.0);
+			TestTrue(
+				TEXT("0.5 blend pose differs from 0.0 pose"),
+				FVector::Dist(HandAtZero, HandAtHalf) > 2.0);
+			TestTrue(
+				TEXT("0.5 blend pose differs from 1.0 pose"),
+				FVector::Dist(HandAtOne, HandAtHalf) > 2.0);
+		}
 	});
 }
 

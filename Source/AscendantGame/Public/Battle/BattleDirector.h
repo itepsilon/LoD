@@ -86,6 +86,14 @@ private:
 		float RemainingSeconds = 0.0f;
 	};
 
+	struct FPendingStrikeReturn
+	{
+		int32 CombatantIndex = INDEX_NONE;
+		float DelayRemaining = 0.0f;
+		float ReturnDuration = 0.3f;
+		bool bResetCameraToOverview = true;
+	};
+
 	bool StartBattleInternal(bool bForceFreshSeed);
 	void EnsureFlowBound();
 	void SpawnOrReuseStage();
@@ -120,4 +128,5 @@ private:
 
 	TArray<FText> CombatantNames;
 	TArray<FPendingHold> PendingHolds;
+	TOptional<FPendingStrikeReturn> PendingStrikeReturn;
 };
