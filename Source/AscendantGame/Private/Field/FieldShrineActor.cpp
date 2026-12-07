@@ -5,11 +5,13 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Field/FieldVisualHelpers.h"
+#include "Game/FieldPlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "UI/BattleText.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -203,8 +205,7 @@ void AFieldShrineActor::RefreshVisualIntensity()
 
 FText AFieldShrineActor::GetInteractPrompt() const
 {
-	// Wired to BattleText::Get(TEXT("Field_Prompt_Shrine")) in Task 4.
-	return NSLOCTEXT("AscendantField", "PromptShrine", "Rest & Manage Party at Sanctuary Shrine");
+	return BattleText::Get(TEXT("Field_Prompt_Shrine"));
 }
 
 bool AFieldShrineActor::CanInteract() const
@@ -219,6 +220,8 @@ FVector AFieldShrineActor::GetInteractLocation() const
 
 void AFieldShrineActor::ExecuteInteract(AFieldPlayerController* InController)
 {
-	// Connected to AFieldPlayerController::HandleShrineInteract(this) in Task 4.
-	(void)InController;
+	if (InController)
+	{
+		InController->HandleShrineInteract(this);
+	}
 }

@@ -4,8 +4,10 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Field/FieldVisualHelpers.h"
+#include "Game/FieldPlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "UI/BattleText.h"
 #include "UObject/ConstructorHelpers.h"
 
 AFieldReliquaryActor::AFieldReliquaryActor()
@@ -168,8 +170,7 @@ FText AFieldReliquaryActor::GetInteractPrompt() const
 	{
 		return FText::GetEmpty();
 	}
-	// Wired to BattleText::Get(TEXT("Field_Prompt_Reliquary")) in Task 4.
-	return NSLOCTEXT("AscendantField", "PromptReliquary", "Open Supply Reliquary");
+	return BattleText::Get(TEXT("Field_Prompt_Reliquary"));
 }
 
 bool AFieldReliquaryActor::CanInteract() const
@@ -184,6 +185,8 @@ FVector AFieldReliquaryActor::GetInteractLocation() const
 
 void AFieldReliquaryActor::ExecuteInteract(AFieldPlayerController* InController)
 {
-	// Connected to AFieldPlayerController::HandleReliquaryInteract(this) in Task 4.
-	(void)InController;
+	if (InController)
+	{
+		InController->HandleReliquaryInteract(this);
+	}
 }

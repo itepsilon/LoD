@@ -8,8 +8,10 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Field/FieldVisualHelpers.h"
+#include "Game/FieldPlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "UI/BattleText.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -527,13 +529,9 @@ FText AFieldGuardianActor::GetInteractPrompt() const
 	}
 	if (bUnlocked)
 	{
-		// Wired to BattleText::Format(TEXT("Field_Prompt_Guardian"), { DisplayName }) in Task 4.
-		return FText::Format(NSLOCTEXT("AscendantField", "PromptGuardian", "Challenge {0}"), DisplayName);
+		return BattleText::Format(TEXT("Field_Prompt_Guardian"), { DisplayName });
 	}
-	// Wired to BattleText::Format(TEXT("Field_Prompt_GuardianLocked"), { DisplayName }) in Task 4.
-	return FText::Format(
-		NSLOCTEXT("AscendantField", "PromptGuardianLocked", "{0} (Defeat earlier Sanctum Guardians first)"),
-		DisplayName);
+	return BattleText::Get(TEXT("Field_Prompt_GuardianLocked"));
 }
 
 bool AFieldGuardianActor::CanInteract() const
@@ -548,6 +546,8 @@ FVector AFieldGuardianActor::GetInteractLocation() const
 
 void AFieldGuardianActor::ExecuteInteract(AFieldPlayerController* InController)
 {
-	// Connected to AFieldPlayerController::HandleGuardianInteract(this) in Task 4.
-	(void)InController;
+	if (InController)
+	{
+		InController->HandleGuardianInteract(this);
+	}
 }
