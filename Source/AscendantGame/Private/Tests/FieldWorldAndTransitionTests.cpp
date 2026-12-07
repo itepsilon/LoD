@@ -1,3 +1,4 @@
+#include "Blueprint/WidgetTree.h"
 #include "Campaign/AscendantCampaignSubsystem.h"
 #include "Components/ProgressBar.h"
 #include "Data/BattleCampaignDefinitions.h"
@@ -18,7 +19,10 @@
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "Misc/AutomationTest.h"
+#include "Settings/AscendantUserSettings.h"
+#include "UI/BattleCalibrationWidget.h"
 #include "UI/BattleCampModel.h"
+#include "UI/BattleCommandMenuWidget.h"
 #include "UI/BattleOptionsModel.h"
 #include "UI/BattleText.h"
 #include "UI/FieldHUDWidget.h"
@@ -127,6 +131,48 @@ namespace
 		~FScopedFieldSaveGuard()
 		{
 			CleanAll();
+		}
+	};
+
+	struct FScopedFieldUserSettingsRestore
+	{
+		UAscendantUserSettings* Settings = nullptr;
+		float SavedLatencyMs = 0.0f;
+		bool bSavedTimingAssist = false;
+		bool bSavedAutoStrike = false;
+		int32 SavedMusicVolumePercent = UAscendantUserSettings::DefaultMusicVolumePercent;
+		int32 SavedSfxVolumePercent = UAscendantUserSettings::DefaultSfxVolumePercent;
+		bool bSavedAudioBeatGuide = true;
+		EAscendCinematicMode SavedAscendCinematicMode = EAscendCinematicMode::Full;
+
+		FScopedFieldUserSettingsRestore()
+			: Settings(UAscendantUserSettings::Get())
+		{
+			if (Settings)
+			{
+				SavedLatencyMs = Settings->GetInputLatencyOffsetMs();
+				bSavedTimingAssist = Settings->IsTimingAssistEnabled();
+				bSavedAutoStrike = Settings->IsAutoStrikeEnabled();
+				SavedMusicVolumePercent = Settings->GetMusicVolumePercent();
+				SavedSfxVolumePercent = Settings->GetSfxVolumePercent();
+				bSavedAudioBeatGuide = Settings->IsAudioBeatGuideEnabled();
+				SavedAscendCinematicMode = Settings->GetAscendCinematicMode();
+			}
+		}
+
+		~FScopedFieldUserSettingsRestore()
+		{
+			if (Settings)
+			{
+				Settings->SetInputLatencyOffsetMs(SavedLatencyMs);
+				Settings->SetTimingAssistEnabled(bSavedTimingAssist);
+				Settings->SetAutoStrikeEnabled(bSavedAutoStrike);
+				Settings->SetMusicVolumePercent(SavedMusicVolumePercent);
+				Settings->SetSfxVolumePercent(SavedSfxVolumePercent);
+				Settings->SetAudioBeatGuideEnabled(bSavedAudioBeatGuide);
+				Settings->SetAscendCinematicMode(SavedAscendCinematicMode);
+				Settings->SaveSettings();
+			}
 		}
 	};
 
@@ -357,16 +403,66 @@ void FFieldWorldLoopSpec::Define()
 		PC->HandleBack();
 		TestFalse(TEXT("Camp closed after Load"), PC->IsCampModalOpen());
 
-		// 5. Options modal open/close without RetreatToCamp on field
-		PC->OpenOptionsModal();
-		TestTrue(TEXT("Options modal opened"), PC->IsOptionsModalOpen());
-		TestFalse(TEXT("RetreatToCamp row disabled on field"), PC->GetOptionsModel().IsRowEnabled(static_cast<int32>(EBattleOptionRow::RetreatToCamp)));
-		const bool bInitialAssist = PC->GetOptionsModel().IsTimingAssistEnabled();
-		PC->HandleConfirm(); // Toggle Timing Assist
-		TestNotEqual(TEXT("Options confirm toggled Timing Assist"), PC->GetOptionsModel().IsTimingAssistEnabled(), bInitialAssist);
-		PC->HandleConfirm(); // Restore original setting
-		PC->HandleBack();
-		TestFalse(TEXT("Options modal closed cleanly"), PC->IsOptionsModalOpen());
+		// 5. Options modal open/close without RetreatToCamp on field & mouse Apply from Calibration
+		{
+			FScopedFieldUserSettingsRestore UserSettingsGuard;
+			PC->OpenOptionsModal();
+			TestTrue(TEXT("Options modal opened"), PC->IsOptionsModalOpen());
+			TestFalse(TEXT("RetreatToCamp row disabled on field"), PC->GetOptionsModel().IsRowEnabled(static_cast<int32>(EBattleOptionRow::RetreatToCamp)));
+			const bool bInitialAssist = PC->GetOptionsModel().IsTimingAssistEnabled();
+			PC->HandleConfirm(); // Toggle Timing Assist
+			TestNotEqual(TEXT("Options confirm toggled Timing Assist"), PC->GetOptionsModel().IsTimingAssistEnabled(), bInitialAssist);
+			PC->HandleConfirm(); // Restore original setting
+
+			// Navigate to Calibrate (row 7) and verify OnApplyClicked + ApplyButton apply latency and return to Options
+			PC->OnNavigate(0, 7);
+			TestEqual(TEXT("Selected Calibrate row"), PC->GetOptionsModel().GetSelectedRow(), EBattleOptionRow::Calibrate);
+			PC->HandleConfirm();
+			TestTrue(TEXT("Calibration modal opened from Field Options"), PC->IsCalibrationModalOpen());
+
+			if (UBattleCalibrationWidget* CalibWidget = PC->GetHUDWidget() ? PC->GetHUDWidget()->GetCalibrationWidget() : nullptr)
+			{
+				TestTrue(TEXT("Field Calibration OnApplyClicked delegate bound"), CalibWidget->OnApplyClicked.IsBound());
+
+				const double BaseClock = 100.0;
+				CalibWidget->StartCalibration(BaseClock);
+				for (int32 PulseIdx = 0; PulseIdx < 5; ++PulseIdx)
+				{
+					CalibWidget->RecordPress(BaseClock + CalibWidget->GetCalibration().PulseTime(PulseIdx) + 0.025);
+				}
+				CalibWidget->SetClock(BaseClock + CalibWidget->GetCalibration().TotalDuration());
+				TestTrue(TEXT("Field calibration completed with result"), CalibWidget->IsComplete() && CalibWidget->GetCalibration().HasResult());
+
+				if (UBattleClickButton* ApplyBtn = CalibWidget->WidgetTree ? CalibWidget->WidgetTree->FindWidget<UBattleClickButton>(TEXT("ApplyButton")) : nullptr)
+				{
+					ApplyBtn->OnClicked.Broadcast();
+				}
+				else
+				{
+					CalibWidget->OnApplyClicked.ExecuteIfBound();
+				}
+				TestFalse(TEXT("Calibration modal closed after mouse Apply"), PC->IsCalibrationModalOpen());
+				TestTrue(TEXT("Returned to Options modal after mouse Apply"), PC->IsOptionsModalOpen());
+				TestNearlyEqual(TEXT("Calibrated 25 ms applied to OptionsModel"), PC->GetOptionsModel().GetLatencyOffsetMs(), 25.0f, 0.5f);
+
+				// Also verify direct OnApplyClicked execution applies a new sample cleanly
+				PC->HandleConfirm();
+				TestTrue(TEXT("Re-entered Calibration modal"), PC->IsCalibrationModalOpen());
+				CalibWidget->StartCalibration(BaseClock);
+				for (int32 PulseIdx = 0; PulseIdx < 5; ++PulseIdx)
+				{
+					CalibWidget->RecordPress(BaseClock + CalibWidget->GetCalibration().PulseTime(PulseIdx) + 0.015);
+				}
+				CalibWidget->SetClock(BaseClock + CalibWidget->GetCalibration().TotalDuration());
+				CalibWidget->OnApplyClicked.ExecuteIfBound();
+				TestFalse(TEXT("Calibration modal closed after OnApplyClicked"), PC->IsCalibrationModalOpen());
+				TestTrue(TEXT("Returned to Options modal after OnApplyClicked"), PC->IsOptionsModalOpen());
+				TestNearlyEqual(TEXT("Calibrated 15 ms applied via OnApplyClicked"), PC->GetOptionsModel().GetLatencyOffsetMs(), 15.0f, 0.5f);
+			}
+
+			PC->HandleBack();
+			TestFalse(TEXT("Options modal closed cleanly"), PC->IsOptionsModalOpen());
+		}
 
 		// 6. Locked Guardian 1 cannot be engaged before OuterSteps is cleared
 		TestTrue(TEXT("Has 3 guardians"), FieldGM->GetGuardians().Num() == 3);

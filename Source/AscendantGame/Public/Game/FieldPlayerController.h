@@ -113,6 +113,7 @@ private:
 	void PlayUISound(EBattleSoundCue InCue);
 
 	void HandleCalibrationPulseCrossed(int32 InPulseIndex);
+	void HandleCalibrationApplyClicked();
 	void HandleOptionsIndexClicked(int32 InIndex);
 	void HandleCampTabClicked(int32 InTabIndex);
 	void HandleCampRowClicked(int32 InRowIndex);

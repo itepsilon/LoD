@@ -132,6 +132,7 @@ void AFieldPlayerController::EnsureHUD()
 	if (UBattleCalibrationWidget* CalibWidget = HUDWidget->GetCalibrationWidget())
 	{
 		CalibWidget->OnPulseCrossed.AddUObject(this, &AFieldPlayerController::HandleCalibrationPulseCrossed);
+		CalibWidget->OnApplyClicked.BindUObject(this, &AFieldPlayerController::HandleCalibrationApplyClicked);
 	}
 	if (UBattleCampWidget* CampWdg = HUDWidget->GetCampWidget())
 	{
@@ -308,6 +309,12 @@ void AFieldPlayerController::SyncArrivalFromGameMode()
 				}
 			}
 		}
+	}
+
+	if (const APawn* ControlledPawn = GetPawn())
+	{
+		PrevHeroLocation = ControlledPawn->GetActorLocation();
+		bHasPrevHeroLocation = true;
 	}
 
 	SyncFieldHudAndHeroState();
@@ -1231,6 +1238,14 @@ void AFieldPlayerController::HandleCalibrationPulseCrossed(int32 InPulseIndex)
 {
 	(void)InPulseIndex;
 	PlayUISound(EBattleSoundCue::CalibrationPulse);
+}
+
+void AFieldPlayerController::HandleCalibrationApplyClicked()
+{
+	if (ActiveModal == EActiveModal::Calibration)
+	{
+		HandleConfirm();
+	}
 }
 
 void AFieldPlayerController::HandleOptionsIndexClicked(int32 InIndex)
