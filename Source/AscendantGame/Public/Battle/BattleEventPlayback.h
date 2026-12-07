@@ -23,6 +23,8 @@ public:
 	/** Holds the current event. Returns INDEX_NONE when nothing is playing. */
 	int32 AcquireHold();
 	void ReleaseHold(int32 HoldId);      // unknown/stale ids are ignored
+	/** Satisfies the remaining minimum duration for the current event if it matches ExpectedType. */
+	void SkipCurrentMinDuration(EBattleEventType ExpectedType);
 
 	/** Removes and returns every queued (not yet started) event and finishes the current one. */
 	TArray<FBattleEvent> DrainQueued();

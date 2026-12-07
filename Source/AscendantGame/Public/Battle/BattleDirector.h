@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "Battle/BattleEventPacing.h"
 #include "Battle/BattleFlow.h"
+#include "Cinematics/BattleCinematicPlayer.h"
 #include "BattleDirector.generated.h"
 
 class UBattleEncounterDefinition;
@@ -69,8 +70,12 @@ public:
 	const FBattleSimulation& GetSimulation() const;
 	ABattleCombatantActor* GetCombatantActor(int32 CombatantIndex) const;
 	ABattleCameraRig* GetCameraRig() const;
+	ABattleArena* GetArena() const { return Arena; }
 	UBattleAudioPlayer* GetAudioPlayer() const { return AudioPlayer; }
 	UBattleVfxPlayer* GetVfxPlayer() const { return VfxPlayer; }
+	UBattleCinematicPlayer* GetCinematicPlayer() const { return CinematicPlayer; }
+	bool IsCinematicActive() const;
+	void SkipActiveCinematic();
 	void RefreshAudioSettings();
 	FText GetCombatantName(int32 CombatantIndex) const;
 	int32 AcquirePresentationHold();
@@ -78,6 +83,7 @@ public:
 
 	FOnBattlePresentEvent OnPresentEvent;
 	FOnBattleFlowStateChanged OnFlowStateChanged;
+	FOnBattleCinematicStateChanged OnCinematicStateChanged;
 
 protected:
 	virtual void Tick(float DeltaSeconds) override;
@@ -104,6 +110,8 @@ private:
 	void SpawnCombatantActors();
 	void HandleFlowEvent(const FBattleEvent& Event, bool bLive);
 	void HandleFlowStateChanged(EBattleFlowState NewState);
+	void HandleCinematicStateChanged(bool bInActive);
+	void RefreshArenaAscensionMood();
 	void RunAutoPlayStep();
 	FVector GetArenaCenterLocation() const;
 	FVector GetSideCenterLocation(EBattleSide Side) const;
@@ -129,6 +137,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBattleVfxPlayer> VfxPlayer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBattleCinematicPlayer> CinematicPlayer;
 
 	TArray<FText> CombatantNames;
 	TArray<FPendingHold> PendingHolds;

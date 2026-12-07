@@ -147,7 +147,7 @@ ABattleDirector* ABattlePlayerController::ResolveAndBindDirector()
 		{
 			if (ABattleCameraRig* Rig = FoundDirector->GetCameraRig())
 			{
-				if (GetViewTarget() != Rig)
+				if (!FoundDirector->IsCinematicActive() && GetViewTarget() != Rig)
 				{
 					SetViewTarget(Rig);
 				}
@@ -173,7 +173,10 @@ ABattleDirector* ABattlePlayerController::ResolveAndBindDirector()
 
 	if (ABattleCameraRig* Rig = FoundDirector->GetCameraRig())
 	{
-		SetViewTarget(Rig);
+		if (!FoundDirector->IsCinematicActive())
+		{
+			SetViewTarget(Rig);
+		}
 	}
 
 	HandleFlowStateChanged(FoundDirector->GetFlowState());
@@ -530,6 +533,13 @@ void ABattlePlayerController::HandleConfirm()
 {
 	ABattleDirector* ActiveDirector = ResolveAndBindDirector();
 
+	if (ActiveModal == EActiveModal::None && ActiveDirector && ActiveDirector->IsCinematicActive())
+	{
+		ActiveDirector->SkipActiveCinematic();
+		PlayUISound(EBattleSoundCue::MenuBack);
+		return;
+	}
+
 	if (ActiveModal == EActiveModal::Calibration)
 	{
 		UBattleCalibrationWidget* CalibWidget = HUDWidget ? HUDWidget->GetCalibrationWidget() : nullptr;
@@ -672,6 +682,13 @@ void ABattlePlayerController::HandleBack()
 	ABattleDirector* ActiveDirector = ResolveAndBindDirector();
 	if (!ActiveDirector)
 	{
+		return;
+	}
+
+	if (ActiveDirector->IsCinematicActive())
+	{
+		ActiveDirector->SkipActiveCinematic();
+		PlayUISound(EBattleSoundCue::MenuBack);
 		return;
 	}
 

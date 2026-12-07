@@ -19,7 +19,9 @@ class UBattlePopupLayerWidget;
 class UBattleResultsWidget;
 class UBattleTurnOrderWidget;
 class UBorder;
+class UCanvasPanel;
 class UOverlay;
+class UTextBlock;
 class UVerticalBox;
 
 /**
@@ -42,6 +44,8 @@ public:
 	void ShowOptions(const FBattleOptionsModel& Model);
 	void ShowCalibration(double NowSeconds);
 	void CloseModal();
+	void SetCinematicMode(bool bInActive);
+	bool IsLetterboxVisible() const { return bCinematicModeActive; }
 
 	UBattleCommandMenuWidget* GetCommandMenu() const { return CommandMenu; }
 	UBattleOptionsWidget* GetOptionsWidget() const { return OptionsWidget; }
@@ -71,8 +75,10 @@ private:
 	TWeakObjectPtr<ABattleDirector> BoundDirector;
 	FDelegateHandle PresentEventHandle;
 	FDelegateHandle FlowStateHandle;
+	FDelegateHandle CinematicStateHandle;
 	int32 CurrentDialHits = 0;
 	int32 CurrentDialMaxPresses = 0;
+	bool bCinematicModeActive = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBattleTurnOrderWidget> TurnOrderWidget;
@@ -106,6 +112,18 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBattleDialWidget> DialWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCanvasPanel> LetterboxLayer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> LetterboxTopBar;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> LetterboxBottomBar;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> LetterboxSkipHintText;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UOverlay> ModalLayer;

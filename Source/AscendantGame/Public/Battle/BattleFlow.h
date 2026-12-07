@@ -49,6 +49,7 @@ public:
 
 	int32 AcquireHold();
 	void ReleaseHold(int32 HoldId);
+	void SkipCurrentEventDuration(EBattleEventType ExpectedType);
 
 	EBattleFlowState GetState() const;
 	const FBattleSimulation& GetSimulation() const;

@@ -103,11 +103,24 @@ bool ABattleDirector::StartBattleInternal(bool bForceFreshSeed)
 	{
 		VfxPlayer = NewObject<UBattleVfxPlayer>(this);
 	}
+	if (!CinematicPlayer)
+	{
+		CinematicPlayer = NewObject<UBattleCinematicPlayer>(this);
+		CinematicPlayer->OnCinematicStateChanged.AddUObject(this, &ABattleDirector::HandleCinematicStateChanged);
+	}
+	CinematicPlayer->Shutdown();
 	VfxPlayer->Shutdown(CombatantActors);
+
+	if (Arena)
+	{
+		Arena->SetArenaTheme(Encounter->ResolveArenaTheme());
+		Arena->SetAscensionMood(false, FLinearColor::White);
+	}
 
 	SpawnCombatantActors();
 	AudioPlayer->InitializeForEncounter(World, Encounter);
 	VfxPlayer->InitializeForEncounter(World, Encounter);
+	CinematicPlayer->InitializeForEncounter(World, Encounter);
 
 	TArray<FString> StartErrors;
 	const ECommandResult StartResult = Flow.Begin(Setup, &StartErrors);
@@ -115,6 +128,7 @@ bool ABattleDirector::StartBattleInternal(bool bForceFreshSeed)
 	{
 		AudioPlayer->Shutdown();
 		VfxPlayer->Shutdown(CombatantActors);
+		CinematicPlayer->Shutdown();
 		for (const FString& Error : StartErrors)
 		{
 			UE_LOG(LogAscendant, Error, TEXT("ABattleDirector::StartBattle core error: %s"), *Error);
@@ -328,6 +342,19 @@ ABattleCameraRig* ABattleDirector::GetCameraRig() const
 	return CameraRig;
 }
 
+bool ABattleDirector::IsCinematicActive() const
+{
+	return CinematicPlayer != nullptr && CinematicPlayer->IsCinematicActive();
+}
+
+void ABattleDirector::SkipActiveCinematic()
+{
+	if (CinematicPlayer)
+	{
+		CinematicPlayer->SkipActiveCinematic();
+	}
+}
+
 void ABattleDirector::RefreshAudioSettings()
 {
 	if (AudioPlayer)
@@ -354,6 +381,14 @@ void ABattleDirector::ReleasePresentationHold(int32 HoldId)
 void ABattleDirector::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	const float UndilatedDelta = (GetWorld() != nullptr && GetWorld()->GetDeltaSeconds() > 0.0f)
+		? GetWorld()->GetDeltaSeconds()
+		: DeltaSeconds;
+	if (CinematicPlayer)
+	{
+		CinematicPlayer->TickCinematic(UndilatedDelta);
+	}
 
 	for (int32 HoldIdx = PendingHolds.Num() - 1; HoldIdx >= 0; --HoldIdx)
 	{
@@ -416,6 +451,10 @@ void ABattleDirector::Tick(float DeltaSeconds)
 
 void ABattleDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (CinematicPlayer)
+	{
+		CinematicPlayer->Shutdown();
+	}
 	if (AudioPlayer)
 	{
 		AudioPlayer->Shutdown();
@@ -446,6 +485,7 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 			CameraRig->SetShot(EBattleShot::Overview, ArenaCenter, ArenaCenter);
 			CameraRig->SnapToShot();
 		}
+		RefreshArenaAscensionMood();
 		break;
 
 	case EBattleEventType::TurnStarted:
@@ -640,17 +680,15 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 					GetOpposingSideCenterLocation(SourceActor->GetSide()));
 			}
 		}
+		if (CinematicPlayer)
 		{
-			const float HoldDuration = FMath::Min(1.2f, Pacing.Ascended);
-			if (HoldDuration > 0.0f)
-			{
-				const int32 HoldId = AcquirePresentationHold();
-				if (HoldId != INDEX_NONE)
-				{
-					PendingHolds.Add(FPendingHold{ HoldId, HoldDuration });
-				}
-			}
+			CinematicPlayer->StartAscendCinematic(
+				*this,
+				Event.Source,
+				FTransform(SourceActor ? SourceActor->GetHomeLocation() : FVector::ZeroVector),
+				SourceActor ? SourceActor->GetBaseTint() : FLinearColor::White);
 		}
+		RefreshArenaAscensionMood();
 		break;
 
 	case EBattleEventType::AscensionEnded:
@@ -658,6 +696,7 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 		{
 			SourceActor->SetAscended(false);
 		}
+		RefreshArenaAscensionMood();
 		break;
 
 	case EBattleEventType::CombatantDefeated:
@@ -665,6 +704,7 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 		{
 			TargetActor->PlayDefeat();
 		}
+		RefreshArenaAscensionMood();
 		break;
 
 	case EBattleEventType::ChainStrikeEnded:
@@ -719,6 +759,7 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 		{
 			CameraRig->SetShot(EBattleShot::Victory, VictorySubject, ArenaCenter);
 		}
+		RefreshArenaAscensionMood();
 		break;
 	}
 
@@ -728,6 +769,7 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 		{
 			CameraRig->SetShot(EBattleShot::Overview, ArenaCenter, ArenaCenter);
 		}
+		RefreshArenaAscensionMood();
 		break;
 
 	default:
@@ -749,6 +791,49 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 void ABattleDirector::HandleFlowStateChanged(EBattleFlowState NewState)
 {
 	OnFlowStateChanged.Broadcast(NewState);
+}
+
+void ABattleDirector::HandleCinematicStateChanged(bool bInActive)
+{
+	if (!bInActive)
+	{
+		Flow.SkipCurrentEventDuration(EBattleEventType::Ascended);
+	}
+	RefreshArenaAscensionMood();
+	OnCinematicStateChanged.Broadcast(bInActive);
+}
+
+void ABattleDirector::RefreshArenaAscensionMood()
+{
+	if (!Arena)
+	{
+		return;
+	}
+
+	const FBattleSimulation& Sim = GetSimulation();
+	if (Sim.GetPhase() != EBattlePhase::NotStarted)
+	{
+		for (int32 Idx = 0; Idx < Sim.NumCombatants(); ++Idx)
+		{
+			const FCombatantState& State = Sim.GetCombatant(Idx);
+			if (State.Setup.Side == EBattleSide::Party && State.IsAlive() && State.IsAscended())
+			{
+				const ABattleCombatantActor* Actor = GetCombatantActor(Idx);
+				Arena->SetAscensionMood(true, Actor ? Actor->GetBaseTint() : FLinearColor::White);
+				return;
+			}
+		}
+	}
+
+	if (IsCinematicActive())
+	{
+		const int32 ActiveIdx = Sim.GetActiveCombatant();
+		const ABattleCombatantActor* ActiveActor = GetCombatantActor(ActiveIdx);
+		Arena->SetAscensionMood(true, ActiveActor ? ActiveActor->GetBaseTint() : FLinearColor::White);
+		return;
+	}
+
+	Arena->SetAscensionMood(false, FLinearColor::White);
 }
 
 void ABattleDirector::RunAutoPlayStep()

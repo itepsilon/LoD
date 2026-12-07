@@ -2,10 +2,12 @@
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Components/Border.h"
+#include "Components/BorderSlot.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "HAL/PlatformTime.h"
@@ -179,6 +181,45 @@ void UBattleHUDWidget::NativeOnInitialized()
 		DialSlot->SetPadding(FMargin(0.0f, 120.0f, 0.0f, 0.0f));
 	}
 
+	// Cinematic letterbox layer (ZOrder 45: above battle HUD & prompts, below modal dialogs)
+	LetterboxLayer = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("LetterboxLayer"));
+	LetterboxLayer->SetVisibility(ESlateVisibility::Collapsed);
+	FillCanvasLayer(*RootCanvas, LetterboxLayer, 45);
+
+	const FLinearColor LetterboxColor(0.0f, 0.0f, 0.0f, 0.96f);
+	LetterboxTopBar = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("LetterboxTopBar"));
+	LetterboxTopBar->SetBrush(FSlateColorBrush(LetterboxColor));
+	LetterboxTopBar->SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (UCanvasPanelSlot* TopSlot = LetterboxLayer->AddChildToCanvas(LetterboxTopBar))
+	{
+		TopSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 0.0f));
+		TopSlot->SetAlignment(FVector2D(0.0f, 0.0f));
+		TopSlot->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, 96.0f));
+	}
+
+	LetterboxBottomBar = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("LetterboxBottomBar"));
+	LetterboxBottomBar->SetBrush(FSlateColorBrush(LetterboxColor));
+	LetterboxBottomBar->SetPadding(FMargin(36.0f, 0.0f));
+	LetterboxBottomBar->SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (UCanvasPanelSlot* BottomSlot = LetterboxLayer->AddChildToCanvas(LetterboxBottomBar))
+	{
+		BottomSlot->SetAnchors(FAnchors(0.0f, 1.0f, 1.0f, 1.0f));
+		BottomSlot->SetAlignment(FVector2D(0.0f, 1.0f));
+		BottomSlot->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, 96.0f));
+	}
+
+	LetterboxSkipHintText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("LetterboxSkipHintText"));
+	LetterboxSkipHintText->SetFont(BattleUIStyle::Font(BattleUIStyle::FontSizeBody, false));
+	LetterboxSkipHintText->SetColorAndOpacity(FSlateColor(BattleUIStyle::MutedTextColor()));
+	LetterboxSkipHintText->SetJustification(ETextJustify::Right);
+	LetterboxSkipHintText->SetText(BattleText::Get(TEXT("Hint_SkipCinematic")));
+	LetterboxBottomBar->SetContent(LetterboxSkipHintText);
+	if (UBorderSlot* HintSlot = Cast<UBorderSlot>(LetterboxSkipHintText->Slot))
+	{
+		HintSlot->SetHorizontalAlignment(HAlign_Right);
+		HintSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
 	// Topmost modal layer (results / options / calibration)
 	ModalLayer = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("ModalLayer"));
 	ModalLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
@@ -244,6 +285,8 @@ void UBattleHUDWidget::BindDirector(ABattleDirector* InDirector)
 	BoundDirector = InDirector;
 	PresentEventHandle = InDirector->OnPresentEvent.AddUObject(this, &UBattleHUDWidget::HandlePresentEvent);
 	FlowStateHandle = InDirector->OnFlowStateChanged.AddUObject(this, &UBattleHUDWidget::HandleFlowStateChanged);
+	CinematicStateHandle = InDirector->OnCinematicStateChanged.AddUObject(this, &UBattleHUDWidget::SetCinematicMode);
+	SetCinematicMode(InDirector->IsCinematicActive());
 	RefreshAll();
 	UpdateStrikePrompts();
 }
@@ -260,12 +303,18 @@ void UBattleHUDWidget::UnbindDirector()
 		{
 			BoundDirector->OnFlowStateChanged.Remove(FlowStateHandle);
 		}
+		if (CinematicStateHandle.IsValid())
+		{
+			BoundDirector->OnCinematicStateChanged.Remove(CinematicStateHandle);
+		}
 	}
 	PresentEventHandle.Reset();
 	FlowStateHandle.Reset();
+	CinematicStateHandle.Reset();
 	BoundDirector.Reset();
 	CurrentDialHits = 0;
 	CurrentDialMaxPresses = 0;
+	SetCinematicMode(false);
 }
 
 void UBattleHUDWidget::HandlePresentEvent(const FBattleEvent& Event, bool bLive)
@@ -578,6 +627,39 @@ void UBattleHUDWidget::CloseModal()
 	if (ResultsWidget)
 	{
 		ResultsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
+void UBattleHUDWidget::SetCinematicMode(bool bInActive)
+{
+	bCinematicModeActive = bInActive;
+	if (LetterboxLayer)
+	{
+		LetterboxLayer->SetVisibility(bInActive ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (TurnOrderWidget)
+	{
+		TurnOrderWidget->SetVisibility(bInActive ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
+	if (PartyStatusBox)
+	{
+		PartyStatusBox->SetVisibility(bInActive ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
+	if (EnemyStatusBox)
+	{
+		EnemyStatusBox->SetVisibility(bInActive ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
+	if (PopupLayer)
+	{
+		PopupLayer->SetVisibility(bInActive ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+	}
+	if (bInActive)
+	{
+		HideCommandMenu();
+	}
+	else
+	{
+		RefreshAll();
 	}
 }
 
