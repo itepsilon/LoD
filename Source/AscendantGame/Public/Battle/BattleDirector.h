@@ -34,6 +34,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Battle")
 	bool bAutoPlay = false;
 
+	/** Allows Ascension Sequencer cinematics even when bAutoPlay is true (used by verification tests). */
+	UPROPERTY(EditAnywhere, Category="Cinematics")
+	bool bAllowCinematicsInAutoPlay = false;
+
 	/** >= 0 overrides the encounter seed. */
 	UPROPERTY(EditAnywhere, Category="Battle")
 	int32 SeedOverride = INDEX_NONE;
