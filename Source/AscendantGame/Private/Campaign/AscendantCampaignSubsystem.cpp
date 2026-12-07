@@ -380,6 +380,11 @@ bool UAscendantCampaignSubsystem::IsEncounterIndexUnlocked(int32 InEncounterInde
 	return FBattleProgression::IsEncounterUnlocked(State, EncounterSpecs, InEncounterIndex);
 }
 
+bool UAscendantCampaignSubsystem::IsCampaignCleared() const
+{
+	return ActiveCampaignDef != nullptr && FBattleProgression::IsCampaignCleared(State, EncounterSpecs);
+}
+
 bool UAscendantCampaignSubsystem::BeginFieldEncounter(
 	int32 InEncounterIndex,
 	FName InGuardianId,
@@ -560,6 +565,7 @@ void UAscendantCampaignSubsystem::RecordBattleVictory(
 		OutSummary,
 		GearCatalog,
 		FirstClearGearDrops);
+	OutSummary.bCampaignCleared = IsCampaignCleared();
 }
 
 bool UAscendantCampaignSubsystem::SaveToSlot(int32 InSlotIndex)
@@ -648,6 +654,7 @@ FAscendantSaveSlotSummary UAscendantCampaignSubsystem::GetSlotSummary(int32 InSl
 		{
 			Summary.ActiveEncounterName = ActiveCampaignDef->Encounters[CandidateState.ActiveEncounterIndex].DisplayName;
 		}
+		Summary.bCampaignCleared = FBattleProgression::IsCampaignCleared(CandidateState, EncounterSpecs);
 	}
 
 	Summary.bOccupied = true;

@@ -32,6 +32,9 @@ struct ASCENDANTGAME_API FAscendantSaveSlotSummary
 
 	UPROPERTY(BlueprintReadOnly, Category="Campaign|Save")
 	FText ActiveEncounterName;
+
+	UPROPERTY(BlueprintReadOnly, Category="Campaign|Save")
+	bool bCampaignCleared = false;
 };
 
 USTRUCT(BlueprintType)
@@ -130,6 +133,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Campaign|Field")
 	bool IsEncounterIndexUnlocked(int32 InEncounterIndex) const;
+
+	UFUNCTION(BlueprintPure, Category="Campaign")
+	bool IsCampaignCleared() const;
 
 	UFUNCTION(BlueprintCallable, Category="Campaign|Field")
 	bool BeginFieldEncounter(

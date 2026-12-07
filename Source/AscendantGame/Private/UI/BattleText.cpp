@@ -211,7 +211,17 @@ const TArray<const TCHAR*>& BattleText::AllKeys()
 		TEXT("Passive_SpiritSurge"),
 		TEXT("Passive_SpellFocus"),
 		TEXT("Popup_StatusImmune"),
-		TEXT("Victory_GearDrop")
+		TEXT("Victory_GearDrop"),
+		TEXT("Boss_PhaseLabel"),
+		TEXT("Boss_JudgmentWarning"),
+		TEXT("Popup_BossPhaseShift"),
+		TEXT("Popup_BossWindup"),
+		TEXT("Popup_BossJudgment"),
+		TEXT("Victory_CampaignClearTitle"),
+		TEXT("Victory_CampaignClearSubtitle"),
+		TEXT("Camp_CampaignClearBadge"),
+		TEXT("Camp_SlotClearedTag"),
+		TEXT("Field_Threat_Pacified")
 	};
 	return Keys;
 }
