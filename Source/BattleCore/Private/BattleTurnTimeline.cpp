@@ -26,6 +26,14 @@ void FBattleTurnTimeline::SetAlive(int32 Index, bool bAlive)
 	}
 }
 
+void FBattleTurnTimeline::SetSpeed(int32 Index, int32 NewSpeed)
+{
+	if (Entries.IsValidIndex(Index))
+	{
+		Entries[Index].Speed = FMath::Max(1, NewSpeed);
+	}
+}
+
 int32 FBattleTurnTimeline::AdvanceToNextTurn()
 {
 	const bool bAnyAlive = Entries.ContainsByPredicate([](const FEntry& Candidate) { return Candidate.bAlive; });

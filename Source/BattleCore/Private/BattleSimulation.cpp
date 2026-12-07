@@ -1,4 +1,5 @@
 #include "BattleSimulation.h"
+#include "BattleElements.h"
 #include "BattleSetupValidator.h"
 #include "BattleDamage.h"
 #include "BattleEnemyBrain.h"
@@ -41,8 +42,12 @@ ECommandResult FBattleSimulation::Start(const FBattleSetup& Setup, TArray<FStrin
 		State.HP = (CombatantSetup.Side == EBattleSide::Party && CombatantSetup.InitialHP != INDEX_NONE)
 			? CombatantSetup.InitialHP
 			: CombatantSetup.Stats.MaxHP;
+		State.MP = (CombatantSetup.Side == EBattleSide::Party)
+			? (CombatantSetup.InitialMP != INDEX_NONE ? CombatantSetup.InitialMP : CombatantSetup.Stats.MaxMP)
+			: 0;
 		State.Spirit = (CombatantSetup.Side == EBattleSide::Party) ? CombatantSetup.InitialSpirit : 0;
 		State.ChainStrikeCompletions = CombatantSetup.ChainStrikeCompletions;
+		State.ActiveStatuses.Reset();
 		Timeline.AddCombatant(CombatantSetup.Stats.Speed, CombatantSetup.Side == EBattleSide::Party);
 	}
 
@@ -137,6 +142,8 @@ bool FBattleSimulation::CanUseItemOnTarget(int32 InSlotIndex, int32 InTargetInde
 		return Target.IsAlive() && !Target.IsAscended() && Target.Spirit < BattleRules::MaxSpirit;
 	case EBattleItemEffect::ReviveAlly:
 		return !Target.IsAlive();
+	case EBattleItemEffect::RestoreMP:
+		return Target.IsAlive() && Target.Setup.Stats.MaxMP > 0 && Target.MP < Target.Setup.Stats.MaxMP;
 	case EBattleItemEffect::PartyHealHP:
 		return false;
 	}
@@ -174,6 +181,100 @@ bool FBattleSimulation::HasAnyUsableItem() const
 		}
 	}
 	return false;
+}
+
+bool FBattleSimulation::CanCastSpell(int32 InSpellIndex, int32 InTargetIndex) const
+{
+	if (Phase != EBattlePhase::AwaitingCommand || !Combatants.IsValidIndex(Active))
+	{
+		return false;
+	}
+	const FCombatantState& Hero = Combatants[Active];
+	if (Hero.Setup.Side != EBattleSide::Party || !Hero.IsAlive() || !Hero.IsAscended())
+	{
+		return false;
+	}
+	if (!Hero.Setup.Spells.IsValidIndex(InSpellIndex))
+	{
+		return false;
+	}
+	const FBattleSpellSpec& Spell = Hero.Setup.Spells[InSpellIndex];
+	if (Hero.MP < Spell.MPCost)
+	{
+		return false;
+	}
+
+	switch (Spell.Target)
+	{
+	case EBattleSpellTarget::SingleEnemy:
+		if (InTargetIndex == INDEX_NONE)
+		{
+			return !LivingIndices(EBattleSide::Enemy).IsEmpty();
+		}
+		return Combatants.IsValidIndex(InTargetIndex)
+			&& Combatants[InTargetIndex].Setup.Side == EBattleSide::Enemy
+			&& Combatants[InTargetIndex].IsAlive();
+	case EBattleSpellTarget::AllEnemies:
+		if (InTargetIndex != INDEX_NONE
+			&& (!Combatants.IsValidIndex(InTargetIndex)
+				|| Combatants[InTargetIndex].Setup.Side != EBattleSide::Enemy
+				|| !Combatants[InTargetIndex].IsAlive()))
+		{
+			return false;
+		}
+		return !LivingIndices(EBattleSide::Enemy).IsEmpty();
+	case EBattleSpellTarget::SingleAlly:
+		if (InTargetIndex == INDEX_NONE)
+		{
+			return !LivingIndices(EBattleSide::Party).IsEmpty();
+		}
+		return Combatants.IsValidIndex(InTargetIndex)
+			&& Combatants[InTargetIndex].Setup.Side == EBattleSide::Party
+			&& Combatants[InTargetIndex].IsAlive();
+	case EBattleSpellTarget::AllAllies:
+		if (InTargetIndex != INDEX_NONE
+			&& (!Combatants.IsValidIndex(InTargetIndex)
+				|| Combatants[InTargetIndex].Setup.Side != EBattleSide::Party
+				|| !Combatants[InTargetIndex].IsAlive()))
+		{
+			return false;
+		}
+		return !LivingIndices(EBattleSide::Party).IsEmpty();
+	}
+	return false;
+}
+
+bool FBattleSimulation::HasAnyCastableSpell() const
+{
+	if (Phase != EBattlePhase::AwaitingCommand || !Combatants.IsValidIndex(Active))
+	{
+		return false;
+	}
+	const FCombatantState& Hero = Combatants[Active];
+	if (Hero.Setup.Side != EBattleSide::Party || !Hero.IsAlive() || !Hero.IsAscended())
+	{
+		return false;
+	}
+	for (int32 SpellIdx = 0; SpellIdx < Hero.Setup.Spells.Num(); ++SpellIdx)
+	{
+		if (CanCastSpell(SpellIdx, INDEX_NONE))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+int32 FBattleSimulation::EffectiveSpeed(int32 Index) const
+{
+	check(Combatants.IsValidIndex(Index));
+	const FCombatantState& Combatant = Combatants[Index];
+	const int32 BaseSpeed = Combatant.Setup.Stats.Speed;
+	if (Combatant.HasStatus(EBattleStatus::Haste))
+	{
+		return FMath::Max(1, FMath::RoundToInt(static_cast<float>(BaseSpeed) * BattleRules::HasteSpeedMultiplier));
+	}
+	return FMath::Max(1, BaseSpeed);
 }
 
 ECommandResult FBattleSimulation::UpdateAccessibility(double InputLatencyOffset, bool bTimingAssist, bool bAutoStrike)
@@ -429,6 +530,137 @@ ECommandResult FBattleSimulation::UseItem(int32 InSlotIndex, int32 InTargetIndex
 			}
 		}
 		break;
+	case EBattleItemEffect::RestoreMP:
+	{
+		FCombatantState& TargetState = Combatants[InTargetIndex];
+		const int32 Restored = FMath::Min(Spec.Potency, TargetState.Setup.Stats.MaxMP - TargetState.MP);
+		TargetState.MP += Restored;
+		if (Restored > 0)
+		{
+			Emit(EBattleEventType::MPChanged, InTargetIndex, INDEX_NONE, TargetState.MP);
+		}
+		break;
+	}
+	}
+
+	EndPartyTurn(true);
+	return ECommandResult::Ok;
+}
+
+ECommandResult FBattleSimulation::CastSpell(int32 InSpellIndex, int32 InTargetIndex)
+{
+	if (Phase != EBattlePhase::AwaitingCommand)
+	{
+		return ECommandResult::WrongPhase;
+	}
+	FCombatantState& Hero = Combatants[Active];
+	if (!Hero.IsAscended())
+	{
+		return ECommandResult::NotAscended;
+	}
+	if (!Hero.Setup.Spells.IsValidIndex(InSpellIndex))
+	{
+		return ECommandResult::InvalidSpell;
+	}
+	const FBattleSpellSpec Spell = Hero.Setup.Spells[InSpellIndex];
+	if (Hero.MP < Spell.MPCost)
+	{
+		return ECommandResult::InsufficientMP;
+	}
+
+	TArray<int32> Targets;
+	int32 EventTarget = INDEX_NONE;
+	switch (Spell.Target)
+	{
+	case EBattleSpellTarget::SingleEnemy:
+		if (!Combatants.IsValidIndex(InTargetIndex)
+			|| Combatants[InTargetIndex].Setup.Side != EBattleSide::Enemy
+			|| !Combatants[InTargetIndex].IsAlive())
+		{
+			return ECommandResult::InvalidTarget;
+		}
+		Targets.Add(InTargetIndex);
+		EventTarget = InTargetIndex;
+		break;
+	case EBattleSpellTarget::AllEnemies:
+		if (InTargetIndex != INDEX_NONE
+			&& (!Combatants.IsValidIndex(InTargetIndex)
+				|| Combatants[InTargetIndex].Setup.Side != EBattleSide::Enemy
+				|| !Combatants[InTargetIndex].IsAlive()))
+		{
+			return ECommandResult::InvalidTarget;
+		}
+		Targets = LivingIndices(EBattleSide::Enemy);
+		if (Targets.IsEmpty())
+		{
+			return ECommandResult::InvalidTarget;
+		}
+		break;
+	case EBattleSpellTarget::SingleAlly:
+		if (!Combatants.IsValidIndex(InTargetIndex)
+			|| Combatants[InTargetIndex].Setup.Side != EBattleSide::Party
+			|| !Combatants[InTargetIndex].IsAlive())
+		{
+			return ECommandResult::InvalidTarget;
+		}
+		Targets.Add(InTargetIndex);
+		EventTarget = InTargetIndex;
+		break;
+	case EBattleSpellTarget::AllAllies:
+		if (InTargetIndex != INDEX_NONE
+			&& (!Combatants.IsValidIndex(InTargetIndex)
+				|| Combatants[InTargetIndex].Setup.Side != EBattleSide::Party
+				|| !Combatants[InTargetIndex].IsAlive()))
+		{
+			return ECommandResult::InvalidTarget;
+		}
+		Targets = LivingIndices(EBattleSide::Party);
+		if (Targets.IsEmpty())
+		{
+			return ECommandResult::InvalidTarget;
+		}
+		break;
+	}
+
+	Hero.MP -= Spell.MPCost;
+	Emit(EBattleEventType::MPChanged, Active, INDEX_NONE, Hero.MP);
+
+	FBattleEvent& CastEvent = Emit(EBattleEventType::SpellCast, Active, EventTarget, Spell.MPCost);
+	CastEvent.Index = InSpellIndex;
+	CastEvent.Element = Spell.Element;
+
+	for (const int32 TargetIdx : Targets)
+	{
+		if (!Combatants[TargetIdx].IsAlive())
+		{
+			continue;
+		}
+		if (Spell.DamageMultiplier > 0.0f)
+		{
+			EAffinityResult Affinity = EAffinityResult::Neutral;
+			const int32 Damage = ComputeDamage(
+				Active,
+				TargetIdx,
+				Spell.DamageMultiplier,
+				BattleRules::GoodQualityMultiplier,
+				Spell.Element,
+				&Affinity);
+			ApplyDamage(Active, TargetIdx, Damage, Spell.Element, Affinity);
+		}
+		if (Spell.HealAmount > 0 && Combatants[TargetIdx].IsAlive())
+		{
+			FCombatantState& Recipient = Combatants[TargetIdx];
+			const int32 Restored = FMath::Min(Spell.HealAmount, Recipient.Setup.Stats.MaxHP - Recipient.HP);
+			Recipient.HP += Restored;
+			if (Restored > 0)
+			{
+				Emit(EBattleEventType::Healed, Active, TargetIdx, Restored);
+			}
+		}
+		if (Spell.InflictStatus != EBattleStatus::None && Combatants[TargetIdx].IsAlive())
+		{
+			ApplyStatus(Active, TargetIdx, Spell.InflictStatus, Spell.StatusTurns);
+		}
 	}
 
 	EndPartyTurn(true);
@@ -496,16 +728,45 @@ int32 FBattleSimulation::EffectiveDefense(int32 Index) const
 	{
 		Value *= BattleRules::AscensionStatMultiplier;
 	}
+	if (Combatant.HasStatus(EBattleStatus::Sunder))
+	{
+		Value *= BattleRules::SunderDefenseMultiplier;
+	}
 	return FMath::RoundToInt(Value);
 }
 
-int32 FBattleSimulation::ComputeDamage(int32 Source, int32 Target, float MoveMultiplier, float QualityMultiplier)
+int32 FBattleSimulation::ComputeDamage(
+	int32 Source,
+	int32 Target,
+	float MoveMultiplier,
+	float QualityMultiplier,
+	EBattleElement AttackElement,
+	EAffinityResult* OutAffinity)
 {
-	return FBattleDamage::Compute(EffectiveAttack(Source), EffectiveDefense(Target), MoveMultiplier, QualityMultiplier,
+	const EAffinityResult Affinity = FBattleElements::EvaluateAffinity(AttackElement, Combatants[Target].Setup.Element);
+	if (OutAffinity)
+	{
+		*OutAffinity = Affinity;
+	}
+	int32 BaseDamage = FBattleDamage::Compute(
+		EffectiveAttack(Source),
+		EffectiveDefense(Target),
+		MoveMultiplier,
+		QualityMultiplier,
 		FBattleDamage::RollVariance(Stream));
+	if (AttackElement != EBattleElement::None)
+	{
+		BaseDamage = FMath::Max(1, FMath::RoundToInt(static_cast<float>(BaseDamage) * FBattleElements::AffinityMultiplier(Affinity)));
+	}
+	return BaseDamage;
 }
 
-void FBattleSimulation::ApplyDamage(int32 Source, int32 Target, int32 Amount)
+void FBattleSimulation::ApplyDamage(
+	int32 Source,
+	int32 Target,
+	int32 Amount,
+	EBattleElement Element,
+	EAffinityResult Affinity)
 {
 	FCombatantState& Victim = Combatants[Target];
 	if (!Victim.IsAlive())
@@ -516,14 +777,22 @@ void FBattleSimulation::ApplyDamage(int32 Source, int32 Target, int32 Amount)
 	int32 FinalAmount = Amount;
 	if (Victim.bDefending)
 	{
-		FinalAmount = FMath::Max(1, FMath::RoundToInt(static_cast<float>(Amount) * BattleRules::DefendDamageMultiplier));
+		FinalAmount = FMath::Max(1, FMath::RoundToInt(static_cast<float>(FinalAmount) * BattleRules::DefendDamageMultiplier));
+	}
+	if (Victim.HasStatus(EBattleStatus::Barrier))
+	{
+		FinalAmount = FMath::Max(1, FMath::RoundToInt(static_cast<float>(FinalAmount) * BattleRules::BarrierDamageMultiplier));
 	}
 	Victim.HP = FMath::Max(0, Victim.HP - FinalAmount);
-	Emit(EBattleEventType::DamageDealt, Source, Target, FinalAmount);
+	FBattleEvent& DamageEvent = Emit(EBattleEventType::DamageDealt, Source, Target, FinalAmount);
+	DamageEvent.Element = Element;
+	DamageEvent.Affinity = Affinity;
 
 	if (!Victim.IsAlive())
 	{
 		Timeline.SetAlive(Target, false);
+		Victim.ActiveStatuses.Reset();
+		Timeline.SetSpeed(Target, EffectiveSpeed(Target));
 		Emit(EBattleEventType::CombatantDefeated, Source, Target);
 		if (Victim.IsAscended())
 		{
@@ -534,6 +803,74 @@ void FBattleSimulation::ApplyDamage(int32 Source, int32 Target, int32 Amount)
 		{
 			Victim.BuffTurnsRemaining = 0;
 			Emit(EBattleEventType::EnemyBuffEnded, Target);
+		}
+	}
+}
+
+void FBattleSimulation::ApplyStatus(int32 SourceIndex, int32 TargetIndex, EBattleStatus InStatus, int32 InTurns)
+{
+	if (InStatus == EBattleStatus::None || InTurns <= 0 || !Combatants.IsValidIndex(TargetIndex))
+	{
+		return;
+	}
+	FCombatantState& Target = Combatants[TargetIndex];
+	if (!Target.IsAlive())
+	{
+		return;
+	}
+
+	const bool bSkipNext = (TargetIndex == Active);
+	FActiveStatus* Existing = Target.ActiveStatuses.FindByPredicate(
+		[InStatus](const FActiveStatus& Entry) { return Entry.Type == InStatus; });
+	if (Existing)
+	{
+		Existing->TurnsRemaining = FMath::Max(Existing->TurnsRemaining, InTurns);
+		Existing->bSkipNextEndTick = bSkipNext;
+	}
+	else
+	{
+		FActiveStatus NewStatus;
+		NewStatus.Type = InStatus;
+		NewStatus.TurnsRemaining = InTurns;
+		NewStatus.bSkipNextEndTick = bSkipNext;
+		Target.ActiveStatuses.Add(NewStatus);
+	}
+
+	if (InStatus == EBattleStatus::Haste)
+	{
+		Timeline.SetSpeed(TargetIndex, EffectiveSpeed(TargetIndex));
+	}
+
+	FBattleEvent& Applied = Emit(EBattleEventType::StatusApplied, SourceIndex, TargetIndex, InTurns);
+	Applied.Index = static_cast<int32>(InStatus);
+}
+
+void FBattleSimulation::TickCombatantStatuses(int32 CombatantIndex)
+{
+	if (!Combatants.IsValidIndex(CombatantIndex))
+	{
+		return;
+	}
+	TArray<FActiveStatus>& Statuses = Combatants[CombatantIndex].ActiveStatuses;
+	for (int32 Idx = Statuses.Num() - 1; Idx >= 0; --Idx)
+	{
+		FActiveStatus& Entry = Statuses[Idx];
+		if (Entry.bSkipNextEndTick)
+		{
+			Entry.bSkipNextEndTick = false;
+			continue;
+		}
+		--Entry.TurnsRemaining;
+		if (Entry.TurnsRemaining <= 0)
+		{
+			const EBattleStatus RemovedType = Entry.Type;
+			Statuses.RemoveAt(Idx);
+			FBattleEvent& Expired = Emit(EBattleEventType::StatusExpired, CombatantIndex, CombatantIndex, 0);
+			Expired.Index = static_cast<int32>(RemovedType);
+			if (RemovedType == EBattleStatus::Haste)
+			{
+				Timeline.SetSpeed(CombatantIndex, EffectiveSpeed(CombatantIndex));
+			}
 		}
 	}
 }
@@ -583,6 +920,26 @@ void FBattleSimulation::BeginNextTurn()
 		if (Current.Setup.Side == EBattleSide::Party)
 		{
 			Current.bDefending = false;
+		}
+		if (Current.HasStatus(EBattleStatus::Burn))
+		{
+			const int32 RawBurn = FMath::Max(1, FMath::RoundToInt(static_cast<float>(Current.Setup.Stats.MaxHP) * BattleRules::BurnMaxHPFraction));
+			const EAffinityResult BurnAffinity = FBattleElements::EvaluateAffinity(EBattleElement::Ember, Current.Setup.Element);
+			const int32 BurnAmt = FMath::Max(1, FMath::RoundToInt(static_cast<float>(RawBurn) * FBattleElements::AffinityMultiplier(BurnAffinity)));
+			FBattleEvent& TickEvent = Emit(EBattleEventType::StatusTicked, Active, Active, BurnAmt);
+			TickEvent.Index = static_cast<int32>(EBattleStatus::Burn);
+			TickEvent.Element = EBattleElement::Ember;
+			TickEvent.Affinity = BurnAffinity;
+			ApplyDamage(Active, Active, BurnAmt, EBattleElement::Ember, BurnAffinity);
+			if (!Current.IsAlive())
+			{
+				CheckBattleEnd();
+				continue;
+			}
+		}
+
+		if (Current.Setup.Side == EBattleSide::Party)
+		{
 			Phase = EBattlePhase::AwaitingCommand;
 			return;
 		}
@@ -601,6 +958,7 @@ void FBattleSimulation::RunEnemyTurn(int32 EnemyIndex)
 		Chosen.Index = static_cast<int32>(Action);
 		Enemy.BuffTurnsRemaining = BattleRules::EnemyBuffTurns;
 		Emit(EBattleEventType::EnemyBuffed, EnemyIndex, INDEX_NONE, BattleRules::EnemyBuffTurns);
+		TickCombatantStatuses(EnemyIndex);
 		return;
 	}
 
@@ -609,7 +967,24 @@ void FBattleSimulation::RunEnemyTurn(int32 EnemyIndex)
 	Chosen.Index = static_cast<int32>(Action);
 	if (Target != INDEX_NONE)
 	{
-		ApplyDamage(EnemyIndex, Target, ComputeDamage(EnemyIndex, Target, FBattleEnemyBrain::MoveMultiplier(Action), 1.0f));
+		const EBattleElement AttackElement = (Action == EEnemyAction::StrongAttack)
+			? Enemy.Setup.Element
+			: EBattleElement::None;
+		EAffinityResult Affinity = EAffinityResult::Neutral;
+		const int32 Damage = ComputeDamage(
+			EnemyIndex,
+			Target,
+			FBattleEnemyBrain::MoveMultiplier(Action),
+			1.0f,
+			AttackElement,
+			&Affinity);
+		ApplyDamage(EnemyIndex, Target, Damage, AttackElement, Affinity);
+		if (Action == EEnemyAction::StrongAttack
+			&& Combatants[Target].IsAlive()
+			&& Enemy.Setup.StrongAttackStatus != EBattleStatus::None)
+		{
+			ApplyStatus(EnemyIndex, Target, Enemy.Setup.StrongAttackStatus, BattleRules::DefaultStatusTurns);
+		}
 	}
 	if (Enemy.BuffTurnsRemaining > 0)
 	{
@@ -619,6 +994,7 @@ void FBattleSimulation::RunEnemyTurn(int32 EnemyIndex)
 			Emit(EBattleEventType::EnemyBuffEnded, EnemyIndex);
 		}
 	}
+	TickCombatantStatuses(EnemyIndex);
 	CheckBattleEnd();
 }
 
@@ -632,6 +1008,10 @@ void FBattleSimulation::EndPartyTurn(bool bCountAscensionTurn)
 		{
 			Emit(EBattleEventType::AscensionEnded, Active);
 		}
+	}
+	if (Current.IsAlive())
+	{
+		TickCombatantStatuses(Active);
 	}
 	if (CheckBattleEnd())
 	{
@@ -729,8 +1109,18 @@ void FBattleSimulation::ProcessDialJudgements(const TArray<FDialJudgement>& Judg
 		if (Judgement.bHit && Combatants[StrikeTarget].IsAlive())
 		{
 			++DialHitsLanded;
-			const float MoveMultiplier = Combatants[Active].Setup.AscendedStrike.MoveMultiplier;
-			ApplyDamage(Active, StrikeTarget, ComputeDamage(Active, StrikeTarget, MoveMultiplier, BattleRules::GoodQualityMultiplier));
+			const FCombatantState& Attacker = Combatants[Active];
+			const float MoveMultiplier = Attacker.Setup.AscendedStrike.MoveMultiplier;
+			const EBattleElement AttackElement = Attacker.Setup.Element;
+			EAffinityResult Affinity = EAffinityResult::Neutral;
+			const int32 Damage = ComputeDamage(
+				Active,
+				StrikeTarget,
+				MoveMultiplier,
+				BattleRules::GoodQualityMultiplier,
+				AttackElement,
+				&Affinity);
+			ApplyDamage(Active, StrikeTarget, Damage, AttackElement, Affinity);
 			if (!Combatants[StrikeTarget].IsAlive())
 			{
 				break;

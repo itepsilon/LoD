@@ -103,6 +103,52 @@ namespace
 			OutErrors.Add(FString::Printf(TEXT("%s: CounterChance must be between 0 and 1"), *Label));
 		}
 	}
+
+	void ValidateSpells(const FString& Label, const TArray<FBattleSpellSpec>& Spells, TArray<FString>& OutErrors)
+	{
+		TSet<FName> SpellIds;
+		for (int32 SpellIndex = 0; SpellIndex < Spells.Num(); ++SpellIndex)
+		{
+			const FBattleSpellSpec& Spell = Spells[SpellIndex];
+			const FString SpellLabel = FString::Printf(TEXT("%s: Spell[%d] (%s)"), *Label, SpellIndex, *Spell.Id.ToString());
+			if (Spell.Id.IsNone())
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: Spell Id must not be None"), *SpellLabel));
+			}
+			else if (SpellIds.Contains(Spell.Id))
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: Duplicate Spell Id"), *SpellLabel));
+			}
+			else
+			{
+				SpellIds.Add(Spell.Id);
+			}
+
+			if (Spell.MPCost < 0)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: MPCost must not be negative"), *SpellLabel));
+			}
+			if (!FMath::IsFinite(Spell.DamageMultiplier) || Spell.DamageMultiplier < 0.0f)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: DamageMultiplier must be finite and not negative"), *SpellLabel));
+			}
+			if (Spell.HealAmount < 0)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: HealAmount must not be negative"), *SpellLabel));
+			}
+			if (FMath::IsFinite(Spell.DamageMultiplier)
+				&& Spell.DamageMultiplier <= 0.0f
+				&& Spell.HealAmount <= 0
+				&& Spell.InflictStatus == EBattleStatus::None)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: Spell must deal damage, heal, or inflict a status"), *SpellLabel));
+			}
+			if (Spell.InflictStatus != EBattleStatus::None && Spell.StatusTurns <= 0)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: StatusTurns must be greater than 0 when InflictStatus is set"), *SpellLabel));
+			}
+		}
+	}
 }
 
 bool FBattleSetupValidator::Validate(const FBattleSetup& Setup, TArray<FString>& OutErrors)
@@ -141,12 +187,17 @@ bool FBattleSetupValidator::Validate(const FBattleSetup& Setup, TArray<FString>&
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s: Speed must be greater than 0"), *Label));
 		}
+		if (Combatant.Stats.MaxMP < 0)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: MaxMP must not be negative"), *Label));
+		}
 
 		if (Combatant.Side == EBattleSide::Party)
 		{
 			++NumParty;
 			ValidateChainStrike(Label, Combatant.ChainStrike, WindowScale, OutErrors);
 			ValidateAscendedStrike(Label, Combatant.AscendedStrike, OutErrors);
+			ValidateSpells(Label, Combatant.Spells, OutErrors);
 			if (Combatant.ChainStrikeCompletions < 0)
 			{
 				OutErrors.Add(FString::Printf(TEXT("%s: ChainStrikeCompletions must not be negative"), *Label));
@@ -154,6 +205,10 @@ bool FBattleSetupValidator::Validate(const FBattleSetup& Setup, TArray<FString>&
 			if (Combatant.InitialHP != INDEX_NONE && (Combatant.InitialHP <= 0 || Combatant.InitialHP > Combatant.Stats.MaxHP))
 			{
 				OutErrors.Add(FString::Printf(TEXT("%s: InitialHP must be INDEX_NONE or between 1 and MaxHP"), *Label));
+			}
+			if (Combatant.InitialMP != INDEX_NONE && (Combatant.InitialMP < 0 || Combatant.InitialMP > Combatant.Stats.MaxMP))
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: InitialMP must be INDEX_NONE or between 0 and MaxMP"), *Label));
 			}
 			if (Combatant.InitialSpirit < 0 || Combatant.InitialSpirit > BattleRules::MaxSpirit)
 			{

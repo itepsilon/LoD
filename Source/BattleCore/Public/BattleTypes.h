@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BattleElements.h"
 
 /** Tunable rule constants. Values come from the battle system design spec. */
 namespace BattleRules
@@ -28,6 +29,13 @@ namespace BattleRules
 	inline constexpr int32 TurnPreviewLength = 8;
 	inline constexpr int32 MaxPouchItems = 32;
 	inline constexpr int32 MaxHeroLevel = 10;
+	inline constexpr float ElementWeakMultiplier = 1.5f;
+	inline constexpr float ElementResistMultiplier = 0.5f;
+	inline constexpr float BurnMaxHPFraction = 0.08f;
+	inline constexpr float BarrierDamageMultiplier = 0.65f;
+	inline constexpr float SunderDefenseMultiplier = 0.70f;
+	inline constexpr float HasteSpeedMultiplier = 1.30f;
+	inline constexpr int32 DefaultStatusTurns = 2;
 }
 
 enum class EBattleItemEffect : uint8
@@ -35,7 +43,28 @@ enum class EBattleItemEffect : uint8
 	HealHP,
 	RestoreSpirit,
 	ReviveAlly,
-	PartyHealHP
+	PartyHealHP,
+	RestoreMP
+};
+
+enum class EBattleSpellTarget : uint8
+{
+	SingleEnemy,
+	AllEnemies,
+	SingleAlly,
+	AllAllies
+};
+
+struct FBattleSpellSpec
+{
+	FName Id;
+	EBattleElement Element = EBattleElement::None;
+	EBattleSpellTarget Target = EBattleSpellTarget::SingleEnemy;
+	int32 MPCost = 0;
+	float DamageMultiplier = 0.0f;
+	int32 HealAmount = 0;
+	EBattleStatus InflictStatus = EBattleStatus::None;
+	int32 StatusTurns = BattleRules::DefaultStatusTurns;
 };
 
 struct FBattleItemSpec
@@ -70,6 +99,7 @@ struct FCombatantStats
 	int32 Attack = 0;
 	int32 Defense = 0;
 	int32 Speed = 1;
+	int32 MaxMP = 0;
 };
 
 /** One timed press inside a Chain Strike. Times are seconds since the Chain Strike began. */
@@ -117,17 +147,21 @@ struct FCombatantSetup
 	FName Id;
 	EBattleSide Side = EBattleSide::Party;
 	FCombatantStats Stats;
+	EBattleElement Element = EBattleElement::None;
 
 	// Party only
 	FChainStrikeDefinition ChainStrike;
 	int32 ChainStrikeCompletions = 0;
 	FAscendedStrikeDefinition AscendedStrike;
 	int32 InitialHP = INDEX_NONE;
+	int32 InitialMP = INDEX_NONE;
 	int32 InitialSpirit = 0;
+	TArray<FBattleSpellSpec> Spells;
 
 	// Enemy only
 	FEnemyBehavior Behavior;
 	int32 XPReward = 0;
+	EBattleStatus StrongAttackStatus = EBattleStatus::None;
 };
 
 struct FBattleSettings
