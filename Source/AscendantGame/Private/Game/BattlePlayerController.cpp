@@ -8,7 +8,9 @@
 #include "HAL/PlatformTime.h"
 #include "InputTriggers.h"
 #include "Arena/BattleCameraRig.h"
+#include "Audio/BattleAudioPlayer.h"
 #include "Battle/BattleDirector.h"
+#include "Data/BattleJuiceTheme.h"
 #include "Game/AscendantBattleGameMode.h"
 #include "Input/AscendantInputSettings.h"
 #include "Input/BattleInputConfig.h"
@@ -70,6 +72,10 @@ void ABattlePlayerController::EnsureHUD()
 	if (UBattleOptionsWidget* OptsWidget = HUDWidget->GetOptionsWidget())
 	{
 		OptsWidget->OnIndexClicked.AddUObject(this, &ABattlePlayerController::HandleOptionsIndexClicked);
+	}
+	if (UBattleCalibrationWidget* CalibWidget = HUDWidget->GetCalibrationWidget())
+	{
+		CalibWidget->OnPulseCrossed.AddUObject(this, &ABattlePlayerController::HandleCalibrationPulseCrossed);
 	}
 	if (UBattleResultsWidget* ResWidget = HUDWidget->GetResultsWidget())
 	{
@@ -317,18 +323,55 @@ void ABattlePlayerController::OnMenuChanged()
 	}
 }
 
+void ABattlePlayerController::PlayUISound(EBattleSoundCue InCue)
+{
+	if (ABattleDirector* ActiveDirector = GetDirector())
+	{
+		if (UBattleAudioPlayer* Audio = ActiveDirector->GetAudioPlayer())
+		{
+			Audio->PlayUICue(InCue);
+		}
+	}
+}
+
+void ABattlePlayerController::SyncLiveAudioOptions()
+{
+	if (ABattleDirector* ActiveDirector = GetDirector())
+	{
+		if (UBattleAudioPlayer* Audio = ActiveDirector->GetAudioPlayer())
+		{
+			Audio->SetUserAudioSettings(
+				OptionsModel.GetMusicVolumePercent(),
+				OptionsModel.GetSfxVolumePercent(),
+				OptionsModel.IsAudioBeatGuideEnabled());
+		}
+	}
+}
+
+void ABattlePlayerController::HandleCalibrationPulseCrossed(int32 InPulseIndex)
+{
+	(void)InPulseIndex;
+	PlayUISound(EBattleSoundCue::CalibrationPulse);
+}
+
 void ABattlePlayerController::OpenOptionsModal()
 {
 	ABattleDirector* ActiveDirector = ResolveAndBindDirector();
 	float InitialLatencyMs = 0.0f;
 	bool bInitialAssist = false;
 	bool bInitialAuto = false;
+	bool bInitialAudioBeatGuide = true;
+	int32 InitialMusicVolumePercent = UAscendantUserSettings::DefaultMusicVolumePercent;
+	int32 InitialSfxVolumePercent = UAscendantUserSettings::DefaultSfxVolumePercent;
 
 	if (const UAscendantUserSettings* UserSettings = UAscendantUserSettings::Get())
 	{
 		InitialLatencyMs = UserSettings->GetInputLatencyOffsetMs();
 		bInitialAssist = UserSettings->IsTimingAssistEnabled();
 		bInitialAuto = UserSettings->IsAutoStrikeEnabled();
+		bInitialAudioBeatGuide = UserSettings->IsAudioBeatGuideEnabled();
+		InitialMusicVolumePercent = UserSettings->GetMusicVolumePercent();
+		InitialSfxVolumePercent = UserSettings->GetSfxVolumePercent();
 	}
 	else if (ActiveDirector)
 	{
@@ -336,15 +379,28 @@ void ABattlePlayerController::OpenOptionsModal()
 		InitialLatencyMs = static_cast<float>(SimSettings.InputLatencyOffset * 1000.0);
 		bInitialAssist = SimSettings.bTimingAssist;
 		bInitialAuto = SimSettings.bAutoStrike;
+		if (const UBattleAudioPlayer* Audio = ActiveDirector->GetAudioPlayer())
+		{
+			bInitialAudioBeatGuide = Audio->IsAudioBeatGuideEnabled();
+			InitialMusicVolumePercent = Audio->GetMusicVolumePercent();
+			InitialSfxVolumePercent = Audio->GetSfxVolumePercent();
+		}
 	}
 
-	OptionsModel.Open(InitialLatencyMs, bInitialAssist, bInitialAuto);
+	OptionsModel.Open(
+		InitialLatencyMs,
+		bInitialAssist,
+		bInitialAuto,
+		bInitialAudioBeatGuide,
+		InitialMusicVolumePercent,
+		InitialSfxVolumePercent);
 	ActiveModal = EActiveModal::Options;
 	OnMenuChanged();
 	if (HUDWidget)
 	{
 		HUDWidget->ShowOptions(OptionsModel);
 	}
+	PlayUISound(EBattleSoundCue::MenuConfirm);
 }
 
 void ABattlePlayerController::CloseOptionsAndApply()
@@ -356,10 +412,19 @@ void ABattlePlayerController::CloseOptionsAndApply()
 		UserSettings->SetInputLatencyOffsetMs(OptionsModel.GetLatencyOffsetMs());
 		UserSettings->SetTimingAssistEnabled(OptionsModel.IsTimingAssistEnabled());
 		UserSettings->SetAutoStrikeEnabled(OptionsModel.IsAutoStrikeEnabled());
+		UserSettings->SetAudioBeatGuideEnabled(OptionsModel.IsAudioBeatGuideEnabled());
+		UserSettings->SetMusicVolumePercent(OptionsModel.GetMusicVolumePercent());
+		UserSettings->SetSfxVolumePercent(OptionsModel.GetSfxVolumePercent());
 		if (OptionsModel.IsDirty())
 		{
 			UserSettings->SaveSettings();
 		}
+	}
+
+	SyncLiveAudioOptions();
+	if (ActiveDirector)
+	{
+		ActiveDirector->RefreshAudioSettings();
 	}
 
 	if (ActiveDirector && ActiveDirector->GetFlowState() == EBattleFlowState::AwaitingCommand)
@@ -479,17 +544,21 @@ void ABattlePlayerController::HandleConfirm()
 			{
 				HUDWidget->ShowOptions(OptionsModel);
 			}
+			PlayUISound(EBattleSoundCue::MenuConfirm);
 		}
 		else
 		{
 			CalibWidget->StartCalibration(CurrentClockSeconds());
+			PlayUISound(EBattleSoundCue::MenuConfirm);
 		}
 		return;
 	}
 
 	if (ActiveModal == EActiveModal::Options)
 	{
+		const EBattleOptionRow SelectedRow = OptionsModel.GetSelectedRow();
 		const EBattleOptionsAction Action = OptionsModel.Confirm();
+		SyncLiveAudioOptions();
 		if (Action == EBattleOptionsAction::OpenCalibration)
 		{
 			ActiveModal = EActiveModal::Calibration;
@@ -497,20 +566,32 @@ void ABattlePlayerController::HandleConfirm()
 			{
 				HUDWidget->ShowCalibration(CurrentClockSeconds());
 			}
+			PlayUISound(EBattleSoundCue::MenuConfirm);
 		}
 		else if (Action == EBattleOptionsAction::Close)
 		{
 			CloseOptionsAndApply();
+			PlayUISound(EBattleSoundCue::MenuConfirm);
 		}
-		else if (HUDWidget)
+		else
 		{
-			HUDWidget->ShowOptions(OptionsModel);
+			if (SelectedRow == EBattleOptionRow::TimingAssist
+				|| SelectedRow == EBattleOptionRow::AutoStrike
+				|| SelectedRow == EBattleOptionRow::AudioBeatGuide)
+			{
+				PlayUISound(EBattleSoundCue::MenuConfirm);
+			}
+			if (HUDWidget)
+			{
+				HUDWidget->ShowOptions(OptionsModel);
+			}
 		}
 		return;
 	}
 
 	if (ActiveModal == EActiveModal::Results)
 	{
+		PlayUISound(EBattleSoundCue::MenuConfirm);
 		ActiveModal = EActiveModal::None;
 		if (HUDWidget)
 		{
@@ -535,11 +616,17 @@ void ABattlePlayerController::HandleConfirm()
 		{
 			MenuModel.Open(ActiveDirector->GetSimulation());
 			OnMenuChanged();
+			PlayUISound(EBattleSoundCue::MenuConfirm);
 			return;
 		}
 
+		const EBattleMenuStep PrevStep = MenuModel.GetStep();
 		const TOptional<FBattleCommandChoice> Choice = MenuModel.Confirm(ActiveDirector->GetSimulation());
 		OnMenuChanged();
+		if (Choice.IsSet() || MenuModel.GetStep() != PrevStep)
+		{
+			PlayUISound(EBattleSoundCue::MenuConfirm);
+		}
 		if (Choice.IsSet())
 		{
 			ActiveDirector->SubmitCommand(Choice->Command, Choice->TargetIndex);
@@ -547,6 +634,7 @@ void ABattlePlayerController::HandleConfirm()
 	}
 	else if (FlowState == EBattleFlowState::Finished)
 	{
+		PlayUISound(EBattleSoundCue::MenuConfirm);
 		ActiveDirector->RestartBattle();
 	}
 }
@@ -560,12 +648,14 @@ void ABattlePlayerController::HandleBack()
 		{
 			HUDWidget->ShowOptions(OptionsModel);
 		}
+		PlayUISound(EBattleSoundCue::MenuBack);
 		return;
 	}
 
 	if (ActiveModal == EActiveModal::Options)
 	{
 		CloseOptionsAndApply();
+		PlayUISound(EBattleSoundCue::MenuBack);
 		return;
 	}
 
@@ -585,6 +675,7 @@ void ABattlePlayerController::HandleBack()
 		if (MenuModel.Back())
 		{
 			OnMenuChanged();
+			PlayUISound(EBattleSoundCue::MenuBack);
 		}
 	}
 }
@@ -628,7 +719,12 @@ void ABattlePlayerController::OnNavigate(int32 DeltaX, int32 DeltaY)
 				const int32 StepDelta = (DeltaX != 0) ? DeltaX : DeltaY;
 				if (StepDelta != 0)
 				{
+					const int32 PrevButton = CalibWidget->GetSelectedPostRunButton();
 					CalibWidget->MovePostRunSelection(StepDelta);
+					if (CalibWidget->GetSelectedPostRunButton() != PrevButton)
+					{
+						PlayUISound(EBattleSoundCue::MenuNavigate);
+					}
 				}
 			}
 		}
@@ -642,13 +738,38 @@ void ABattlePlayerController::OnNavigate(int32 DeltaX, int32 DeltaY)
 
 	if (ActiveModal == EActiveModal::Options)
 	{
+		bool bChanged = false;
 		if (DeltaY != 0)
 		{
+			const int32 PrevIndex = OptionsModel.GetSelectedIndex();
 			OptionsModel.MoveSelection(DeltaY);
+			bChanged = (OptionsModel.GetSelectedIndex() != PrevIndex);
 		}
 		else if (DeltaX != 0)
 		{
+			const bool bPrevAssist = OptionsModel.IsTimingAssistEnabled();
+			const bool bPrevAuto = OptionsModel.IsAutoStrikeEnabled();
+			const bool bPrevBeatGuide = OptionsModel.IsAudioBeatGuideEnabled();
+			const int32 PrevMusic = OptionsModel.GetMusicVolumePercent();
+			const int32 PrevSfx = OptionsModel.GetSfxVolumePercent();
+			const float PrevLatency = OptionsModel.GetLatencyOffsetMs();
+
 			OptionsModel.Adjust(DeltaX);
+			bChanged = (OptionsModel.IsTimingAssistEnabled() != bPrevAssist)
+				|| (OptionsModel.IsAutoStrikeEnabled() != bPrevAuto)
+				|| (OptionsModel.IsAudioBeatGuideEnabled() != bPrevBeatGuide)
+				|| (OptionsModel.GetMusicVolumePercent() != PrevMusic)
+				|| (OptionsModel.GetSfxVolumePercent() != PrevSfx)
+				|| !FMath::IsNearlyEqual(OptionsModel.GetLatencyOffsetMs(), PrevLatency, 1e-3f);
+
+			if (bChanged)
+			{
+				SyncLiveAudioOptions();
+			}
+		}
+		if (bChanged)
+		{
+			PlayUISound(EBattleSoundCue::MenuNavigate);
 		}
 		if (HUDWidget)
 		{
@@ -667,8 +788,13 @@ void ABattlePlayerController::OnNavigate(int32 DeltaX, int32 DeltaY)
 	{
 		if (DeltaY != 0)
 		{
+			const int32 PrevOption = MenuModel.GetSelectedOption();
 			MenuModel.MoveSelection(DeltaY);
 			OnMenuChanged();
+			if (MenuModel.GetSelectedOption() != PrevOption)
+			{
+				PlayUISound(EBattleSoundCue::MenuNavigate);
+			}
 		}
 	}
 	else if (MenuModel.GetStep() == EBattleMenuStep::ChooseTarget)
@@ -676,8 +802,13 @@ void ABattlePlayerController::OnNavigate(int32 DeltaX, int32 DeltaY)
 		const int32 StepDelta = (DeltaY != 0) ? DeltaY : DeltaX;
 		if (StepDelta != 0)
 		{
+			const int32 PrevTarget = MenuModel.GetSelectedTargetSlot();
 			MenuModel.MoveSelection(StepDelta);
 			OnMenuChanged();
+			if (MenuModel.GetSelectedTargetSlot() != PrevTarget)
+			{
+				PlayUISound(EBattleSoundCue::MenuNavigate);
+			}
 		}
 	}
 }
@@ -711,12 +842,14 @@ void ABattlePlayerController::OnOptions()
 		{
 			HUDWidget->ShowOptions(OptionsModel);
 		}
+		PlayUISound(EBattleSoundCue::MenuBack);
 		return;
 	}
 
 	if (ActiveModal == EActiveModal::Options)
 	{
 		CloseOptionsAndApply();
+		PlayUISound(EBattleSoundCue::MenuBack);
 		return;
 	}
 

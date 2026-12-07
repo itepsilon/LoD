@@ -10,6 +10,8 @@ class UBattleShapeMarkerWidget;
 class UHorizontalBox;
 class UTextBlock;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnCalibrationPulseCrossed, int32 /*PulseIndex*/);
+
 /**
  * Interactive 8-pulse audio/visual latency calibration dialog.
  * Draws each pulse ring shrinking onto the center target marker and computes SuggestedOffsetSeconds().
@@ -29,6 +31,8 @@ public:
 	void SetClock(double NowSeconds);
 	void MovePostRunSelection(int32 Delta);
 	int32 GetSelectedPostRunButton() const { return SelectedPostRunButton; }
+
+	FOnCalibrationPulseCrossed OnPulseCrossed;
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -54,6 +58,7 @@ private:
 	double LastClockSeconds = 0.0;
 	double CurrentElapsed = 0.0;
 	int32 SelectedPostRunButton = 0;
+	uint8 EmittedPulseMask = 0;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> StatusText;

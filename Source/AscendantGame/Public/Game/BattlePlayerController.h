@@ -11,6 +11,7 @@
 class ABattleDirector;
 class UBattleHUDWidget;
 class UBattleInputConfig;
+enum class EBattleSoundCue : uint8;
 
 /**
  * Gamepad-first Enhanced Input battle controller.
@@ -62,6 +63,10 @@ private:
 	void CloseOptionsAndApply();
 	void ShowResultsForCurrentBattle();
 	double CurrentClockSeconds() const;
+
+	void PlayUISound(EBattleSoundCue InCue);
+	void SyncLiveAudioOptions();
+	void HandleCalibrationPulseCrossed(int32 InPulseIndex);
 
 	void HandleOptionsIndexClicked(int32 Index);
 	void HandleResultsIndexClicked(int32 Index);

@@ -155,6 +155,7 @@ void UBattleCalibrationWidget::StartCalibration(double NowSeconds)
 	StartTimeSeconds = NowSeconds;
 	LastClockSeconds = NowSeconds;
 	CurrentElapsed = 0.0;
+	EmittedPulseMask = 0;
 
 	if (StatusText)
 	{
@@ -197,6 +198,15 @@ void UBattleCalibrationWidget::SetClock(double NowSeconds)
 
 	const bool bWasComplete = IsComplete();
 	CurrentElapsed = FMath::Max(0.0, NowSeconds - StartTimeSeconds);
+	for (int32 PulseIndex = 0; PulseIndex < FLatencyCalibration::NumPulses; ++PulseIndex)
+	{
+		const uint8 Bit = static_cast<uint8>(1u << PulseIndex);
+		if ((EmittedPulseMask & Bit) == 0u && CurrentElapsed >= Calibration.PulseTime(PulseIndex))
+		{
+			EmittedPulseMask |= Bit;
+			OnPulseCrossed.Broadcast(PulseIndex);
+		}
+	}
 	if (!bWasComplete && IsComplete())
 	{
 		SelectedPostRunButton = Calibration.HasResult() ? 0 : 1;
