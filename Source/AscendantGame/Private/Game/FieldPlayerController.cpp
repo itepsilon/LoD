@@ -311,6 +311,8 @@ void AFieldPlayerController::SyncArrivalFromGameMode()
 			bool bArrivalFadeIn = false;
 			if (FieldGM->ConsumeInitialArrivalState(InitialThreat, InitialGrace, bArrivalFadeIn))
 			{
+				const UAscendantCampaignSubsystem* Sub = GetCampaignSubsystem();
+				const bool bPacified = (Sub != nullptr && Sub->IsCampaignCleared());
 				const FFieldSanctumPlacement& Layout = ResolveLayout();
 				const FVector RefLoc = GetPawn()
 					? GetPawn()->GetActorLocation()
@@ -319,9 +321,12 @@ void AFieldPlayerController::SyncArrivalFromGameMode()
 				if (Layout.Zones.IsValidIndex(ZoneIdx))
 				{
 					const FFieldZoneSpec& Zone = Layout.Zones[ZoneIdx];
-					ThreatModel.SetZone(ZoneIdx, Zone.bHostile, Zone.ThreatTriggerDistanceCm);
+					ThreatModel.SetZone(
+						ZoneIdx,
+						bPacified ? false : Zone.bHostile,
+						bPacified ? 0.0f : Zone.ThreatTriggerDistanceCm);
 				}
-				ThreatModel.Reset(InitialThreat, InitialGrace);
+				ThreatModel.Reset(bPacified ? 0.0f : InitialThreat, bPacified ? 0.0f : InitialGrace);
 
 				if (bArrivalFadeIn)
 				{
@@ -346,23 +351,34 @@ void AFieldPlayerController::SyncArrivalFromGameMode()
 
 void AFieldPlayerController::SyncFieldHudAndHeroState()
 {
+	const UAscendantCampaignSubsystem* Sub = GetCampaignSubsystem();
+	const bool bPacified = (Sub != nullptr && Sub->IsCampaignCleared());
 	const FFieldSanctumPlacement& Layout = ResolveLayout();
 	const FVector RefLoc = GetPawn() ? GetPawn()->GetActorLocation() : FFieldSanctumLayout::GetShrineSpawnLocation();
 	const int32 ZoneIdx = FFieldSanctumLayout::FindZoneAtLocation(Layout, RefLoc);
 	if (Layout.Zones.IsValidIndex(ZoneIdx))
 	{
 		const FFieldZoneSpec& Zone = Layout.Zones[ZoneIdx];
-		ThreatModel.SetZone(ZoneIdx, Zone.bHostile, Zone.ThreatTriggerDistanceCm);
+		ThreatModel.SetZone(
+			ZoneIdx,
+			bPacified ? false : Zone.bHostile,
+			bPacified ? 0.0f : Zone.ThreatTriggerDistanceCm);
 		if (HUDWidget)
 		{
 			HUDWidget->RefreshZone(BattleText::Get(*Zone.LocalizationKey.ToString()));
 		}
 	}
+	if (bPacified)
+	{
+		ThreatModel.Reset(0.0f, 0.0f);
+	}
 
 	if (AFieldHeroCharacter* Hero = GetFieldHero())
 	{
-		Hero->SetThreatVisual(ThreatModel.GetTier(), ThreatModel.GetThreatMeter());
-		if (const UAscendantCampaignSubsystem* Sub = GetCampaignSubsystem())
+		Hero->SetThreatVisual(
+			bPacified ? EFieldThreatTier::Safe : ThreatModel.GetTier(),
+			bPacified ? 0.0f : ThreatModel.GetThreatMeter());
+		if (Sub)
 		{
 			if (const UCampaignDefinition* CampaignDef = Sub->GetCampaignDefinition())
 			{
@@ -400,8 +416,11 @@ void AFieldPlayerController::SyncFieldHudAndHeroState()
 
 	if (HUDWidget)
 	{
-		HUDWidget->RefreshThreat(ThreatModel.GetTier(), ThreatModel.GetThreatMeter());
-		if (const UAscendantCampaignSubsystem* Sub = GetCampaignSubsystem())
+		HUDWidget->RefreshThreat(
+			bPacified ? EFieldThreatTier::Safe : ThreatModel.GetTier(),
+			bPacified ? 0.0f : ThreatModel.GetThreatMeter(),
+			bPacified);
+		if (Sub)
 		{
 			HUDWidget->RefreshPartyStrip(*Sub);
 		}
@@ -614,17 +633,27 @@ void AFieldPlayerController::StepFieldWorld(float InDeltaSeconds)
 		return;
 	}
 
+	const UAscendantCampaignSubsystem* Sub = GetCampaignSubsystem();
+	const bool bPacified = (Sub != nullptr && Sub->IsCampaignCleared());
+
 	const FFieldSanctumPlacement& Layout = ResolveLayout();
 	const int32 ZoneIdx = FFieldSanctumLayout::FindZoneAtLocation(Layout, HeroLoc);
 	if (Layout.Zones.IsValidIndex(ZoneIdx))
 	{
 		const FFieldZoneSpec& Zone = Layout.Zones[ZoneIdx];
 		const bool bZoneChanged = (ZoneIdx != ThreatModel.GetActiveZoneIndex());
-		ThreatModel.SetZone(ZoneIdx, Zone.bHostile, Zone.ThreatTriggerDistanceCm);
+		ThreatModel.SetZone(
+			ZoneIdx,
+			bPacified ? false : Zone.bHostile,
+			bPacified ? 0.0f : Zone.ThreatTriggerDistanceCm);
 		if (bZoneChanged && HUDWidget)
 		{
 			HUDWidget->RefreshZone(BattleText::Get(*Zone.LocalizationKey.ToString()));
 		}
+	}
+	if (bPacified)
+	{
+		ThreatModel.Reset(0.0f, 0.0f);
 	}
 
 	float HorizontalDist = 0.0f;
@@ -640,11 +669,16 @@ void AFieldPlayerController::StepFieldWorld(float InDeltaSeconds)
 	PrevHeroLocation = HeroLoc;
 	bHasPrevHeroLocation = true;
 
-	const bool bThreatTriggered = ThreatModel.AdvanceMovement(HorizontalDist, SafeDt);
-	Hero->SetThreatVisual(ThreatModel.GetTier(), ThreatModel.GetThreatMeter());
+	const bool bThreatTriggered = bPacified ? false : ThreatModel.AdvanceMovement(HorizontalDist, SafeDt);
+	Hero->SetThreatVisual(
+		bPacified ? EFieldThreatTier::Safe : ThreatModel.GetTier(),
+		bPacified ? 0.0f : ThreatModel.GetThreatMeter());
 	if (HUDWidget)
 	{
-		HUDWidget->RefreshThreat(ThreatModel.GetTier(), ThreatModel.GetThreatMeter());
+		HUDWidget->RefreshThreat(
+			bPacified ? EFieldThreatTier::Safe : ThreatModel.GetTier(),
+			bPacified ? 0.0f : ThreatModel.GetThreatMeter(),
+			bPacified);
 	}
 
 	if (bThreatTriggered)
@@ -804,11 +838,14 @@ void AFieldPlayerController::HandleShrineInteract(AFieldShrineActor* InShrine)
 	{
 		Sub->RestAtCamp();
 	}
+	const bool bPacified = (Sub != nullptr && Sub->IsCampaignCleared());
 
 	ThreatModel.Reset(0.0f, 0.0f);
 	if (AFieldHeroCharacter* Hero = GetFieldHero())
 	{
-		Hero->SetThreatVisual(ThreatModel.GetTier(), ThreatModel.GetThreatMeter());
+		Hero->SetThreatVisual(
+			bPacified ? EFieldThreatTier::Safe : ThreatModel.GetTier(),
+			bPacified ? 0.0f : ThreatModel.GetThreatMeter());
 	}
 	if (InShrine)
 	{
@@ -819,7 +856,10 @@ void AFieldPlayerController::HandleShrineInteract(AFieldShrineActor* InShrine)
 
 	if (HUDWidget)
 	{
-		HUDWidget->RefreshThreat(ThreatModel.GetTier(), ThreatModel.GetThreatMeter());
+		HUDWidget->RefreshThreat(
+			bPacified ? EFieldThreatTier::Safe : ThreatModel.GetTier(),
+			bPacified ? 0.0f : ThreatModel.GetThreatMeter(),
+			bPacified);
 		if (Sub)
 		{
 			HUDWidget->RefreshPartyStrip(*Sub);
@@ -1030,20 +1070,28 @@ void AFieldPlayerController::ExecuteCampAction(const FBattleCampAction& InAction
 		break;
 
 	case EBattleCampActionType::RestAtCamp:
+	{
 		Sub->RestAtCamp();
+		const bool bPacified = Sub->IsCampaignCleared();
 		ThreatModel.Reset(0.0f, 0.0f);
 		if (AFieldHeroCharacter* Hero = GetFieldHero())
 		{
-			Hero->SetThreatVisual(ThreatModel.GetTier(), ThreatModel.GetThreatMeter());
+			Hero->SetThreatVisual(
+				bPacified ? EFieldThreatTier::Safe : ThreatModel.GetTier(),
+				bPacified ? 0.0f : ThreatModel.GetThreatMeter());
 		}
 		if (HUDWidget)
 		{
-			HUDWidget->RefreshThreat(ThreatModel.GetTier(), ThreatModel.GetThreatMeter());
+			HUDWidget->RefreshThreat(
+				bPacified ? EFieldThreatTier::Safe : ThreatModel.GetTier(),
+				bPacified ? 0.0f : ThreatModel.GetThreatMeter(),
+				bPacified);
 		}
 		CampModel.SetStatusMessage(BattleText::Get(TEXT("Camp_RestDone")));
 		RefreshCampModal();
 		PlayUISound(EBattleSoundCue::Heal);
 		break;
+	}
 
 	case EBattleCampActionType::LaunchEncounter:
 		if (Sub->IsEncounterIndexUnlocked(InAction.PrimaryIndex))
@@ -1141,14 +1189,19 @@ void AFieldPlayerController::TeleportControlledHero(const FVector& InLocation, f
 
 void AFieldPlayerController::ApplyZoneAndResetThreat(const FVector& InLocation, float InThreatMeter, float InGraceSeconds)
 {
+	const UAscendantCampaignSubsystem* Sub = GetCampaignSubsystem();
+	const bool bPacified = (Sub != nullptr && Sub->IsCampaignCleared());
 	const FFieldSanctumPlacement& Layout = ResolveLayout();
 	const int32 ZoneIdx = FFieldSanctumLayout::FindZoneAtLocation(Layout, InLocation);
 	if (Layout.Zones.IsValidIndex(ZoneIdx))
 	{
 		const FFieldZoneSpec& Zone = Layout.Zones[ZoneIdx];
-		ThreatModel.SetZone(ZoneIdx, Zone.bHostile, Zone.ThreatTriggerDistanceCm);
+		ThreatModel.SetZone(
+			ZoneIdx,
+			bPacified ? false : Zone.bHostile,
+			bPacified ? 0.0f : Zone.ThreatTriggerDistanceCm);
 	}
-	ThreatModel.Reset(InThreatMeter, InGraceSeconds);
+	ThreatModel.Reset(bPacified ? 0.0f : InThreatMeter, bPacified ? 0.0f : InGraceSeconds);
 
 	SyncFieldHudAndHeroState();
 }

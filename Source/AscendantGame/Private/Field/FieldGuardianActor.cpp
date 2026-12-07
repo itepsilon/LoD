@@ -123,6 +123,10 @@ void AFieldGuardianActor::InitializeGuardian(const FFieldGuardianSpec& InSpec, b
 	{
 		SetActorRotation(PatrolDir2D.Rotation());
 	}
+	else
+	{
+		SetActorRotation(FRotator(0.0, Spec.IdleYawDegrees, 0.0));
+	}
 
 	BuildVisualGeometry();
 	SetDefeatedState(bInDefeated);
@@ -375,7 +379,7 @@ void AFieldGuardianActor::UpdateAlertAndPatrol(
 	const FVector CurrentLoc = GetActorLocation();
 	const double DistToHero2D = FVector::Dist2D(CurrentLoc, HeroLocation);
 
-	if (bUnlocked && bCanAggro && DistToHero2D <= static_cast<double>(Spec.EngageRadius))
+	if (bUnlocked && bCanAggro && Spec.EngageRadius > 0.0f && DistToHero2D <= static_cast<double>(Spec.EngageRadius))
 	{
 		bChasing = true;
 		OutTriggeredEngage = true;
@@ -392,6 +396,7 @@ void AFieldGuardianActor::UpdateAlertAndPatrol(
 
 	const bool bShouldChase = bUnlocked
 		&& bCanAggro
+		&& Spec.SightRadius > 0.0f
 		&& DistToHero2D <= static_cast<double>(Spec.SightRadius)
 		&& GuardianFromMid2D <= EffectiveLeash
 		&& HeroFromMid2D <= EffectiveLeash;
@@ -419,7 +424,7 @@ void AFieldGuardianActor::UpdateAlertAndPatrol(
 			SetActorRotation(Dir2D.Rotation());
 			bMoved = true;
 
-			if (FVector::Dist2D(NextLoc, HeroLocation) <= static_cast<double>(Spec.EngageRadius))
+			if (Spec.EngageRadius > 0.0f && FVector::Dist2D(NextLoc, HeroLocation) <= static_cast<double>(Spec.EngageRadius))
 			{
 				OutTriggeredEngage = true;
 			}
@@ -428,32 +433,39 @@ void AFieldGuardianActor::UpdateAlertAndPatrol(
 	else
 	{
 		bChasing = false;
-		const FVector Target = bPatrollingToEnd ? Spec.PatrolEnd : Spec.PatrolStart;
-		const FVector Delta2D(Target.X - CurrentLoc.X, Target.Y - CurrentLoc.Y, 0.0);
-		const double RemainingDist = Delta2D.Size();
-		if (RemainingDist <= 2.0)
+		if (Spec.PatrolSpeed <= 0.0f || Spec.PatrolStart.Equals(Spec.PatrolEnd, 1.0))
 		{
-			SetActorLocation(Target);
-			bPatrollingToEnd = !bPatrollingToEnd;
+			SetActorRotation(FRotator(0.0, Spec.IdleYawDegrees, 0.0));
 		}
-		else if (Spec.PatrolSpeed > 0.0f && SafeDt > 0.0f)
+		else
 		{
-			const double Step = static_cast<double>(Spec.PatrolSpeed * SafeDt);
-			if (RemainingDist <= Step)
+			const FVector Target = bPatrollingToEnd ? Spec.PatrolEnd : Spec.PatrolStart;
+			const FVector Delta2D(Target.X - CurrentLoc.X, Target.Y - CurrentLoc.Y, 0.0);
+			const double RemainingDist = Delta2D.Size();
+			if (RemainingDist <= 2.0)
 			{
 				SetActorLocation(Target);
 				bPatrollingToEnd = !bPatrollingToEnd;
 			}
-			else
+			else if (SafeDt > 0.0f)
 			{
-				const FVector Dir2D = Delta2D / RemainingDist;
-				const double Alpha = Step / RemainingDist;
-				FVector NextLoc = CurrentLoc + Dir2D * Step;
-				NextLoc.Z = FMath::Lerp(CurrentLoc.Z, Target.Z, Alpha);
-				SetActorLocation(NextLoc);
-				SetActorRotation(Dir2D.Rotation());
+				const double Step = static_cast<double>(Spec.PatrolSpeed * SafeDt);
+				if (RemainingDist <= Step)
+				{
+					SetActorLocation(Target);
+					bPatrollingToEnd = !bPatrollingToEnd;
+				}
+				else
+				{
+					const FVector Dir2D = Delta2D / RemainingDist;
+					const double Alpha = Step / RemainingDist;
+					FVector NextLoc = CurrentLoc + Dir2D * Step;
+					NextLoc.Z = FMath::Lerp(CurrentLoc.Z, Target.Z, Alpha);
+					SetActorLocation(NextLoc);
+					SetActorRotation(Dir2D.Rotation());
+				}
+				bMoved = true;
 			}
-			bMoved = true;
 		}
 	}
 

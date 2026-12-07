@@ -394,8 +394,29 @@ void UFieldHUDWidget::RefreshZone(const FText& InZoneName)
 	}
 }
 
-void UFieldHUDWidget::RefreshThreat(EFieldThreatTier InTier, float InNormalizedThreat)
+void UFieldHUDWidget::RefreshThreat(EFieldThreatTier InTier, float InNormalizedThreat, bool bInCampaignCleared)
 {
+	if (bInCampaignCleared)
+	{
+		CurrentThreatPercent = 0.0f;
+		const FLinearColor TriumphColor = BattleUIStyle::PerfectColor();
+		if (ThreatMarkerWidget)
+		{
+			ThreatMarkerWidget->SetMarker(EBattleMarkerShape::Diamond, TriumphColor, 14.0f);
+		}
+		if (ThreatTierText)
+		{
+			ThreatTierText->SetText(BattleText::Get(TEXT("Field_Threat_Pacified")));
+			ThreatTierText->SetColorAndOpacity(FSlateColor(TriumphColor));
+		}
+		if (ThreatProgressBar)
+		{
+			ThreatProgressBar->SetPercent(0.0f);
+			ThreatProgressBar->SetFillColorAndOpacity(TriumphColor);
+		}
+		return;
+	}
+
 	CurrentThreatPercent = FMath::Clamp(InNormalizedThreat, 0.0f, 1.0f);
 
 	EBattleMarkerShape MarkerShape = EBattleMarkerShape::Square;

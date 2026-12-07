@@ -72,7 +72,7 @@ public:
 	virtual bool Initialize() override;
 
 	void RefreshZone(const FText& InZoneName);
-	void RefreshThreat(EFieldThreatTier InTier, float InNormalizedThreat);
+	void RefreshThreat(EFieldThreatTier InTier, float InNormalizedThreat, bool bInCampaignCleared = false);
 	void RefreshPartyStrip(const UAscendantCampaignSubsystem& InSubsystem);
 	void SetInteractPrompt(const FText& InPrompt, bool bInVisible);
 	void ShowToast(const FText& InMessage, float InDurationSeconds = 2.6f);

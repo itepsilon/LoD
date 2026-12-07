@@ -32,6 +32,7 @@ public:
 	void MoveSelection(int32 Delta);
 	bool SelectButtonIndex(int32 ButtonIndex);
 	int32 GetSelectedActionIndex() const { return SelectedActionIndex; }
+	FText GetTitleText() const;
 	FText GetDetailsText() const;
 
 	FOnBattleMenuIndexClicked OnIndexClicked;
