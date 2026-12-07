@@ -1,0 +1,98 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Animation/AnimSequence.h"
+#include "Engine/DataAsset.h"
+#include "Engine/SkeletalMesh.h"
+#include "Misc/PackageName.h"
+#include "UObject/SoftObjectPtr.h"
+#include "CombatantAnimSet.generated.h"
+
+UENUM(BlueprintType)
+enum class EBattleAnimCue : uint8
+{
+	Idle,
+	AscendedIdle,
+	RunForward,
+	ReturnHome,
+	SlashA,
+	SlashB,
+	StrikeFinisher,
+	DialSlash,
+	WhiffRecoil,
+	EnemyAttack,
+	EnemyHeavyAttack,
+	CounterAttack,
+	EnemyBuff,
+	HitLight,
+	HitHeavy,
+	DefendLoop,
+	AscendTransform,
+	VictoryLoop,
+	DefeatCollapse
+};
+
+ASCENDANTGAME_API bool IsLoopingBattleAnimCue(EBattleAnimCue InCue);
+
+USTRUCT(BlueprintType)
+struct ASCENDANTGAME_API FBattleAnimClipSpec
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation")
+	TSoftObjectPtr<UAnimSequence> Sequence;
+
+	/** Normalized [0..1] contact frame aligned to Beat.TargetTime on strike clips. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation", meta=(ClampMin="0.05", ClampMax="0.95"))
+	float ImpactNormalizedTime = 0.45f;
+};
+
+UCLASS(BlueprintType)
+class ASCENDANTGAME_API UCombatantAnimSet : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation")
+	TSoftObjectPtr<USkeletalMesh> SkeletalMesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation")
+	TMap<EBattleAnimCue, FBattleAnimClipSpec> Clips;
+
+	UFUNCTION(BlueprintCallable, Category="Animation")
+	void SetSkeletalMesh(USkeletalMesh* InMesh);
+
+	UFUNCTION(BlueprintCallable, Category="Animation")
+	void SetClip(EBattleAnimCue InCue, UAnimSequence* InSequence, float InImpactNormalizedTime = 0.45f);
+
+	USkeletalMesh* ResolveSkeletalMesh() const;
+
+	/** Resolves InCue using the spec fallback chain; writes clamped ImpactNormalizedTime when OutImpactNormalizedTime is non-null. */
+	UAnimSequence* ResolveClip(EBattleAnimCue InCue, float* OutImpactNormalizedTime = nullptr) const;
+
+	/** Resolves all non-null clips in this set and appends unique strong references to OutClips for GC rooting. */
+	void CollectPreloadedClips(TArray<TObjectPtr<UAnimSequence>>& OutClips) const;
+};
+
+namespace AscendantAnimData
+{
+	/** Resolves a soft object reference without logging missing-package warnings when the package does not exist. */
+	template <typename TAsset>
+	inline TAsset* ResolveSoftAssetQuietly(const TSoftObjectPtr<TAsset>& SoftPtr)
+	{
+		if (SoftPtr.IsNull())
+		{
+			return nullptr;
+		}
+		if (TAsset* Existing = SoftPtr.Get())
+		{
+			return Existing;
+		}
+		const FString PackageName = SoftPtr.ToSoftObjectPath().GetLongPackageName();
+		if (PackageName.IsEmpty() || !FPackageName::DoesPackageExist(PackageName))
+		{
+			return nullptr;
+		}
+		return SoftPtr.LoadSynchronous();
+	}
+}

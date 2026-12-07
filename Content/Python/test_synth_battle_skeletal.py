@@ -1,0 +1,375 @@
+import json
+import math
+import os
+import struct
+import sys
+import tempfile
+import unittest
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
+
+import synth_battle_skeletal
+
+
+def parse_glb(path: str) -> tuple[dict, bytes]:
+    with open(path, "rb") as f:
+        data = f.read()
+    magic, version, total_len = struct.unpack_from("<III", data, 0)
+    if magic != 0x46546C67:
+        raise AssertionError(f"Bad GLB magic: {hex(magic)}")
+    if version != 2:
+        raise AssertionError(f"Bad GLB version: {version}")
+    if total_len != len(data):
+        raise AssertionError(f"GLB length mismatch: header={total_len}, actual={len(data)}")
+
+    json_len, json_type = struct.unpack_from("<II", data, 12)
+    if json_type != 0x4E4F534A or (json_len % 4) != 0:
+        raise AssertionError("Bad JSON chunk")
+    gltf = json.loads(data[20 : 20 + json_len].decode("utf-8").strip())
+
+    bin_offset = 20 + json_len
+    bin_len, bin_type = struct.unpack_from("<II", data, bin_offset)
+    if bin_type != 0x004E4942 or (bin_len % 4) != 0:
+        raise AssertionError("Bad BIN chunk")
+    bin_blob = data[bin_offset + 8 : bin_offset + 8 + bin_len]
+    return gltf, bin_blob
+
+
+def read_accessor(gltf: dict, blob: bytes, accessor_idx: int) -> list:
+    acc = gltf["accessors"][accessor_idx]
+    bv = gltf["bufferViews"][acc["bufferView"]]
+    offset = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    count = acc["count"]
+    comp_map = {5121: "B", 5123: "H", 5125: "I", 5126: "f"}
+    type_counts = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+    fmt_char = comp_map[acc["componentType"]]
+    num_comps = type_counts[acc["type"]]
+    elem_fmt = f"<{num_comps}{fmt_char}"
+    stride = struct.calcsize(elem_fmt)
+    out = []
+    for i in range(count):
+        vals = struct.unpack_from(elem_fmt, blob, offset + i * stride)
+        out.append(vals[0] if num_comps == 1 else vals)
+    return out
+
+
+def ue_convert_vec3(gltf_v: tuple[float, float, float]) -> tuple[float, float, float]:
+    return (gltf_v[0] * 100.0, gltf_v[2] * 100.0, gltf_v[1] * 100.0)
+
+
+def ue_convert_quat(gltf_q: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    return (-gltf_q[0], -gltf_q[2], -gltf_q[1], gltf_q[3])
+
+
+def ue_quat_mul(
+    a: tuple[float, float, float, float],
+    b: tuple[float, float, float, float],
+) -> tuple[float, float, float, float]:
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    )
+
+
+def ue_quat_rotate_vec(
+    q: tuple[float, float, float, float],
+    v: tuple[float, float, float],
+) -> tuple[float, float, float]:
+    qx, qy, qz, qw = q
+    vx, vy, vz = v
+    tx = 2.0 * (qy * vz - qz * vy)
+    ty = 2.0 * (qz * vx - qx * vz)
+    tz = 2.0 * (qx * vy - qy * vx)
+    return (
+        vx + qw * tx + (qy * tz - qz * ty),
+        vy + qw * ty + (qz * tx - qx * tz),
+        vz + qw * tz + (qx * ty - qy * tx),
+    )
+
+
+def ue_quat_slerp(
+    q0: tuple[float, float, float, float],
+    q1: tuple[float, float, float, float],
+    alpha: float,
+) -> tuple[float, float, float, float]:
+    dot = q0[0] * q1[0] + q0[1] * q1[1] + q0[2] * q1[2] + q0[3] * q1[3]
+    if dot < 0.0:
+        q1 = (-q1[0], -q1[1], -q1[2], -q1[3])
+        dot = -dot
+    if dot > 0.9995:
+        res = tuple(q0[i] * (1.0 - alpha) + q1[i] * alpha for i in range(4))
+        mag = math.sqrt(sum(c * c for c in res))
+        return tuple(c / mag for c in res)  # type: ignore[return-value]
+    theta_0 = math.acos(min(1.0, max(-1.0, dot)))
+    theta = theta_0 * alpha
+    s0 = math.cos(theta) - dot * math.sin(theta) / math.sin(theta_0)
+    s1 = math.sin(theta) / math.sin(theta_0)
+    return tuple(s0 * q0[i] + s1 * q1[i] for i in range(4))  # type: ignore[return-value]
+
+
+def evaluate_glb_pose_ue(
+    gltf: dict,
+    blob: bytes,
+    anim_name: str,
+    normalized_time: float,
+) -> dict[str, tuple[tuple[float, float, float], tuple[float, float, float, float]]]:
+    anim = next(a for a in gltf["animations"] if a["name"] == anim_name)
+    nodes = gltf["nodes"]
+    num_joints = len(synth_battle_skeletal.BONE_HIERARCHY)
+    local_pos = [ue_convert_vec3(tuple(n["translation"])) for n in nodes[:num_joints]]
+    local_rot = [ue_convert_quat(tuple(n["rotation"])) for n in nodes[:num_joints]]
+
+    base_times = read_accessor(gltf, blob, anim["samplers"][0]["input"])
+    target_t = max(0.0, min(1.0, normalized_time)) * base_times[-1]
+
+    for ch in anim["channels"]:
+        node_idx = ch["target"]["node"]
+        sampler = anim["samplers"][ch["sampler"]]
+        times = read_accessor(gltf, blob, sampler["input"])
+        outputs = read_accessor(gltf, blob, sampler["output"])
+        seg = len(times) - 2
+        for i in range(len(times) - 1):
+            if times[i] <= target_t <= times[i + 1]:
+                seg = i
+                break
+        span = max(1e-6, times[seg + 1] - times[seg])
+        alpha = max(0.0, min(1.0, (target_t - times[seg]) / span))
+        if ch["target"]["path"] == "translation":
+            v0 = ue_convert_vec3(outputs[seg])
+            v1 = ue_convert_vec3(outputs[seg + 1])
+            local_pos[node_idx] = tuple(v0[k] * (1.0 - alpha) + v1[k] * alpha for k in range(3))  # type: ignore[assignment]
+        elif ch["target"]["path"] == "rotation":
+            q0 = ue_convert_quat(outputs[seg])
+            q1 = ue_convert_quat(outputs[seg + 1])
+            local_rot[node_idx] = ue_quat_slerp(q0, q1, alpha)
+
+    world_pos: list[tuple[float, float, float]] = [(0.0, 0.0, 0.0)] * num_joints
+    world_rot: list[tuple[float, float, float, float]] = [(0.0, 0.0, 0.0, 1.0)] * num_joints
+    for idx, (_bone_name, parent_name) in enumerate(synth_battle_skeletal.BONE_HIERARCHY):
+        if parent_name is None:
+            world_pos[idx] = local_pos[idx]
+            world_rot[idx] = local_rot[idx]
+        else:
+            p_idx = synth_battle_skeletal.BONE_INDEX[parent_name]
+            rotated = ue_quat_rotate_vec(world_rot[p_idx], local_pos[idx])
+            world_pos[idx] = (
+                world_pos[p_idx][0] + rotated[0],
+                world_pos[p_idx][1] + rotated[1],
+                world_pos[p_idx][2] + rotated[2],
+            )
+            world_rot[idx] = ue_quat_mul(world_rot[p_idx], local_rot[idx])
+
+    return {
+        bone_name: (world_pos[idx], world_rot[idx])
+        for idx, (bone_name, _) in enumerate(synth_battle_skeletal.BONE_HIERARCHY)
+    }
+
+
+class TestSynthBattleSkeletal(unittest.TestCase):
+    def test_generates_valid_rigs_animations_and_weapons(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            paths = synth_battle_skeletal.generate_all(tmpdir)
+            expected_keys = {
+                "Humanoid",
+                "Brute",
+                "Wisp",
+                "SM_Weapon_Broadblade",
+                "SM_Weapon_RapierLance",
+                "SM_Weapon_Warhammer",
+            }
+            self.assertEqual(set(paths.keys()), expected_keys)
+            for key, path in paths.items():
+                self.assertTrue(os.path.isabs(path), f"Path must be absolute for {key}: {path}")
+                self.assertTrue(os.path.isfile(path), f"Missing {key}: {path}")
+                self.assertGreater(os.path.getsize(path), 512, f"Too small {key}")
+
+            expected_anim_counts = {
+                "Humanoid": len(synth_battle_skeletal.HUMANOID_CUES),
+                "Brute": len(synth_battle_skeletal.BRUTE_CUES),
+                "Wisp": len(synth_battle_skeletal.WISP_CUES),
+            }
+            self.assertEqual(expected_anim_counts["Humanoid"], 19)
+            self.assertEqual(expected_anim_counts["Brute"], 11)
+            self.assertEqual(expected_anim_counts["Wisp"], 10)
+
+            for archetype, expected_clips in expected_anim_counts.items():
+                gltf, blob = parse_glb(paths[archetype])
+                self.assertEqual(len(gltf["skins"]), 1)
+                joints = gltf["skins"][0]["joints"]
+                self.assertEqual(len(joints), 21, f"{archetype} must have 21 joints")
+                joint_names = [gltf["nodes"][j]["name"] for j in joints]
+                self.assertEqual(joint_names, [b[0] for b in synth_battle_skeletal.BONE_HIERARCHY])
+
+                # Verify weapon_r is a child of hand_r
+                hand_r_node = joints[joint_names.index("hand_r")]
+                weapon_r_node = joints[joint_names.index("weapon_r")]
+                self.assertIn(weapon_r_node, gltf["nodes"][hand_r_node].get("children", []))
+
+                # Verify inverseBindMatrices count & valid 4x4 translation matrices
+                ibms = read_accessor(gltf, blob, gltf["skins"][0]["inverseBindMatrices"])
+                self.assertEqual(len(ibms), 21)
+                for mat in ibms:
+                    self.assertAlmostEqual(mat[0], 1.0, places=5)
+                    self.assertAlmostEqual(mat[5], 1.0, places=5)
+                    self.assertAlmostEqual(mat[10], 1.0, places=5)
+                    self.assertAlmostEqual(mat[15], 1.0, places=5)
+
+                # Verify normalized vertex weights, valid indices, and outward CCW normals
+                prim = gltf["meshes"][0]["primitives"][0]
+                positions = read_accessor(gltf, blob, prim["attributes"]["POSITION"])
+                normals = read_accessor(gltf, blob, prim["attributes"]["NORMAL"])
+                weights = read_accessor(gltf, blob, prim["attributes"]["WEIGHTS_0"])
+                indices = read_accessor(gltf, blob, prim["indices"])
+                self.assertGreater(len(positions), 100)
+                self.assertEqual(len(indices) % 3, 0)
+                for w in weights:
+                    self.assertAlmostEqual(sum(w), 1.0, places=4)
+                for t in range(0, len(indices), 3):
+                    p0, p1, p2 = positions[indices[t]], positions[indices[t + 1]], positions[indices[t + 2]]
+                    e1 = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
+                    e2 = (p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2])
+                    cx = e1[1] * e2[2] - e1[2] * e2[1]
+                    cy = e1[2] * e2[0] - e1[0] * e2[2]
+                    cz = e1[0] * e2[1] - e1[1] * e2[0]
+                    n = normals[indices[t]]
+                    self.assertGreater(cx * n[0] + cy * n[1] + cz * n[2], 0.0, f"{archetype} triangle {t // 3} inverted")
+
+                # Verify animation clips and unit quaternions
+                anims = gltf["animations"]
+                self.assertEqual(len(anims), expected_clips)
+                anim_names = [a["name"] for a in anims]
+                self.assertEqual(len(set(anim_names)), expected_clips)
+                for anim in anims:
+                    self.assertTrue(anim["name"].startswith("Anim_"))
+                    for ch in anim["channels"]:
+                        sampler = anim["samplers"][ch["sampler"]]
+                        times = read_accessor(gltf, blob, sampler["input"])
+                        self.assertGreaterEqual(len(times), 2)
+                        self.assertGreater(times[-1], 0.1)
+                        if ch["target"]["path"] == "rotation":
+                            quats = read_accessor(gltf, blob, sampler["output"])
+                            for q in quats:
+                                mag = math.sqrt(q[0] ** 2 + q[1] ** 2 + q[2] ** 2 + q[3] ** 2)
+                                self.assertAlmostEqual(mag, 1.0, places=4)
+
+            # Verify static weapon meshes have outward CCW winding and non-degenerate bounds
+            for weapon_key in ("SM_Weapon_Broadblade", "SM_Weapon_RapierLance", "SM_Weapon_Warhammer"):
+                gltf, blob = parse_glb(paths[weapon_key])
+                self.assertNotIn("skins", gltf)
+                prim = gltf["meshes"][0]["primitives"][0]
+                positions = read_accessor(gltf, blob, prim["attributes"]["POSITION"])
+                normals = read_accessor(gltf, blob, prim["attributes"]["NORMAL"])
+                indices = read_accessor(gltf, blob, prim["indices"])
+                self.assertGreater(len(positions), 24)
+                ys = [p[1] for p in positions]
+                self.assertGreater(max(ys) - min(ys), 0.7, f"{weapon_key} blade/haft length too short")
+                for t in range(0, len(indices), 3):
+                    p0, p1, p2 = positions[indices[t]], positions[indices[t + 1]], positions[indices[t + 2]]
+                    e1 = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
+                    e2 = (p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2])
+                    cx = e1[1] * e2[2] - e1[2] * e2[1]
+                    cy = e1[2] * e2[0] - e1[0] * e2[2]
+                    cz = e1[0] * e2[1] - e1[1] * e2[0]
+                    n = normals[indices[t]]
+                    self.assertGreater(cx * n[0] + cy * n[1] + cz * n[2], 0.0, f"{weapon_key} triangle {t // 3} inverted")
+
+    def test_ue_forward_kinematics_directions_and_floor_clearance(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            paths = synth_battle_skeletal.generate_all(tmpdir)
+            humanoid_gltf, humanoid_blob = parse_glb(paths["Humanoid"])
+
+            strike_checks = [
+                ("SlashA", 0.45),
+                ("SlashB", 0.45),
+                ("StrikeFinisher", 0.48),
+                ("DialSlash", 0.45),
+                ("EnemyAttack", 0.45),
+                ("EnemyHeavyAttack", 0.48),
+                ("CounterAttack", 0.45),
+            ]
+            for cue, norm_t in strike_checks:
+                pose = evaluate_glb_pose_ue(humanoid_gltf, humanoid_blob, f"Anim_{cue}", norm_t)
+                hand_pos = pose["hand_r"][0]
+                wr_pos, wr_rot = pose["weapon_r"]
+                blade_off = ue_quat_rotate_vec(wr_rot, (0.0, 0.0, 80.0))
+                blade_tip = (wr_pos[0] + blade_off[0], wr_pos[1] + blade_off[1], wr_pos[2] + blade_off[2])
+                self.assertGreater(hand_pos[1], 20.0, f"{cue}@{norm_t} hand_r not forward: {hand_pos}")
+                self.assertGreater(blade_tip[1], 45.0, f"{cue}@{norm_t} blade tip not forward: {blade_tip}")
+
+            defend_pose = evaluate_glb_pose_ue(humanoid_gltf, humanoid_blob, "Anim_DefendLoop", 0.50)
+            defend_hand = defend_pose["hand_r"][0]
+            defend_wr_pos, defend_wr_rot = defend_pose["weapon_r"]
+            defend_tip_off = ue_quat_rotate_vec(defend_wr_rot, (0.0, 0.0, 80.0))
+            defend_tip = (
+                defend_wr_pos[0] + defend_tip_off[0],
+                defend_wr_pos[1] + defend_tip_off[1],
+                defend_wr_pos[2] + defend_tip_off[2],
+            )
+            self.assertGreater(defend_hand[1], 15.0, f"DefendLoop hand_r not forward: {defend_hand}")
+            self.assertGreater(defend_tip[1], 15.0, f"DefendLoop blade tip not forward: {defend_tip}")
+            for side in ("l", "r"):
+                calf_pos = defend_pose[f"calf_{side}"][0]
+                foot_pos = defend_pose[f"foot_{side}"][0]
+                self.assertGreaterEqual(calf_pos[1], foot_pos[1], f"DefendLoop {side} knee not forward of foot")
+                self.assertLess(foot_pos[2], calf_pos[2], f"DefendLoop {side} foot not below knee")
+
+            for u in (0.0, 0.25, 0.50, 0.75):
+                run_pose = evaluate_glb_pose_ue(humanoid_gltf, humanoid_blob, "Anim_RunForward", u)
+                self.assertGreater(
+                    run_pose["head"][0][1],
+                    run_pose["pelvis"][0][1],
+                    f"RunForward@{u} torso not leaning forward",
+                )
+                for side in ("l", "r"):
+                    calf_pos = run_pose[f"calf_{side}"][0]
+                    foot_pos = run_pose[f"foot_{side}"][0]
+                    self.assertLessEqual(
+                        foot_pos[1],
+                        calf_pos[1] + 12.0,
+                        f"RunForward@{u} {side} shin bent forward",
+                    )
+                    self.assertLess(foot_pos[2], calf_pos[2], f"RunForward@{u} {side} foot above knee")
+
+            for archetype in ("Humanoid", "Brute", "Wisp"):
+                gltf, blob = parse_glb(paths[archetype])
+                for cue, norm_t in (("HitLight", 0.30), ("HitHeavy", 0.35)):
+                    hit_pose = evaluate_glb_pose_ue(gltf, blob, f"Anim_{cue}", norm_t)
+                    self.assertLess(
+                        hit_pose["head"][0][1],
+                        hit_pose["pelvis"][0][1] - 5.0,
+                        f"{archetype} {cue}@{norm_t} did not recoil backward",
+                    )
+
+                defeat_end = evaluate_glb_pose_ue(gltf, blob, "Anim_DefeatCollapse", 1.00)
+                self.assertLess(
+                    defeat_end["pelvis"][0][2],
+                    35.0,
+                    f"{archetype} DefeatCollapse pelvis too high: {defeat_end['pelvis'][0]}",
+                )
+                for u in (0.0, 0.25, 0.50, 0.75, 1.0):
+                    defeat_pose = evaluate_glb_pose_ue(gltf, blob, "Anim_DefeatCollapse", u)
+                    for bone_name, (pos, _rot) in defeat_pose.items():
+                        self.assertGreaterEqual(
+                            pos[2],
+                            -0.5,
+                            f"{archetype} DefeatCollapse@{u} {bone_name} clipped underground: {pos}",
+                        )
+
+    def test_generate_all_is_deterministic_byte_for_byte(self) -> None:
+        with tempfile.TemporaryDirectory() as dir_a, tempfile.TemporaryDirectory() as dir_b:
+            paths_a = synth_battle_skeletal.generate_all(dir_a)
+            paths_b = synth_battle_skeletal.generate_all(dir_b)
+            self.assertEqual(set(paths_a.keys()), set(paths_b.keys()))
+            for key in paths_a:
+                with open(paths_a[key], "rb") as fa, open(paths_b[key], "rb") as fb:
+                    self.assertEqual(fa.read(), fb.read(), f"Non-deterministic GLB bytes for {key}")
+
+
+if __name__ == "__main__":
+    unittest.main()

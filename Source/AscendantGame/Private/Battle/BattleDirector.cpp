@@ -1,5 +1,6 @@
 #include "Battle/BattleDirector.h"
 #include "AscendantLog.h"
+#include "BattleEnemyBrain.h"
 #include "Arena/BattleArena.h"
 #include "Arena/BattleCameraRig.h"
 #include "Arena/BattleCombatantActor.h"
@@ -88,7 +89,9 @@ bool ABattleDirector::StartBattleInternal(bool bForceFreshSeed)
 	}
 
 	EnsureFlowBound();
+	bPendingCounterAnimRetaliation = false;
 	PendingHolds.Reset();
+	PendingStrikeReturn.Reset();
 	Flow.SetPacing(Pacing);
 
 	SpawnOrReuseStage();
@@ -362,8 +365,42 @@ void ABattleDirector::Tick(float DeltaSeconds)
 		}
 	}
 
+	if (PendingStrikeReturn.IsSet())
+	{
+		PendingStrikeReturn->DelayRemaining -= DeltaSeconds;
+		if (PendingStrikeReturn->DelayRemaining <= 0.0f)
+		{
+			const EBattleFlowState CurrentState = Flow.GetState();
+			const FBattleSimulation& Sim = GetSimulation();
+			const int32 ReturnIndex = PendingStrikeReturn->CombatantIndex;
+			const bool bCanPresentReturn = (CurrentState == EBattleFlowState::Presenting || CurrentState == EBattleFlowState::AwaitingCommand);
+			const bool bLivingCombatant = (ReturnIndex >= 0 && ReturnIndex < Sim.NumCombatants() && Sim.GetCombatant(ReturnIndex).IsAlive());
+			if (bCanPresentReturn && bLivingCombatant)
+			{
+				if (ABattleCombatantActor* ReturnActor = GetCombatantActor(ReturnIndex))
+				{
+					ReturnActor->ReturnHome(PendingStrikeReturn->ReturnDuration);
+				}
+				if (PendingStrikeReturn->bResetCameraToOverview && CameraRig)
+				{
+					const FVector ArenaCenter = GetArenaCenterLocation();
+					CameraRig->SetShot(EBattleShot::Overview, ArenaCenter, ArenaCenter);
+				}
+			}
+			PendingStrikeReturn.Reset();
+		}
+	}
+
 	const double NowSeconds = GetNow();
 	Flow.Tick(static_cast<double>(DeltaSeconds), NowSeconds);
+
+	if (Flow.GetState() == EBattleFlowState::Striking)
+	{
+		if (ABattleCombatantActor* StrikerActor = GetCombatantActor(Flow.GetSimulation().GetActiveCombatant()))
+		{
+			StrikerActor->SyncStrikeAnimation(Flow, NowSeconds);
+		}
+	}
 
 	if (AudioPlayer)
 	{
@@ -391,6 +428,7 @@ void ABattleDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Flow.OnStateChanged.RemoveAll(this);
 	bFlowBound = false;
 	PendingHolds.Reset();
+	PendingStrikeReturn.Reset();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -411,6 +449,10 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 		break;
 
 	case EBattleEventType::TurnStarted:
+		if (PendingStrikeReturn.IsSet())
+		{
+			PendingStrikeReturn->bResetCameraToOverview = false;
+		}
 		if (SourceActor)
 		{
 			if (SourceActor->GetSide() == EBattleSide::Party)
@@ -428,9 +470,14 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 		break;
 
 	case EBattleEventType::EnemyActionChosen:
+		if (PendingStrikeReturn.IsSet())
+		{
+			PendingStrikeReturn->bResetCameraToOverview = false;
+		}
 		if (SourceActor && TargetActor)
 		{
-			SourceActor->PlayLunge(TargetActor->GetActorLocation());
+			const EEnemyAction EnemyAction = static_cast<EEnemyAction>(Event.Index);
+			SourceActor->NotifyEnemyAttack(EnemyAction == EEnemyAction::StrongAttack, TargetActor->GetActorLocation());
 			if (CameraRig)
 			{
 				CameraRig->SetShot(EBattleShot::TargetFocus, TargetActor->GetFocusLocation(), SourceActor->GetFocusLocation());
@@ -441,6 +488,7 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 	case EBattleEventType::EnemyBuffed:
 		if (SourceActor)
 		{
+			SourceActor->NotifyEnemyBuff();
 			if (GetWorld() && GetWorld()->HasBegunPlay())
 			{
 				SourceActor->BP_OnVisualCue(EBattleVisualCue::Ascend);
@@ -456,12 +504,33 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 		break;
 
 	case EBattleEventType::ChainStrikeBegan:
-	case EBattleEventType::AscendedStrikeBegan:
+		bPendingCounterAnimRetaliation = false;
+		PendingStrikeReturn.Reset();
 		if (SourceActor && TargetActor)
 		{
 			const FVector StrikePos = FBattleFormation::StrikePosition(SourceActor->GetHomeLocation(), TargetActor->GetHomeLocation());
 			const FVector FocusOffset = SourceActor->GetFocusLocation() - SourceActor->GetActorLocation();
 			SourceActor->MoveTo(StrikePos, 0.25f);
+			if (const FChainStrikeRun* ActiveChain = GetSimulation().GetActiveChainRun())
+			{
+				SourceActor->NotifyChainStrikeBegan(ActiveChain->GetDefinition());
+			}
+			if (CameraRig)
+			{
+				CameraRig->SetShot(EBattleShot::StrikeCloseUp, StrikePos + FocusOffset, TargetActor->GetFocusLocation(), 0.14f);
+			}
+		}
+		break;
+
+	case EBattleEventType::AscendedStrikeBegan:
+		bPendingCounterAnimRetaliation = false;
+		PendingStrikeReturn.Reset();
+		if (SourceActor && TargetActor)
+		{
+			const FVector StrikePos = FBattleFormation::StrikePosition(SourceActor->GetHomeLocation(), TargetActor->GetHomeLocation());
+			const FVector FocusOffset = SourceActor->GetFocusLocation() - SourceActor->GetActorLocation();
+			SourceActor->MoveTo(StrikePos, 0.25f);
+			SourceActor->NotifyAscendedStrikeBegan(Event.Amount);
 			if (CameraRig)
 			{
 				CameraRig->SetShot(EBattleShot::StrikeCloseUp, StrikePos + FocusOffset, TargetActor->GetFocusLocation(), 0.14f);
@@ -470,6 +539,10 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 		break;
 
 	case EBattleEventType::BeatJudged:
+	{
+		const double DisplayTime = (Flow.GetState() == EBattleFlowState::Striking)
+			? Flow.GetStrikeElapsed(GetNow())
+			: -1.0;
 		if (Event.BeatResult == EBeatResult::Perfect || Event.BeatResult == EBeatResult::Good)
 		{
 			const float HitStop = (Event.BeatResult == EBeatResult::Perfect) ? HitStopPerfect : HitStopGood;
@@ -477,6 +550,7 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 			{
 				SourceActor->PlayStrikeJab();
 				SourceActor->ApplyHitStop(HitStop);
+				SourceActor->NotifyBeatJudged(Event.Index, Event.BeatResult, DisplayTime);
 			}
 			if (TargetActor)
 			{
@@ -487,7 +561,16 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 				CameraRig->AddShake(ShakeLight, 0.16f);
 			}
 		}
+		else
+		{
+			bPendingCounterAnimRetaliation = Event.bFlag;
+			if (SourceActor)
+			{
+				SourceActor->NotifyBeatJudged(Event.Index, Event.BeatResult, DisplayTime);
+			}
+		}
 		break;
+	}
 
 	case EBattleEventType::DialJudged:
 		if (Event.bFlag)
@@ -496,6 +579,7 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 			{
 				SourceActor->PlayStrikeJab();
 				SourceActor->ApplyHitStop(HitStopGood);
+				SourceActor->NotifyDialJudged(Event.Index, true);
 			}
 			if (TargetActor)
 			{
@@ -505,6 +589,10 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 			{
 				CameraRig->AddShake(ShakeLight, 0.16f);
 			}
+		}
+		else if (SourceActor)
+		{
+			SourceActor->NotifyDialJudged(Event.Index, false);
 		}
 		break;
 
@@ -517,6 +605,13 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 			{
 				const int32 VictimMaxHP = Sim.GetCombatant(Event.Target).Setup.Stats.MaxHP;
 				bHeavy = (VictimMaxHP > 0) && (Event.Amount * 5 >= VictimMaxHP);
+			}
+			if (bPendingCounterAnimRetaliation
+				&& SourceActor
+				&& SourceActor->GetSide() == EBattleSide::Enemy)
+			{
+				bPendingCounterAnimRetaliation = false;
+				SourceActor->NotifyCounterRetaliation(TargetActor->GetActorLocation());
 			}
 			TargetActor->PlayHitReaction(bHeavy);
 			if (CameraRig)
@@ -574,18 +669,33 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 
 	case EBattleEventType::ChainStrikeEnded:
 	case EBattleEventType::AscendedStrikeEnded:
-		if (SourceActor)
+		bPendingCounterAnimRetaliation = false;
+		if (Pacing.StrikeEnded > 0.0f)
 		{
-			SourceActor->ReturnHome(0.3f);
+			FPendingStrikeReturn Pending;
+			Pending.CombatantIndex = Event.Source;
+			Pending.DelayRemaining = FMath::Clamp(Pacing.StrikeEnded * 0.52f, 0.25f, 0.38f);
+			Pending.ReturnDuration = 0.3f;
+			Pending.bResetCameraToOverview = true;
+			PendingStrikeReturn = Pending;
 		}
-		if (CameraRig)
+		else
 		{
-			CameraRig->SetShot(EBattleShot::Overview, ArenaCenter, ArenaCenter);
+			PendingStrikeReturn.Reset();
+			if (SourceActor)
+			{
+				SourceActor->ReturnHome(0.3f);
+			}
+			if (CameraRig)
+			{
+				CameraRig->SetShot(EBattleShot::Overview, ArenaCenter, ArenaCenter);
+			}
 		}
 		break;
 
 	case EBattleEventType::Victory:
 	{
+		PendingStrikeReturn.Reset();
 		const FBattleSimulation& Sim = GetSimulation();
 		FVector VictorySubject = GetSideCenterLocation(EBattleSide::Party);
 		bool bFoundLead = false;
@@ -613,6 +723,7 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 	}
 
 	case EBattleEventType::Defeat:
+		PendingStrikeReturn.Reset();
 		if (CameraRig)
 		{
 			CameraRig->SetShot(EBattleShot::Overview, ArenaCenter, ArenaCenter);
