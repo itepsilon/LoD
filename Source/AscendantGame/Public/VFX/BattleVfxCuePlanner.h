@@ -62,10 +62,14 @@ private:
 		EBattleVfxCue InAuraCue,
 		bool bInActive,
 		const FLinearColor& InTint,
-		TArray<FBattleAuraChange>& OutAuraChanges);
+		TArray<FBattleAuraChange>& OutAuraChanges,
+		bool bInForceEmit = false);
+	void EndJudgmentWindupAura(int32 InCombatantIndex, TArray<FBattleAuraChange>& OutAuraChanges);
 	void ClearAllAurasForCombatant(int32 InCombatantIndex, TArray<FBattleAuraChange>& OutAuraChanges);
 
 	TArray<uint8> ActiveAuraMasks;
+	TArray<bool> EnemyBuffAuraActive;
+	TArray<bool> JudgmentWindupAuraActive;
 	TArray<bool> PresentedAlive;
 	bool bPendingCounterRetaliation = false;
 };

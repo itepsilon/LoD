@@ -15,6 +15,8 @@ float FBattleEventPacing::MinDuration(EBattleEventType Type) const
 		Raw = EnemyActionChosen;
 		break;
 	case EBattleEventType::EnemyBuffed:
+	case EBattleEventType::BossPhaseShifted:
+	case EBattleEventType::BossJudgmentWindup:
 		Raw = EnemyBuffed;
 		break;
 	case EBattleEventType::EnemyBuffEnded:
@@ -36,6 +38,7 @@ float FBattleEventPacing::MinDuration(EBattleEventType Type) const
 		Raw = Revived;
 		break;
 	case EBattleEventType::SpellCast:
+	case EBattleEventType::BossJudgmentUnleashed:
 		Raw = SpellCast;
 		break;
 	case EBattleEventType::StatusTicked:

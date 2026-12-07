@@ -549,6 +549,59 @@ void FBattleAudioCuePlannerSpec::Define()
 			TestNearlyEqual(TEXT("StatusResisted pitch 1x18"), Requests[0].PitchMultiplier, 1.18f, 1e-4f);
 		}
 	});
+
+	It(TEXT("plans stingers for BossPhaseShifted BossJudgmentWindup and BossJudgmentUnleashed"), [this]()
+	{
+		FBattleSimulation Sim;
+		Sim.Start(MakeOneVsOne(42));
+		(void)Sim.ConsumeEvents();
+
+		FBattleAudioCuePlanner Planner;
+		TArray<FBattleSoundRequest> Requests;
+
+		FBattleEvent PhaseEvt;
+		PhaseEvt.Type = EBattleEventType::BossPhaseShifted;
+		PhaseEvt.Source = 1;
+		PhaseEvt.Target = 1;
+		PhaseEvt.Amount = 2;
+		PhaseEvt.Index = 1;
+		PhaseEvt.Element = EBattleElement::Ember;
+		Planner.PlanForEvent(PhaseEvt, Sim, Requests);
+		if (TestEqual(TEXT("BossPhaseShifted emits one cue"), Requests.Num(), 1))
+		{
+			TestEqual(TEXT("BossPhaseShifted uses AscendTransform"), Requests[0].Cue, EBattleSoundCue::AscendTransform);
+			TestNearlyEqual(TEXT("BossPhaseShifted volume 1x0"), Requests[0].VolumeMultiplier, 1.0f, 1e-4f);
+			TestNearlyEqual(TEXT("BossPhaseShifted pitch 0x92"), Requests[0].PitchMultiplier, 0.92f, 1e-4f);
+		}
+
+		Requests.Reset();
+		FBattleEvent WindupEvt;
+		WindupEvt.Type = EBattleEventType::BossJudgmentWindup;
+		WindupEvt.Source = 1;
+		WindupEvt.Target = INDEX_NONE;
+		WindupEvt.Element = EBattleElement::Ember;
+		Planner.PlanForEvent(WindupEvt, Sim, Requests);
+		if (TestEqual(TEXT("BossJudgmentWindup emits one cue"), Requests.Num(), 1))
+		{
+			TestEqual(TEXT("BossJudgmentWindup uses CounterWarning"), Requests[0].Cue, EBattleSoundCue::CounterWarning);
+			TestNearlyEqual(TEXT("BossJudgmentWindup volume 0x95"), Requests[0].VolumeMultiplier, 0.95f, 1e-4f);
+			TestNearlyEqual(TEXT("BossJudgmentWindup pitch 0x85"), Requests[0].PitchMultiplier, 0.85f, 1e-4f);
+		}
+
+		Requests.Reset();
+		FBattleEvent UnleashEvt;
+		UnleashEvt.Type = EBattleEventType::BossJudgmentUnleashed;
+		UnleashEvt.Source = 1;
+		UnleashEvt.Target = INDEX_NONE;
+		UnleashEvt.Element = EBattleElement::Ember;
+		Planner.PlanForEvent(UnleashEvt, Sim, Requests);
+		if (TestEqual(TEXT("BossJudgmentUnleashed emits one cue"), Requests.Num(), 1))
+		{
+			TestEqual(TEXT("BossJudgmentUnleashed uses EnemyHeavyAttack"), Requests[0].Cue, EBattleSoundCue::EnemyHeavyAttack);
+			TestNearlyEqual(TEXT("BossJudgmentUnleashed volume 1x0"), Requests[0].VolumeMultiplier, 1.0f, 1e-4f);
+			TestNearlyEqual(TEXT("BossJudgmentUnleashed pitch 0x88"), Requests[0].PitchMultiplier, 0.88f, 1e-4f);
+		}
+	});
 }
 
 #endif

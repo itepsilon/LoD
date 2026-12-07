@@ -38,9 +38,13 @@ FLinearColor FBattleVfxCuePlanner::ColorForElement(EBattleElement InElement)
 void FBattleVfxCuePlanner::Reset(int32 InNumCombatants)
 {
 	ActiveAuraMasks.Reset();
+	EnemyBuffAuraActive.Reset();
+	JudgmentWindupAuraActive.Reset();
 	if (InNumCombatants > 0)
 	{
 		ActiveAuraMasks.SetNumZeroed(InNumCombatants);
+		EnemyBuffAuraActive.SetNumZeroed(InNumCombatants);
+		JudgmentWindupAuraActive.SetNumZeroed(InNumCombatants);
 	}
 	PresentedAlive.Reset();
 	bPendingCounterRetaliation = false;
@@ -80,6 +84,14 @@ void FBattleVfxCuePlanner::EnsureCapacity(int32 InCombatantIndex)
 	{
 		ActiveAuraMasks.SetNumZeroed(InCombatantIndex + 1);
 	}
+	if (InCombatantIndex >= EnemyBuffAuraActive.Num())
+	{
+		EnemyBuffAuraActive.SetNumZeroed(InCombatantIndex + 1);
+	}
+	if (InCombatantIndex >= JudgmentWindupAuraActive.Num())
+	{
+		JudgmentWindupAuraActive.SetNumZeroed(InCombatantIndex + 1);
+	}
 }
 
 bool FBattleVfxCuePlanner::IsPresentedAlive(int32 InCombatantIndex, const FBattleSimulation& InSim) const
@@ -108,7 +120,8 @@ void FBattleVfxCuePlanner::SetAuraState(
 	EBattleVfxCue InAuraCue,
 	bool bInActive,
 	const FLinearColor& InTint,
-	TArray<FBattleAuraChange>& OutAuraChanges)
+	TArray<FBattleAuraChange>& OutAuraChanges,
+	bool bInForceEmit)
 {
 	const uint8 Bit = AuraBit(InAuraCue);
 	if (InCombatantIndex < 0 || Bit == 0u)
@@ -118,7 +131,7 @@ void FBattleVfxCuePlanner::SetAuraState(
 
 	EnsureCapacity(InCombatantIndex);
 	const bool bCurrentlyActive = (ActiveAuraMasks[InCombatantIndex] & Bit) != 0u;
-	if (bCurrentlyActive == bInActive)
+	if (bCurrentlyActive == bInActive && !bInForceEmit)
 	{
 		return;
 	}
@@ -140,10 +153,41 @@ void FBattleVfxCuePlanner::SetAuraState(
 	OutAuraChanges.Add(Change);
 }
 
+void FBattleVfxCuePlanner::EndJudgmentWindupAura(
+	int32 InCombatantIndex,
+	TArray<FBattleAuraChange>& OutAuraChanges)
+{
+	if (InCombatantIndex < 0)
+	{
+		return;
+	}
+
+	EnsureCapacity(InCombatantIndex);
+	const bool bHadWindup = JudgmentWindupAuraActive[InCombatantIndex];
+	JudgmentWindupAuraActive[InCombatantIndex] = false;
+	if (EnemyBuffAuraActive[InCombatantIndex])
+	{
+		if (bHadWindup)
+		{
+			SetAuraState(InCombatantIndex, EBattleVfxCue::EnemyBuffAura, true, EnemyBuffTint, OutAuraChanges, /*bInForceEmit=*/true);
+		}
+	}
+	else
+	{
+		SetAuraState(InCombatantIndex, EBattleVfxCue::EnemyBuffAura, false, EnemyBuffTint, OutAuraChanges);
+	}
+}
+
 void FBattleVfxCuePlanner::ClearAllAurasForCombatant(
 	int32 InCombatantIndex,
 	TArray<FBattleAuraChange>& OutAuraChanges)
 {
+	if (InCombatantIndex >= 0)
+	{
+		EnsureCapacity(InCombatantIndex);
+		EnemyBuffAuraActive[InCombatantIndex] = false;
+		JudgmentWindupAuraActive[InCombatantIndex] = false;
+	}
 	SetAuraState(InCombatantIndex, EBattleVfxCue::AscensionAura, false, FLinearColor::White, OutAuraChanges);
 	SetAuraState(InCombatantIndex, EBattleVfxCue::EnemyBuffAura, false, FLinearColor::White, OutAuraChanges);
 	SetAuraState(InCombatantIndex, EBattleVfxCue::DefendAura, false, FLinearColor::White, OutAuraChanges);
@@ -407,12 +451,86 @@ void FBattleVfxCuePlanner::PlanForEvent(
 		break;
 
 	case EBattleEventType::EnemyBuffed:
-		SetAuraState(InEvent.Source, EBattleVfxCue::EnemyBuffAura, true, EnemyBuffTint, OutAuraChanges);
+		if (InEvent.Source >= 0)
+		{
+			EnsureCapacity(InEvent.Source);
+			EnemyBuffAuraActive[InEvent.Source] = true;
+			if (!JudgmentWindupAuraActive[InEvent.Source])
+			{
+				SetAuraState(InEvent.Source, EBattleVfxCue::EnemyBuffAura, true, EnemyBuffTint, OutAuraChanges);
+			}
+		}
 		break;
 
 	case EBattleEventType::EnemyBuffEnded:
-		SetAuraState(InEvent.Source, EBattleVfxCue::EnemyBuffAura, false, EnemyBuffTint, OutAuraChanges);
+		if (InEvent.Source >= 0)
+		{
+			EnsureCapacity(InEvent.Source);
+			EnemyBuffAuraActive[InEvent.Source] = false;
+			if (!JudgmentWindupAuraActive[InEvent.Source])
+			{
+				SetAuraState(InEvent.Source, EBattleVfxCue::EnemyBuffAura, false, EnemyBuffTint, OutAuraChanges);
+			}
+		}
 		break;
+
+	case EBattleEventType::BossJudgmentWindup:
+	{
+		if (InEvent.Source >= 0)
+		{
+			const FLinearColor ElementTint = (InEvent.Element != EBattleElement::None)
+				? ColorForElement(InEvent.Element)
+				: GoldTint;
+			EnsureCapacity(InEvent.Source);
+			JudgmentWindupAuraActive[InEvent.Source] = true;
+			SetAuraState(InEvent.Source, EBattleVfxCue::EnemyBuffAura, true, ElementTint, OutAuraChanges, /*bInForceEmit=*/true);
+		}
+		break;
+	}
+
+	case EBattleEventType::BossPhaseShifted:
+	{
+		const FLinearColor ElementTint = (InEvent.Element != EBattleElement::None)
+			? ColorForElement(InEvent.Element)
+			: GoldTint;
+		EndJudgmentWindupAura(InEvent.Source, OutAuraChanges);
+
+		FBattleVfxSpawnRequest Burst;
+		Burst.Cue = EBattleVfxCue::AscendExplosion;
+		Burst.Location = SourceAnchor.FocusLocation;
+		Burst.Rotation = FRotator::ZeroRotator;
+		Burst.Scale = 1.25f;
+		Burst.Tint = ElementTint;
+		Burst.TargetCombatant = InEvent.Source;
+		OutBursts.Add(Burst);
+		break;
+	}
+
+	case EBattleEventType::BossJudgmentUnleashed:
+	{
+		const FLinearColor ElementTint = (InEvent.Element != EBattleElement::None)
+			? ColorForElement(InEvent.Element)
+			: GoldTint;
+		EndJudgmentWindupAura(InEvent.Source, OutAuraChanges);
+
+		for (int32 CombatantIdx = 0; CombatantIdx < InSim.NumCombatants(); ++CombatantIdx)
+		{
+			const FCombatantState& State = InSim.GetCombatant(CombatantIdx);
+			if (State.Setup.Side == EBattleSide::Party && IsPresentedAlive(CombatantIdx, InSim))
+			{
+				const FBattleVfxCombatantAnchor Anchor = SafeAnchor(InAnchors, CombatantIdx);
+				FBattleVfxSpawnRequest Burst;
+				Burst.Cue = EBattleVfxCue::HeavyHit;
+				Burst.Location = Anchor.FocusLocation;
+				Burst.Rotation = OrientationFromTo(SourceAnchor.FocusLocation, Anchor.FocusLocation);
+				Burst.Scale = 1.10f;
+				Burst.Tint = ElementTint;
+				Burst.TargetCombatant = CombatantIdx;
+				OutBursts.Add(Burst);
+			}
+		}
+		break;
+	}
 
 	case EBattleEventType::CombatantDefeated:
 	{

@@ -11,6 +11,7 @@
 class ABattleDirector;
 class FBattleCampModel;
 class UAscendantCampaignSubsystem;
+class UBattleBossBannerWidget;
 class UBattleCalibrationWidget;
 class UBattleCampWidget;
 class UBattleChainRingWidget;
@@ -72,6 +73,7 @@ public:
 	UBattleResultsWidget* GetResultsWidget() const { return ResultsWidget; }
 	UBattleCampWidget* GetCampWidget() const { return CampWidget; }
 	UBattlePopupLayerWidget* GetPopupLayerWidget() const { return PopupLayerWidget.Get(); }
+	UBattleBossBannerWidget* GetBossBannerWidget() const { return BossBannerWidget.Get(); }
 	UBattleCombatantStatusWidget* GetPartyRowWidget(int32 Index) const { return PartyRows.IsValidIndex(Index) ? PartyRows[Index].Get() : nullptr; }
 	UBattleCombatantStatusWidget* GetEnemyRowWidget(int32 Index) const { return EnemyRows.IsValidIndex(Index) ? EnemyRows[Index].Get() : nullptr; }
 
@@ -94,6 +96,8 @@ private:
 	void HandleFlowStateChanged(EBattleFlowState NewState);
 	void UpdateStrikePrompts();
 	void SyncInitialMP(bool bUseLiveMP);
+	void SyncInitialBossPresentation(bool bUseLiveState);
+	void RefreshBossBannerPresentation();
 	void SpawnPopupForEvent(const FBattleEvent& Event);
 	FVector CombatantFocusLocation(int32 CombatantIndex, double ZOffset = 0.0) const;
 	FText ResolveCombatantName(int32 CombatantIndex) const;
@@ -105,6 +109,13 @@ private:
 	int32 CurrentDialHits = 0;
 	int32 CurrentDialMaxPresses = 0;
 	TArray<int32> LastKnownMP;
+	int32 PresentedBossIndex = INDEX_NONE;
+	int32 PresentedBossPhase = 1;
+	EBattleElement PresentedBossElement = EBattleElement::None;
+	int32 PresentedBossHP = 0;
+	int32 PresentedBossMaxHP = 1;
+	bool bPresentedBossWindup = false;
+	bool bBossPresentationSynced = false;
 	bool bCinematicModeActive = false;
 	float ArrivalFadeDurationSeconds = 0.0f;
 	float ArrivalFadeRemainingSeconds = 0.0f;
@@ -113,6 +124,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBattleTurnOrderWidget> TurnOrderWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBattleBossBannerWidget> BossBannerWidget;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UVerticalBox> PartyStatusBox;

@@ -21,6 +21,9 @@ struct FBattleStatusRow
 	bool bDefending = false;
 	bool bActive = false;
 	bool bAlive = true;
+	bool bIsBoss = false;
+	int32 BossPhaseNumber = 1;
+	bool bJudgmentCharged = false;
 };
 
 struct FBattleTurnEntry
@@ -41,4 +44,5 @@ struct ASCENDANTGAME_API FBattleHudViewModel
 	static FText StatusTag(EBattleStatus Status);
 	static FText StatusDisplayName(EBattleStatus Status);
 	static FText StatusPlainName(EBattleStatus Status);
+	static FText RomanNumeral(int32 InNumber);
 };
