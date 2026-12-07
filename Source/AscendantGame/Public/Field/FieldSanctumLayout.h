@@ -22,6 +22,7 @@ struct FFieldReliquarySpec
 	FVector Location = FVector::ZeroVector;
 	float YawDegrees = 0.0f;
 	TArray<FBattleInventorySlot> Contents;
+	TArray<FName> GearItems;
 };
 
 struct FFieldGuardianSpec

@@ -44,6 +44,15 @@ struct FAscendantSavedHeroState
 
 	UPROPERTY()
 	TArray<FAscendantSavedChainMastery> ChainMastery;
+
+	UPROPERTY()
+	FName EquippedWeaponId;
+
+	UPROPERTY()
+	FName EquippedArmorId;
+
+	UPROPERTY()
+	FName EquippedRelicId;
 };
 
 USTRUCT()
@@ -58,13 +67,25 @@ struct FAscendantSavedItemSlot
 	int32 Quantity = 0;
 };
 
+USTRUCT()
+struct FAscendantSavedGearSlot
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName GearId;
+
+	UPROPERTY()
+	int32 Quantity = 0;
+};
+
 UCLASS()
 class ASCENDANTGAME_API UAscendantSaveGame : public USaveGame
 {
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 CurrentSaveVersion = 3;
+	static constexpr int32 CurrentSaveVersion = 4;
 
 	UPROPERTY()
 	int32 SaveVersion = CurrentSaveVersion;
@@ -83,6 +104,9 @@ public:
 
 	UPROPERTY()
 	TArray<FAscendantSavedItemSlot> Inventory;
+
+	UPROPERTY()
+	TArray<FAscendantSavedGearSlot> Armory;
 
 	UPROPERTY()
 	bool bHasSavedFieldTransform = false;

@@ -120,19 +120,22 @@ FFieldSanctumPlacement FFieldSanctumLayout::BuildSanctumApproach()
 			TEXT("Reliquary_Forecourt"),
 			FVector(1350.0, -780.0, 0.0),
 			90.0f,
-			{ { TEXT("SunleafTonic"), 2 } }
+			{ { TEXT("SunleafTonic"), 2 } },
+			{}
 		},
 		{
 			TEXT("Reliquary_Colonnade"),
 			FVector(4900.0, 880.0, 240.0),
 			-90.0f,
-			{ { TEXT("CinderDraught"), 2 }, { TEXT("MoondewPhial"), 1 } }
+			{ { TEXT("CinderDraught"), 2 }, { TEXT("MoondewPhial"), 1 } },
+			{ TEXT("StonewardHauberk") }
 		},
 		{
 			TEXT("Reliquary_Overlook"),
 			FVector(9300.0, -840.0, 480.0),
 			90.0f,
-			{ { TEXT("StarwellElixir"), 1 }, { TEXT("DawnsparkBalm"), 1 } }
+			{ { TEXT("StarwellElixir"), 1 }, { TEXT("DawnsparkBalm"), 1 } },
+			{ TEXT("StarweaverCharm") }
 		}
 	};
 
