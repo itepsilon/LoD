@@ -545,6 +545,23 @@ void ABattleCombatantActor::PlayDefeat()
 	TriggerCue(EBattleVisualCue::Defeat);
 }
 
+void ABattleCombatantActor::PlayRevive()
+{
+	bDefeated = false;
+	DefeatElapsed = 0.0f;
+	bIsDefending = false;
+	bCelebrating = false;
+	SetActorHiddenInGame(false);
+	VisualRoot->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+	VisualRoot->SetRelativeScale3D(FVector(BaseScale * (bIsAscended ? 1.15f : 1.0f)));
+	RefreshMaterialParameters();
+	if (bUsingAnimSet)
+	{
+		AnimPlanner.NotifyRevive();
+		PushCurrentAnimPose();
+	}
+}
+
 void ABattleCombatantActor::PlayVictory()
 {
 	if (!bDefeated)

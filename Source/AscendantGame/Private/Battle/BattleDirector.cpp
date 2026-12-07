@@ -6,10 +6,13 @@
 #include "Arena/BattleCombatantActor.h"
 #include "Arena/BattleFormation.h"
 #include "Audio/BattleAudioPlayer.h"
+#include "Campaign/AscendantCampaignSubsystem.h"
+#include "Data/BattleCampaignDefinitions.h"
 #include "Data/BattleDefinitions.h"
 #include "Data/BattleSetupBuilder.h"
 #include "Settings/AscendantUserSettings.h"
 #include "VFX/BattleVfxPlayer.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -38,6 +41,20 @@ bool ABattleDirector::StartBattleInternal(bool bForceFreshSeed)
 		UE_LOG(LogAscendant, Error, TEXT("ABattleDirector::StartBattle failed: World is null."));
 		return false;
 	}
+
+	bHasCampaignVictorySummary = false;
+	LastVictorySummary = FVictorySummary();
+
+	UAscendantCampaignSubsystem* CampaignSub = bUseCampaignState ? GetCampaignSubsystem() : nullptr;
+	const bool bUseSubsystemCampaign = (CampaignSub != nullptr && CampaignSub->GetCampaignDefinition() != nullptr);
+	if (bUseSubsystemCampaign)
+	{
+		if (const UBattleEncounterDefinition* ActiveEnc = CampaignSub->GetActiveEncounterDefinition())
+		{
+			Encounter = const_cast<UBattleEncounterDefinition*>(ActiveEnc);
+		}
+	}
+
 	if (!Encounter)
 	{
 		UE_LOG(LogAscendant, Error, TEXT("ABattleDirector::StartBattle failed: Encounter is null."));
@@ -79,7 +96,10 @@ bool ABattleDirector::StartBattleInternal(bool bForceFreshSeed)
 
 	FBattleSetup Setup;
 	TArray<FString> Errors;
-	if (!FBattleSetupBuilder::Build(*Encounter, Settings, Setup, Errors))
+	const bool bSetupBuilt = bUseSubsystemCampaign
+		? CampaignSub->BuildActiveBattleSetup(Settings, Setup, Errors)
+		: FBattleSetupBuilder::Build(*Encounter, Settings, Setup, Errors);
+	if (!bSetupBuilt)
 	{
 		for (const FString& Error : Errors)
 		{
@@ -282,6 +302,59 @@ void ABattleDirector::SpawnCombatantActors()
 ECommandResult ABattleDirector::SubmitCommand(EBattleCommand Command, int32 TargetIndex)
 {
 	return Flow.SubmitCommand(Command, TargetIndex);
+}
+
+ECommandResult ABattleDirector::SubmitItemCommand(int32 InSlotIndex, int32 InTargetIndex)
+{
+	return Flow.SubmitItemCommand(InSlotIndex, InTargetIndex);
+}
+
+bool ABattleDirector::LaunchCampaignEncounter(int32 InEncounterIndex)
+{
+	UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem();
+	if (!CampaignSub || !CampaignSub->GetCampaignDefinition())
+	{
+		return false;
+	}
+	if (!CampaignSub->SetActiveEncounterIndex(InEncounterIndex))
+	{
+		return false;
+	}
+	bUseCampaignState = true;
+	if (const UBattleEncounterDefinition* ActiveEnc = CampaignSub->GetActiveEncounterDefinition())
+	{
+		Encounter = const_cast<UBattleEncounterDefinition*>(ActiveEnc);
+	}
+	return StartBattle();
+}
+
+FText ABattleDirector::GetItemDisplayName(FName InItemId) const
+{
+	if (InItemId.IsNone())
+	{
+		return FText::GetEmpty();
+	}
+	if (const UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem())
+	{
+		if (const UCampaignDefinition* CampaignDef = CampaignSub->GetCampaignDefinition())
+		{
+			if (const UBattleItemDefinition* ItemDef = CampaignDef->FindItemDefinition(InItemId))
+			{
+				if (!ItemDef->DisplayName.IsEmpty())
+				{
+					return ItemDef->DisplayName;
+				}
+			}
+		}
+	}
+	return FText::FromName(InItemId);
+}
+
+UAscendantCampaignSubsystem* ABattleDirector::GetCampaignSubsystem() const
+{
+	const UWorld* World = GetWorld();
+	UGameInstance* GI = World ? World->GetGameInstance() : nullptr;
+	return GI ? GI->GetSubsystem<UAscendantCampaignSubsystem>() : nullptr;
 }
 
 void ABattleDirector::StrikePressed()
@@ -715,6 +788,14 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 		RefreshArenaAscensionMood();
 		break;
 
+	case EBattleEventType::Revived:
+		if (TargetActor)
+		{
+			TargetActor->PlayRevive();
+		}
+		RefreshArenaAscensionMood();
+		break;
+
 	case EBattleEventType::ChainStrikeEnded:
 	case EBattleEventType::AscendedStrikeEnded:
 		bPendingCounterAnimRetaliation = false;
@@ -768,6 +849,17 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 			CameraRig->SetShot(EBattleShot::Victory, VictorySubject, ArenaCenter);
 		}
 		RefreshArenaAscensionMood();
+		if (bUseCampaignState && !bHasCampaignVictorySummary)
+		{
+			if (UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem())
+			{
+				if (CampaignSub->GetCampaignDefinition())
+				{
+					CampaignSub->RecordBattleVictory(GetSimulation(), Event.Amount, LastVictorySummary);
+					bHasCampaignVictorySummary = true;
+				}
+			}
+		}
 		break;
 	}
 

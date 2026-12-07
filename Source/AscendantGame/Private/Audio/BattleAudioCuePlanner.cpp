@@ -219,6 +219,14 @@ void FBattleAudioCuePlanner::PlanForEvent(
 		OutRequests.Add(MakeCue(EBattleSoundCue::Heal, 0.90f));
 		break;
 
+	case EBattleEventType::ItemUsed:
+		OutRequests.Add(MakeCue(EBattleSoundCue::Heal, 0.85f));
+		break;
+
+	case EBattleEventType::Revived:
+		OutRequests.Add(MakeCue(EBattleSoundCue::Heal, 1.0f, 1.15f));
+		break;
+
 	case EBattleEventType::Ascended:
 		OutRequests.Add(MakeCue(EBattleSoundCue::AscendTransform, 1.0f));
 		break;

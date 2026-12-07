@@ -4,9 +4,11 @@
 #include "GameFramework/Actor.h"
 #include "Battle/BattleEventPacing.h"
 #include "Battle/BattleFlow.h"
+#include "BattleProgression.h"
 #include "Cinematics/BattleCinematicPlayer.h"
 #include "BattleDirector.generated.h"
 
+class UAscendantCampaignSubsystem;
 class UBattleEncounterDefinition;
 class ABattleArena;
 class ABattleCombatantActor;
@@ -39,6 +41,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Cinematics")
 	bool bAllowCinematicsInAutoPlay = false;
 
+	/** When true, pulls active encounter, scaled hero stats, HP/Spirit, and pouch from UAscendantCampaignSubsystem and records Victory progression. */
+	UPROPERTY(EditAnywhere, Category="Campaign")
+	bool bUseCampaignState = false;
+
 	/** >= 0 overrides the encounter seed. */
 	UPROPERTY(EditAnywhere, Category="Battle")
 	int32 SeedOverride = INDEX_NONE;
@@ -59,6 +65,11 @@ public:
 	bool StartBattle();
 	void RestartBattle();
 	ECommandResult SubmitCommand(EBattleCommand Command, int32 TargetIndex = INDEX_NONE);
+	ECommandResult SubmitItemCommand(int32 InSlotIndex, int32 InTargetIndex = INDEX_NONE);
+	bool LaunchCampaignEncounter(int32 InEncounterIndex);
+	const FVictorySummary& GetLastVictorySummary() const { return LastVictorySummary; }
+	bool HasCampaignVictorySummary() const { return bHasCampaignVictorySummary; }
+	FText GetItemDisplayName(FName InItemId) const;
 	void StrikePressed();
 	void StrikePressedAt(double PressSeconds);
 	/** Saves nothing; forwards to the flow (core validates). */
@@ -114,6 +125,7 @@ private:
 	void HandleCinematicStateChanged(bool bInActive);
 	void RefreshArenaAscensionMood();
 	void RunAutoPlayStep();
+	UAscendantCampaignSubsystem* GetCampaignSubsystem() const;
 	FVector GetArenaCenterLocation() const;
 	FVector GetSideCenterLocation(EBattleSide Side) const;
 	FVector GetOpposingSideCenterLocation(EBattleSide Side) const;
@@ -121,8 +133,10 @@ private:
 	FBattleFlow Flow;
 	bool bFlowBound = false;
 	bool bPendingCounterAnimRetaliation = false;
+	bool bHasCampaignVictorySummary = false;
 	int32 LastSeed = 0;
 	int32 LastAscendedCombatantIndex = INDEX_NONE;
+	FVictorySummary LastVictorySummary;
 	TFunction<double()> TimeSource;
 
 	UPROPERTY(Transient)

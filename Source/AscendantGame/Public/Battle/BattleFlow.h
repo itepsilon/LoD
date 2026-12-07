@@ -19,6 +19,7 @@ enum class EBattleCommand : uint8
 {
 	Attack,
 	Defend,
+	Item,
 	Ascend
 };
 
@@ -41,6 +42,9 @@ public:
 
 	/** Only in AwaitingCommand (else WrongPhase). Attack needs a living enemy TargetIndex. */
 	ECommandResult SubmitCommand(EBattleCommand Command, int32 TargetIndex = INDEX_NONE);
+
+	/** Only in AwaitingCommand (else WrongPhase). Uses a pouch item slot on an optional ally TargetIndex. */
+	ECommandResult SubmitItemCommand(int32 InSlotIndex, int32 InTargetIndex = INDEX_NONE);
 
 	/** Ignored unless Striking. PressSeconds uses the same clock as Tick's NowSeconds. */
 	void StrikePressed(double PressSeconds);

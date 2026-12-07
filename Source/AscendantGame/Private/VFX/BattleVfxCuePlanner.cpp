@@ -237,6 +237,19 @@ void FBattleVfxCuePlanner::PlanForEvent(
 		break;
 	}
 
+	case EBattleEventType::Revived:
+	{
+		FBattleVfxSpawnRequest Burst;
+		Burst.Cue = EBattleVfxCue::HealShimmer;
+		Burst.Location = TargetAnchor.FocusLocation;
+		Burst.Rotation = FRotator::ZeroRotator;
+		Burst.Scale = 1.25f;
+		Burst.Tint = GoldTint;
+		Burst.TargetCombatant = InEvent.Target;
+		OutBursts.Add(Burst);
+		break;
+	}
+
 	case EBattleEventType::Defended:
 		SetAuraState(InEvent.Source, EBattleVfxCue::DefendAura, true, ShieldAuraTint, OutAuraChanges);
 		break;

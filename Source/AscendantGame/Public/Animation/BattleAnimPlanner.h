@@ -52,6 +52,7 @@ public:
 	void SetAscended(bool bInAscended);
 	void NotifyVictory();
 	void NotifyDefeat();
+	void NotifyRevive();
 
 	void Tick(float InUndilatedDeltaSeconds, bool bInHitStop);
 	const FBattleAnimPoseSample& GetCurrentSample() const { return Sample; }

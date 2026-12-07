@@ -10,7 +10,7 @@ END_DEFINE_SPEC(FBattleCommandMenuModelSpec)
 
 void FBattleCommandMenuModelSpec::Define()
 {
-	It(TEXT("builds Attack Defend Ascend options and enables Ascend only at full Spirit while not Ascended"), [this]()
+	It(TEXT("builds Attack Defend Item Ascend options and enables Ascend only at full Spirit while not Ascended"), [this]()
 	{
 		FBattleSetup Setup = AscendantTestFixtures::MakeOneVsOne(42);
 		Setup.Settings.bAutoStrike = true;
@@ -30,13 +30,15 @@ void FBattleCommandMenuModelSpec::Define()
 
 		Menu.Open(Sim);
 		TestTrue(TEXT("ChooseCommand after Open"), Menu.GetStep() == EBattleMenuStep::ChooseCommand);
-		TestEqual(TEXT("three command options"), Menu.GetOptions().Num(), 3);
+		TestEqual(TEXT("four command options"), Menu.GetOptions().Num(), 4);
 		TestTrue(TEXT("Attack enabled"),
 			Menu.GetOptions()[0].Command == EBattleCommand::Attack && Menu.GetOptions()[0].bEnabled);
 		TestTrue(TEXT("Defend enabled"),
 			Menu.GetOptions()[1].Command == EBattleCommand::Defend && Menu.GetOptions()[1].bEnabled);
+		TestTrue(TEXT("Item disabled when pouch empty"),
+			Menu.GetOptions()[2].Command == EBattleCommand::Item && !Menu.GetOptions()[2].bEnabled);
 		TestTrue(TEXT("Ascend disabled at zero Spirit"),
-			Menu.GetOptions()[2].Command == EBattleCommand::Ascend && !Menu.GetOptions()[2].bEnabled);
+			Menu.GetOptions()[3].Command == EBattleCommand::Ascend && !Menu.GetOptions()[3].bEnabled);
 		TestEqual(TEXT("selects first enabled option"), Menu.GetSelectedOption(), 0);
 		TestFalse(TEXT("hero not Ascended"), Menu.IsActiveHeroAscended());
 
@@ -46,7 +48,7 @@ void FBattleCommandMenuModelSpec::Define()
 		Sim.ConsumeEvents();
 
 		Menu.Open(Sim);
-		TestTrue(TEXT("Ascend enabled at 100 Spirit"), Menu.GetOptions()[2].bEnabled);
+		TestTrue(TEXT("Ascend enabled at 100 Spirit"), Menu.GetOptions()[3].bEnabled);
 		TestFalse(TEXT("still not Ascended before Ascend command"), Menu.IsActiveHeroAscended());
 
 		// Ascend: Spirit resets to 0 and hero becomes Ascended.
@@ -55,7 +57,7 @@ void FBattleCommandMenuModelSpec::Define()
 
 		Menu.Open(Sim);
 		TestTrue(TEXT("hero reported as Ascended"), Menu.IsActiveHeroAscended());
-		TestFalse(TEXT("Ascend disabled while already Ascended"), Menu.GetOptions()[2].bEnabled);
+		TestFalse(TEXT("Ascend disabled while already Ascended"), Menu.GetOptions()[3].bEnabled);
 	});
 
 	It(TEXT("wraps selection and skips disabled options in ChooseCommand"), [this]()
@@ -201,7 +203,9 @@ void FBattleCommandMenuModelSpec::Define()
 		FBattleCommandMenuModel Menu;
 		Menu.Open(Sim);
 
-		Menu.SelectIndex(2); // Ascend is disabled
+		Menu.SelectIndex(2); // Item is disabled
+		TestEqual(TEXT("disabled Item ignored"), Menu.GetSelectedOption(), 0);
+		Menu.SelectIndex(3); // Ascend is disabled
 		TestEqual(TEXT("disabled Ascend ignored"), Menu.GetSelectedOption(), 0);
 
 		Menu.SelectIndex(-1);
@@ -220,6 +224,96 @@ void FBattleCommandMenuModelSpec::Define()
 
 		Menu.SelectIndex(5); // Out of range for 3 target slots
 		TestEqual(TEXT("out-of-range target slot ignored"), Menu.GetSelectedTargetSlot(), 2);
+	});
+
+	It(TEXT("navigates ChooseItem and ChooseAllyTarget for single-target and party consumables with Back support"), [this]()
+	{
+		FBattleSetup Setup = AscendantTestFixtures::MakeThreeVsThree(7);
+		Setup.Combatants[0].Stats.MaxHP = 400;
+		Setup.Combatants[0].InitialHP = 150;
+		Setup.Combatants[1].Stats.MaxHP = 300;
+		Setup.Combatants[1].InitialHP = 300;
+		Setup.Combatants[2].Stats.MaxHP = 300;
+		Setup.Combatants[2].InitialHP = 220;
+		Setup.ItemCatalog = {
+			FBattleItemSpec{ TEXT("SunleafTonic"), EBattleItemEffect::HealHP, 180 },
+			FBattleItemSpec{ TEXT("DawnsparkBalm"), EBattleItemEffect::ReviveAlly, 50 },
+			FBattleItemSpec{ TEXT("SanctumMist"), EBattleItemEffect::PartyHealHP, 160 }
+		};
+		Setup.Inventory = {
+			FBattleInventorySlot{ TEXT("DawnsparkBalm"), 1 },
+			FBattleInventorySlot{ TEXT("SunleafTonic"), 2 },
+			FBattleInventorySlot{ TEXT("SanctumMist"), 1 }
+		};
+
+		FBattleSimulation Sim;
+		TestEqual(TEXT("Start ok"), Sim.Start(Setup), ECommandResult::Ok);
+		Sim.ConsumeEvents();
+
+		FBattleCommandMenuModel Menu;
+		Menu.Open(Sim);
+		TestEqual(TEXT("four options"), Menu.GetOptions().Num(), 4);
+		TestTrue(TEXT("Item option enabled"), Menu.GetOptions()[2].Command == EBattleCommand::Item && Menu.GetOptions()[2].bEnabled);
+
+		Menu.SelectIndex(2);
+		const TOptional<FBattleCommandChoice> EnterItems = Menu.Confirm(Sim);
+		TestFalse(TEXT("Confirming Item does not finish immediately"), EnterItems.IsSet());
+		TestEqual(TEXT("Entered ChooseItem"), Menu.GetStep(), EBattleMenuStep::ChooseItem);
+		TestEqual(TEXT("Three item rows"), Menu.GetItemRows().Num(), 3);
+		TestFalse(TEXT("DawnsparkBalm disabled when all allies alive"), Menu.GetItemRows()[0].bEnabled);
+		TestTrue(TEXT("SunleafTonic enabled"), Menu.GetItemRows()[1].bEnabled);
+		TestTrue(TEXT("SanctumMist enabled"), Menu.GetItemRows()[2].bEnabled);
+		TestEqual(TEXT("Auto-selects first enabled row SunleafTonic"), Menu.GetSelectedItemRow(), 1);
+		TestEqual(TEXT("SelectedItemSlotIndex matches SunleafTonic slot 1"), Menu.GetSelectedItemSlotIndex(), 1);
+
+		// Confirm SunleafTonic -> enters ChooseAllyTarget with only injured heroes (0 and 2)
+		const TOptional<FBattleCommandChoice> EnterAllies = Menu.Confirm(Sim);
+		TestFalse(TEXT("Confirming single-target item opens ally targets"), EnterAllies.IsSet());
+		TestEqual(TEXT("Entered ChooseAllyTarget"), Menu.GetStep(), EBattleMenuStep::ChooseAllyTarget);
+		TestEqual(TEXT("Two injured allies eligible"), Menu.GetTargets().Num(), 2);
+		TestEqual(TEXT("First eligible ally is 0"), Menu.GetTargets()[0], 0);
+		TestEqual(TEXT("Second eligible ally is 2"), Menu.GetTargets()[1], 2);
+		TestEqual(TEXT("Selected ally defaults to 0"), Menu.GetSelectedTargetCombatant(), 0);
+
+		// Back returns ChooseAllyTarget -> ChooseItem
+		TestTrue(TEXT("Back from ChooseAllyTarget succeeds"), Menu.Back());
+		TestEqual(TEXT("Returned to ChooseItem"), Menu.GetStep(), EBattleMenuStep::ChooseItem);
+
+		// Move forward skips disabled DawnsparkBalm (0) and selects SanctumMist (2)
+		Menu.MoveSelection(1);
+		TestEqual(TEXT("Moved to SanctumMist row 2"), Menu.GetSelectedItemRow(), 2);
+		TestEqual(TEXT("SelectedItemSlotIndex matches SanctumMist slot 2"), Menu.GetSelectedItemSlotIndex(), 2);
+
+		// Confirming PartyHealHP SanctumMist returns choice immediately with INDEX_NONE target
+		const TOptional<FBattleCommandChoice> PartyChoice = Menu.Confirm(Sim);
+		TestTrue(TEXT("PartyHealHP returns final choice immediately"), PartyChoice.IsSet());
+		if (PartyChoice.IsSet())
+		{
+			TestEqual(TEXT("Choice command is Item"), PartyChoice->Command, EBattleCommand::Item);
+			TestEqual(TEXT("PartyHealHP target is INDEX_NONE"), PartyChoice->TargetIndex, INDEX_NONE);
+			TestEqual(TEXT("PartyHealHP slot is 2"), PartyChoice->ItemSlotIndex, 2);
+		}
+		TestEqual(TEXT("Menu hidden after PartyHealHP confirm"), Menu.GetStep(), EBattleMenuStep::Hidden);
+
+		// Back from ChooseItem -> ChooseCommand, and verify single-target confirm returns target & slot
+		Menu.Open(Sim);
+		Menu.SelectIndex(2);
+		Menu.Confirm(Sim); // ChooseItem (row 1 SunleafTonic)
+		TestTrue(TEXT("Back from ChooseItem succeeds"), Menu.Back());
+		TestEqual(TEXT("Returned to ChooseCommand"), Menu.GetStep(), EBattleMenuStep::ChooseCommand);
+
+		Menu.Confirm(Sim); // back to ChooseItem
+		Menu.Confirm(Sim); // into ChooseAllyTarget
+		Menu.MoveSelection(1); // ally 2
+		const TOptional<FBattleCommandChoice> SingleChoice = Menu.Confirm(Sim);
+		TestTrue(TEXT("Single-target item returns final choice"), SingleChoice.IsSet());
+		if (SingleChoice.IsSet())
+		{
+			TestEqual(TEXT("Choice command is Item"), SingleChoice->Command, EBattleCommand::Item);
+			TestEqual(TEXT("Single-target ally is 2"), SingleChoice->TargetIndex, 2);
+			TestEqual(TEXT("Single-target item slot is 1"), SingleChoice->ItemSlotIndex, 1);
+		}
+		TestEqual(TEXT("Menu hidden after confirm"), Menu.GetStep(), EBattleMenuStep::Hidden);
 	});
 }
 
