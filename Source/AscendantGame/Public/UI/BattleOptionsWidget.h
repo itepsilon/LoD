@@ -8,8 +8,26 @@
 
 class UTextBlock;
 
+USTRUCT()
+struct FBattleOptionRowWidgets
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBattleClickButton> Button;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBattleShapeMarkerWidget> CursorMarker;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> LabelText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ValueText;
+};
+
 /**
- * Modal options dialog (Timing Assist, Auto-Strike, Audio Beat Guide, Ascension Cinematics, Music Volume, SFX Volume, Latency Offset, Calibrate, Close).
+ * Modal options dialog (Timing Assist, Auto-Strike, Audio Beat Guide, Ascension Cinematics, Music Volume, SFX Volume, Latency Offset, Calibrate, Retreat to Camp, Close).
  */
 UCLASS(meta=(DisableNativeTick))
 class ASCENDANTGAME_API UBattleOptionsWidget : public UUserWidget
@@ -26,17 +44,10 @@ protected:
 	virtual void NativeOnInitialized() override;
 
 private:
-	static constexpr int32 NumOptionRows = 9;
-
-	struct FOptionRowWidgets
-	{
-		TObjectPtr<UBattleClickButton> Button;
-		TObjectPtr<UBattleShapeMarkerWidget> CursorMarker;
-		TObjectPtr<UTextBlock> LabelText;
-		TObjectPtr<UTextBlock> ValueText;
-	};
+	static constexpr int32 NumOptionRows = 10;
 
 	void HandleRowClicked(int32 RowIndex);
 
-	TArray<FOptionRowWidgets> OptionRows;
+	UPROPERTY(Transient)
+	TArray<FBattleOptionRowWidgets> OptionRows;
 };

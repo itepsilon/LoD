@@ -25,6 +25,7 @@ enum class ECommandResult : uint8
 	InvalidSetup,
 	WrongPhase,
 	InvalidTarget,
+	InvalidItem,
 	SpiritNotFull,
 	AlreadyAscended
 };
@@ -65,6 +66,12 @@ public:
 	const FChainStrikeRun* GetActiveChainRun() const;
 	/** Active Ascended Strike run, or nullptr outside the AscendedStrike phase. */
 	const FAscendedStrikeRun* GetActiveDialRun() const;
+	const TArray<FBattleInventorySlot>& GetInventory() const { return Inventory; }
+	const TArray<FBattleItemSpec>& GetItemCatalog() const { return ItemCatalog; }
+	const FBattleItemSpec* FindItemSpec(FName InItemId) const;
+	int32 FindItemCatalogIndex(FName InItemId) const;
+	bool CanUseItemOnTarget(int32 InSlotIndex, int32 InTargetIndex) const;
+	bool HasAnyUsableItem() const;
 	/**
 	 * Changes accessibility settings between turns. Allowed only in AwaitingCommand (else WrongPhase).
 	 * Returns InvalidSetup (and changes nothing) if the offset is non-finite or outside +/-MaxInputLatencyOffset,
@@ -76,6 +83,7 @@ public:
 	ECommandResult Attack(int32 TargetIndex);
 	ECommandResult Defend();
 	ECommandResult Ascend();
+	ECommandResult UseItem(int32 InSlotIndex, int32 InTargetIndex = INDEX_NONE);
 
 	/** Timed input. Time is seconds since the current strike began (as shown on screen). */
 	ECommandResult StrikePress(double Time);
@@ -113,5 +121,7 @@ private:
 	TOptional<FChainStrikeRun> ChainRun;
 	TOptional<FAscendedStrikeRun> DialRun;
 	int32 DialHitsLanded = 0;
+	TArray<FBattleItemSpec> ItemCatalog;
+	TArray<FBattleInventorySlot> Inventory;
 	TArray<FBattleEvent> PendingEvents;
 };

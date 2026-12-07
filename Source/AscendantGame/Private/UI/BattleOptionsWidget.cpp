@@ -146,6 +146,7 @@ void UBattleOptionsWidget::ShowModel(const FBattleOptionsModel& Model)
 		TEXT("Options_SfxVolume"),
 		TEXT("Options_Latency"),
 		TEXT("Options_Calibrate"),
+		TEXT("Options_RetreatToCamp"),
 		TEXT("Options_Close")
 	};
 
@@ -158,17 +159,21 @@ void UBattleOptionsWidget::ShowModel(const FBattleOptionsModel& Model)
 		BattleText::Format(TEXT("Options_PercentValue"), { FText::AsNumber(Model.GetSfxVolumePercent()) }),
 		BattleText::Format(TEXT("Options_LatencyValue"), { FText::AsNumber(FMath::RoundToInt(Model.GetLatencyOffsetMs())) }),
 		FText::GetEmpty(),
+		FText::GetEmpty(),
 		FText::GetEmpty()
 	};
 
 	const int32 Selected = Model.GetSelectedIndex();
 	for (int32 RowIndex = 0; RowIndex < OptionRows.Num(); ++RowIndex)
 	{
-		FOptionRowWidgets& Row = OptionRows[RowIndex];
-		const bool bIsSelected = (RowIndex == Selected);
+		FBattleOptionRowWidgets& Row = OptionRows[RowIndex];
+		const bool bRowEnabled = Model.IsRowEnabled(RowIndex);
+		const bool bIsSelected = bRowEnabled && (RowIndex == Selected);
 		if (Row.Button)
 		{
-			Row.Button->SetStyle(BattleUIStyle::RowButtonStyle(bIsSelected, true));
+			Row.Button->SetVisibility(bRowEnabled ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+			Row.Button->SetIsEnabled(bRowEnabled);
+			Row.Button->SetStyle(BattleUIStyle::RowButtonStyle(bIsSelected, bRowEnabled));
 		}
 		if (Row.CursorMarker)
 		{
@@ -181,6 +186,7 @@ void UBattleOptionsWidget::ShowModel(const FBattleOptionsModel& Model)
 		{
 			Row.LabelText->SetText(BattleText::Get(RowKeys[RowIndex]));
 			Row.LabelText->SetFont(BattleUIStyle::Font(BattleUIStyle::FontSizeBody, bIsSelected));
+			Row.LabelText->SetColorAndOpacity(FSlateColor(bRowEnabled ? BattleUIStyle::TextColor() : BattleUIStyle::DisabledColor()));
 		}
 		if (Row.ValueText)
 		{

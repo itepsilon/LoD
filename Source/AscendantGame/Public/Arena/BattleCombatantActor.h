@@ -56,7 +56,9 @@ public:
 	void SetDefending(bool bDefending);
 	void SetAscended(bool bAscended);
 	void PlayDefeat();
+	void PlayRevive();
 	void PlayVictory();
+	bool IsDefeatedVisual() const { return bDefeated; }
 	void ApplyHitStop(float RealSeconds);
 	void NotifyChainStrikeBegan(const FChainStrikeDefinition& InChainDef);
 	void NotifyAscendedStrikeBegan(int32 InMaxPresses);

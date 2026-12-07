@@ -22,6 +22,8 @@
  *  Healed               Source = healer, Target = healed, Amount = HP restored
  *  SpiritChanged        Source = hero, Amount = new Spirit value
  *  Defended             Source = hero
+ *  ItemUsed             Source = user, Target = target combatant (or INDEX_NONE for PartyHealHP), Index = item catalog index
+ *  Revived              Source = user, Target = revived combatant, Amount = HP restored
  *  Ascended             Source = hero, Amount = Ascended turns granted
  *  AscensionEnded       Source = hero
  *  CombatantDefeated    Source = attacker, Target = defeated combatant
@@ -47,6 +49,8 @@ enum class EBattleEventType : uint8
 	Healed,
 	SpiritChanged,
 	Defended,
+	ItemUsed,
+	Revived,
 	Ascended,
 	AscensionEnded,
 	CombatantDefeated,

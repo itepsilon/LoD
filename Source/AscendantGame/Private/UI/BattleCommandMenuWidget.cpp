@@ -196,7 +196,10 @@ void UBattleCommandMenuWidget::HandleRowClicked(int32 RowIndex)
 	OnIndexClicked.Broadcast(RowIndex);
 }
 
-void UBattleCommandMenuWidget::ShowModel(const FBattleCommandMenuModel& Model, TFunctionRef<FText(int32)> NameOf)
+void UBattleCommandMenuWidget::ShowModel(
+	const FBattleCommandMenuModel& Model,
+	TFunctionRef<FText(int32)> NameOf,
+	TFunction<FText(FName)> ItemNameOf)
 {
 	const EBattleMenuStep Step = Model.GetStep();
 	if (Step == EBattleMenuStep::Hidden)
@@ -212,7 +215,40 @@ void UBattleCommandMenuWidget::ShowModel(const FBattleCommandMenuModel& Model, T
 
 	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 
-	if (Step == EBattleMenuStep::ChooseCommand)
+	auto PopulateTargetRows = [&](const TCHAR* PromptKey, const FLinearColor& UnselectedMarkerColor)
+	{
+		PromptTitle->SetText(BattleText::Get(PromptKey));
+		HintFooter->SetText(BattleText::Get(TEXT("Hint_Back")));
+
+		const TArray<int32>& Targets = Model.GetTargets();
+		const int32 SelectedSlot = Model.GetSelectedTargetSlot();
+
+		for (int32 RowIndex = 0; RowIndex < Rows.Num(); ++RowIndex)
+		{
+			FMenuRowWidgets& Row = Rows[RowIndex];
+			if (RowIndex >= Targets.Num())
+			{
+				Row.Button->SetVisibility(ESlateVisibility::Collapsed);
+				continue;
+			}
+
+			const bool bIsSelected = (RowIndex == SelectedSlot);
+			Row.Button->SetVisibility(ESlateVisibility::Visible);
+			Row.Button->SetIsEnabled(true);
+			Row.Button->SetStyle(BattleUIStyle::RowButtonStyle(bIsSelected, true));
+			Row.CursorMarker->SetMarker(
+				bIsSelected ? EBattleMarkerShape::RightTriangle : EBattleMarkerShape::Diamond,
+				bIsSelected ? BattleUIStyle::PerfectColor() : UnselectedMarkerColor,
+				14.0f);
+			Row.Label->SetText(NameOf(Targets[RowIndex]));
+			Row.Label->SetFont(BattleUIStyle::Font(BattleUIStyle::FontSizeBody, bIsSelected));
+			Row.Label->SetColorAndOpacity(FSlateColor(BattleUIStyle::TextColor()));
+		}
+	};
+
+	switch (Step)
+	{
+	case EBattleMenuStep::ChooseCommand:
 	{
 		PromptTitle->SetText(BattleText::Get(TEXT("Prompt_ChooseCommand")));
 		HintFooter->SetText(BattleText::Get(TEXT("Hint_Confirm")));
@@ -244,35 +280,57 @@ void UBattleCommandMenuWidget::ShowModel(const FBattleCommandMenuModel& Model, T
 			Row.Label->SetFont(BattleUIStyle::Font(BattleUIStyle::FontSizeBody, bIsSelected));
 			Row.Label->SetColorAndOpacity(FSlateColor(Option.bEnabled ? BattleUIStyle::TextColor() : BattleUIStyle::DisabledColor()));
 		}
+		break;
 	}
-	else if (Step == EBattleMenuStep::ChooseTarget)
+
+	case EBattleMenuStep::ChooseTarget:
+		PopulateTargetRows(TEXT("Prompt_ChooseTarget"), BattleUIStyle::EnemyColor());
+		break;
+
+	case EBattleMenuStep::ChooseItem:
 	{
-		PromptTitle->SetText(BattleText::Get(TEXT("Prompt_ChooseTarget")));
+		PromptTitle->SetText(BattleText::Get(TEXT("Prompt_ChooseItem")));
 		HintFooter->SetText(BattleText::Get(TEXT("Hint_Back")));
 
-		const TArray<int32>& Targets = Model.GetTargets();
-		const int32 SelectedSlot = Model.GetSelectedTargetSlot();
+		const TArray<FBattleCommandMenuItemRow>& ItemRows = Model.GetItemRows();
+		const int32 SelectedRow = Model.GetSelectedItemRow();
 
 		for (int32 RowIndex = 0; RowIndex < Rows.Num(); ++RowIndex)
 		{
 			FMenuRowWidgets& Row = Rows[RowIndex];
-			if (RowIndex >= Targets.Num())
+			if (RowIndex >= ItemRows.Num())
 			{
 				Row.Button->SetVisibility(ESlateVisibility::Collapsed);
 				continue;
 			}
 
-			const bool bIsSelected = (RowIndex == SelectedSlot);
+			const FBattleCommandMenuItemRow& ItemRow = ItemRows[RowIndex];
+			const bool bIsSelected = (RowIndex == SelectedRow);
+			const FText ItemDisplayName = ItemNameOf ? ItemNameOf(ItemRow.ItemId) : FText::FromName(ItemRow.ItemId);
+			const FText RowLabelText = FText::Format(
+				FTextFormat::FromString(TEXT("{0} x{1}")),
+				{ ItemDisplayName, FText::AsNumber(ItemRow.Quantity) });
+
 			Row.Button->SetVisibility(ESlateVisibility::Visible);
-			Row.Button->SetIsEnabled(true);
-			Row.Button->SetStyle(BattleUIStyle::RowButtonStyle(bIsSelected, true));
+			Row.Button->SetIsEnabled(ItemRow.bEnabled);
+			Row.Button->SetStyle(BattleUIStyle::RowButtonStyle(bIsSelected, ItemRow.bEnabled));
 			Row.CursorMarker->SetMarker(
-				bIsSelected ? EBattleMarkerShape::RightTriangle : EBattleMarkerShape::Diamond,
-				bIsSelected ? BattleUIStyle::PerfectColor() : BattleUIStyle::EnemyColor(),
+				bIsSelected ? EBattleMarkerShape::RightTriangle : EBattleMarkerShape::None,
+				BattleUIStyle::PerfectColor(),
 				14.0f);
-			Row.Label->SetText(NameOf(Targets[RowIndex]));
+			Row.Label->SetText(RowLabelText);
 			Row.Label->SetFont(BattleUIStyle::Font(BattleUIStyle::FontSizeBody, bIsSelected));
-			Row.Label->SetColorAndOpacity(FSlateColor(BattleUIStyle::TextColor()));
+			Row.Label->SetColorAndOpacity(FSlateColor(ItemRow.bEnabled ? BattleUIStyle::TextColor() : BattleUIStyle::DisabledColor()));
 		}
+		break;
+	}
+
+	case EBattleMenuStep::ChooseAllyTarget:
+		PopulateTargetRows(TEXT("Prompt_ChooseAlly"), BattleUIStyle::HealColor());
+		break;
+
+	case EBattleMenuStep::Hidden:
+	default:
+		break;
 	}
 }

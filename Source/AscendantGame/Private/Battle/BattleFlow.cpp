@@ -94,11 +94,32 @@ ECommandResult FBattleFlow::SubmitCommand(EBattleCommand Command, int32 TargetIn
 	case EBattleCommand::Defend:
 		Result = Simulation.Defend();
 		break;
+	case EBattleCommand::Item:
+		Result = ECommandResult::InvalidItem;
+		break;
 	case EBattleCommand::Ascend:
 		Result = Simulation.Ascend();
 		break;
 	}
 
+	if (Result != ECommandResult::Ok)
+	{
+		return Result;
+	}
+
+	Playback.Enqueue(Simulation.ConsumeEvents());
+	SetState(EBattleFlowState::Presenting);
+	return ECommandResult::Ok;
+}
+
+ECommandResult FBattleFlow::SubmitItemCommand(int32 InSlotIndex, int32 InTargetIndex)
+{
+	if (State != EBattleFlowState::AwaitingCommand)
+	{
+		return ECommandResult::WrongPhase;
+	}
+
+	const ECommandResult Result = Simulation.UseItem(InSlotIndex, InTargetIndex);
 	if (Result != ECommandResult::Ok)
 	{
 		return Result;

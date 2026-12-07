@@ -151,6 +151,14 @@ bool FBattleSetupValidator::Validate(const FBattleSetup& Setup, TArray<FString>&
 			{
 				OutErrors.Add(FString::Printf(TEXT("%s: ChainStrikeCompletions must not be negative"), *Label));
 			}
+			if (Combatant.InitialHP != INDEX_NONE && (Combatant.InitialHP <= 0 || Combatant.InitialHP > Combatant.Stats.MaxHP))
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: InitialHP must be INDEX_NONE or between 1 and MaxHP"), *Label));
+			}
+			if (Combatant.InitialSpirit < 0 || Combatant.InitialSpirit > BattleRules::MaxSpirit)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: InitialSpirit must be between 0 and %d"), *Label, BattleRules::MaxSpirit));
+			}
 		}
 		else
 		{
@@ -171,5 +179,58 @@ bool FBattleSetupValidator::Validate(const FBattleSetup& Setup, TArray<FString>&
 	{
 		OutErrors.Add(TEXT("Setup needs at least one enemy combatant"));
 	}
+
+	TSet<FName> CatalogIds;
+	for (int32 CatalogIndex = 0; CatalogIndex < Setup.ItemCatalog.Num(); ++CatalogIndex)
+	{
+		const FBattleItemSpec& Spec = Setup.ItemCatalog[CatalogIndex];
+		const FString ItemLabel = FString::Printf(TEXT("ItemCatalog[%d] (%s)"), CatalogIndex, *Spec.Id.ToString());
+		if (Spec.Id.IsNone())
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: Item Id must not be None"), *ItemLabel));
+		}
+		else if (CatalogIds.Contains(Spec.Id))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: Duplicate Item Id"), *ItemLabel));
+		}
+		else
+		{
+			CatalogIds.Add(Spec.Id);
+		}
+
+		if (Spec.Potency <= 0)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: Potency must be greater than 0"), *ItemLabel));
+		}
+		if (Spec.Effect == EBattleItemEffect::ReviveAlly && Spec.Potency > 100)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: ReviveAlly Potency must not exceed 100"), *ItemLabel));
+		}
+	}
+
+	int64 TotalPouchItems = 0;
+	for (int32 SlotIndex = 0; SlotIndex < Setup.Inventory.Num(); ++SlotIndex)
+	{
+		const FBattleInventorySlot& Slot = Setup.Inventory[SlotIndex];
+		const FString SlotLabel = FString::Printf(TEXT("Inventory[%d] (%s)"), SlotIndex, *Slot.ItemId.ToString());
+		if (Slot.ItemId.IsNone() || !CatalogIds.Contains(Slot.ItemId))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: ItemId is not in ItemCatalog"), *SlotLabel));
+		}
+		if (Slot.Quantity <= 0)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: Quantity must be greater than 0"), *SlotLabel));
+		}
+		else
+		{
+			TotalPouchItems += Slot.Quantity;
+		}
+	}
+	if (TotalPouchItems > BattleRules::MaxPouchItems)
+	{
+		OutErrors.Add(FString::Printf(TEXT("Inventory total quantity %lld exceeds MaxPouchItems (%d)"),
+			static_cast<long long>(TotalPouchItems), BattleRules::MaxPouchItems));
+	}
+
 	return OutErrors.IsEmpty();
 }

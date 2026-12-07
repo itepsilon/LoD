@@ -229,6 +229,44 @@ def seed_enemy(
     return asset
 
 
+def seed_item(
+    asset_name: str,
+    item_id: str,
+    display_name: str,
+    description: str,
+    effect_enum: unreal.BattleConsumableEffect,
+    potency: int,
+) -> unreal.BattleItemDefinition:
+    package_path = "/Game/Battle/Items"
+    asset = load_or_create_data_asset(package_path, asset_name, unreal.BattleItemDefinition)
+    asset.set_editor_property("item_id", unreal.Name(item_id))
+    asset.set_editor_property("display_name", unreal.Text(display_name))
+    asset.set_editor_property("description", unreal.Text(description))
+    asset.set_editor_property("effect", effect_enum)
+    asset.set_editor_property("potency", potency)
+    save_asset_checked(asset, f"{package_path}/{asset_name}")
+    return asset
+
+
+def seed_encounter(
+    asset_name: str,
+    party: list[unreal.CombatantDefinition],
+    enemies: list[unreal.EnemyDefinition],
+    juice_theme: unreal.BattleJuiceTheme,
+    arena_theme: unreal.BattleArenaTheme,
+) -> unreal.BattleEncounterDefinition:
+    package_path = "/Game/Battle/Encounters"
+    encounter = load_or_create_data_asset(package_path, asset_name, unreal.BattleEncounterDefinition)
+    encounter.set_editor_property("party", party)
+    encounter.set_editor_property("enemies", enemies)
+    encounter.set_editor_property("randomize_seed", True)
+    encounter.set_editor_property("seed", 0)
+    encounter.set_juice_theme(juice_theme)
+    encounter.set_arena_theme(arena_theme)
+    save_asset_checked(encounter, f"{package_path}/{asset_name}")
+    return encounter
+
+
 def seed_audio_waves() -> dict[str, unreal.SoundWave]:
     wav_dir = os.path.join(unreal.Paths.project_intermediate_dir(), "AudioSeed")
     wav_paths = synth_battle_audio.generate_all(wav_dir)
@@ -833,7 +871,7 @@ def main() -> None:
         ],
     )
 
-    # Iselle Chain Strikes (4, 5 quick beats)
+    # Iselle Chain Strikes (4, 5, 6 quick beats)
     needle_dance = seed_chain_strike(
         "DA_Chain_NeedleDance",
         "NeedleDance",
@@ -857,8 +895,21 @@ def main() -> None:
             (2.52, 0.04, 0.10, 1.05, 8),
         ],
     )
+    aether_spiral = seed_chain_strike(
+        "DA_Chain_AetherSpiral",
+        "AetherSpiral",
+        "Aether Spiral",
+        [
+            (0.78, 0.045, 0.10, 0.68, 5),
+            (1.16, 0.045, 0.10, 0.72, 5),
+            (1.54, 0.040, 0.10, 0.76, 6),
+            (1.92, 0.040, 0.095, 0.82, 6),
+            (2.30, 0.040, 0.095, 0.90, 7),
+            (2.72, 0.040, 0.095, 1.12, 9),
+        ],
+    )
 
-    # Brannoc Chain Strikes (2, 3 heavy beats with wide windows)
+    # Brannoc Chain Strikes (2, 3, 4 heavy beats with wide windows)
     anvil_drop = seed_chain_strike(
         "DA_Chain_AnvilDrop",
         "AnvilDrop",
@@ -878,6 +929,17 @@ def main() -> None:
             (2.30, 0.055, 0.13, 1.30, 12),
         ],
     )
+    titan_sunder = seed_chain_strike(
+        "DA_Chain_TitanSunder",
+        "TitanSunder",
+        "Titan Sunder",
+        [
+            (0.92, 0.055, 0.13, 0.90, 9),
+            (1.52, 0.055, 0.13, 1.00, 9),
+            (2.12, 0.050, 0.12, 1.15, 10),
+            (2.76, 0.050, 0.12, 1.45, 12),
+        ],
+    )
 
     # Heroes: Rhen (warm red), Iselle (teal), Brannoc (ochre)
     rhen = seed_hero(
@@ -894,7 +956,7 @@ def main() -> None:
         "Iselle",
         "Iselle",
         (330, 38, 12, 15),
-        [needle_dance, gale_thread],
+        [needle_dance, gale_thread, aether_spiral],
         make_dial(1.0, [(0.15, 0.24), (0.48, 0.57), (0.80, 0.89)], 6, 0.80),
         make_visual(unreal.GreyboxShape.HUMANOID, (0.16, 0.68, 0.66), 0.96),
     )
@@ -903,12 +965,12 @@ def main() -> None:
         "Brannoc",
         "Brannoc",
         (520, 58, 24, 7),
-        [anvil_drop, quarry_breaker],
+        [anvil_drop, quarry_breaker, titan_sunder],
         make_dial(1.4, [(0.22, 0.34), (0.68, 0.80)], 4, 0.95),
         make_visual(unreal.GreyboxShape.HUMANOID, (0.80, 0.58, 0.20), 1.12),
     )
 
-    # Enemies: Husk Sentry (dull green), Ironhide Brute (rust), Mirror Wisp (violet)
+    # Enemies: Prologue (Tier 1)
     husk_sentry = seed_enemy(
         "DA_Enemy_HuskSentry",
         "HuskSentry",
@@ -935,6 +997,44 @@ def main() -> None:
         (0.80, 0.0, 0.20, 0.25),
         70,
         make_visual(unreal.GreyboxShape.WISP, (0.58, 0.28, 0.82), 1.0),
+    )
+
+    # Enemies: Escalating Sanctum Variants (Tier 2 & Tier 3)
+    ashen_halberdier = seed_enemy(
+        "DA_Enemy_AshenHalberdier",
+        "AshenHalberdier",
+        "Ashen Halberdier",
+        (460, 42, 15, 11),
+        (0.70, 0.30, 0.0, 0.15),
+        95,
+        make_visual(unreal.GreyboxShape.HUMANOID, (0.48, 0.50, 0.58), 1.04),
+    )
+    obsidian_juggernaut = seed_enemy(
+        "DA_Enemy_ObsidianJuggernaut",
+        "ObsidianJuggernaut",
+        "Obsidian Juggernaut",
+        (960, 62, 28, 6),
+        (0.40, 0.45, 0.15, 0.0),
+        130,
+        make_visual(unreal.GreyboxShape.BRUTE, (0.24, 0.22, 0.30), 1.24),
+    )
+    astral_archon = seed_enemy(
+        "DA_Enemy_AstralArchon",
+        "AstralArchon",
+        "Astral Archon",
+        (780, 68, 22, 14),
+        (0.45, 0.35, 0.20, 0.30),
+        260,
+        make_visual(unreal.GreyboxShape.WISP, (0.92, 0.72, 0.28), 1.18),
+    )
+    eclipse_wisp = seed_enemy(
+        "DA_Enemy_EclipseWisp",
+        "EclipseWisp",
+        "Eclipse Wisp",
+        (440, 52, 14, 16),
+        (0.65, 0.15, 0.20, 0.25),
+        130,
+        make_visual(unreal.GreyboxShape.WISP, (0.32, 0.18, 0.56), 1.06),
     )
 
     ascend_seqs = seed_ascend_sequences()
@@ -981,26 +1081,138 @@ def main() -> None:
     mirror_wisp.set_visual_anim_set(anim_sets["Wisp"])
     save_asset_checked(mirror_wisp, "/Game/Battle/Enemies/DA_Enemy_MirrorWisp")
 
+    ashen_halberdier.set_visual_anim_set(anim_sets["Humanoid"])
+    ashen_halberdier.set_visual_weapon(
+        weapons["SM_Weapon_RapierLance"],
+        weapon_socket,
+        weapon_transform,
+        unreal.LinearColor(r=0.70, g=0.74, b=0.82, a=1.0),
+    )
+    save_asset_checked(ashen_halberdier, "/Game/Battle/Enemies/DA_Enemy_AshenHalberdier")
+
+    obsidian_juggernaut.set_visual_anim_set(anim_sets["Brute"])
+    save_asset_checked(obsidian_juggernaut, "/Game/Battle/Enemies/DA_Enemy_ObsidianJuggernaut")
+
+    astral_archon.set_visual_anim_set(anim_sets["Wisp"])
+    save_asset_checked(astral_archon, "/Game/Battle/Enemies/DA_Enemy_AstralArchon")
+
+    eclipse_wisp.set_visual_anim_set(anim_sets["Wisp"])
+    save_asset_checked(eclipse_wisp, "/Game/Battle/Enemies/DA_Enemy_EclipseWisp")
+
     # Audio, Niagara VFX & Juice Theme
     waves = seed_audio_waves()
     vfx = seed_vfx_systems()
     juice_theme = seed_juice_theme(waves, vfx, ascend_seqs["LS_Ascend_Default"])
 
-    # Prologue Encounter
-    encounter_package = "/Game/Battle/Encounters"
-    encounter_name = "DA_Encounter_Prologue"
-    encounter = load_or_create_data_asset(
-        encounter_package,
-        encounter_name,
-        unreal.BattleEncounterDefinition,
+    # Escalating Sanctum Encounters (200 XP / 320 XP / 520 XP)
+    encounter = seed_encounter(
+        "DA_Encounter_Prologue",
+        [rhen, iselle, brannoc],
+        [husk_sentry, ironhide_brute, mirror_wisp],
+        juice_theme,
+        arena_theme,
     )
-    encounter.set_editor_property("party", [rhen, iselle, brannoc])
-    encounter.set_editor_property("enemies", [husk_sentry, ironhide_brute, mirror_wisp])
-    encounter.set_editor_property("randomize_seed", True)
-    encounter.set_editor_property("seed", 0)
-    encounter.set_juice_theme(juice_theme)
-    encounter.set_arena_theme(arena_theme)
-    save_asset_checked(encounter, f"{encounter_package}/{encounter_name}")
+    encounter_wardens = seed_encounter(
+        "DA_Encounter_SanctumWardens",
+        [rhen, iselle, brannoc],
+        [ashen_halberdier, obsidian_juggernaut, ashen_halberdier],
+        juice_theme,
+        arena_theme,
+    )
+    encounter_vanguard = seed_encounter(
+        "DA_Encounter_AstralVanguard",
+        [rhen, iselle, brannoc],
+        [obsidian_juggernaut, astral_archon, eclipse_wisp],
+        juice_theme,
+        arena_theme,
+    )
+
+    # Consumable Items (5 total)
+    sunleaf_tonic = seed_item(
+        "DA_Item_SunleafTonic",
+        "SunleafTonic",
+        "Sunleaf Tonic",
+        "Restores 180 HP to one ally.",
+        unreal.BattleConsumableEffect.HEAL_HP,
+        180,
+    )
+    starwell_elixir = seed_item(
+        "DA_Item_StarwellElixir",
+        "StarwellElixir",
+        "Starwell Elixir",
+        "Restores 420 HP to one ally.",
+        unreal.BattleConsumableEffect.HEAL_HP,
+        420,
+    )
+    cinder_draught = seed_item(
+        "DA_Item_CinderDraught",
+        "CinderDraught",
+        "Cinder Draught",
+        "Restores 50 Spirit to one ally.",
+        unreal.BattleConsumableEffect.RESTORE_SPIRIT,
+        50,
+    )
+    dawnspark_balm = seed_item(
+        "DA_Item_DawnsparkBalm",
+        "DawnsparkBalm",
+        "Dawnspark Balm",
+        "Revives a fallen ally with 50% HP.",
+        unreal.BattleConsumableEffect.REVIVE_ALLY,
+        50,
+    )
+    sanctum_mist = seed_item(
+        "DA_Item_SanctumMist",
+        "SanctumMist",
+        "Sanctum Mist",
+        "Restores 160 HP to all living allies.",
+        unreal.BattleConsumableEffect.PARTY_HEAL_HP,
+        160,
+    )
+
+    # Campaign Definition (DA_Campaign_Sanctum)
+    campaign = load_or_create_data_asset(
+        "/Game/Battle/Campaign",
+        "DA_Campaign_Sanctum",
+        unreal.CampaignDefinition,
+    )
+    campaign.clear_all()
+    for item in (sunleaf_tonic, starwell_elixir, cinder_draught, dawnspark_balm, sanctum_mist):
+        campaign.add_item(item)
+
+    campaign.add_starting_item(sunleaf_tonic, 4)
+    campaign.add_starting_item(cinder_draught, 2)
+    campaign.add_starting_item(dawnspark_balm, 2)
+    campaign.add_starting_item(sanctum_mist, 1)
+
+    campaign.add_hero_entry(rhen, [ember_rush, twin_fang, skyfall_edge], [1, 2, 4])
+    campaign.add_hero_entry(iselle, [needle_dance, gale_thread, aether_spiral], [1, 2, 4])
+    campaign.add_hero_entry(brannoc, [anvil_drop, quarry_breaker, titan_sunder], [1, 2, 4])
+
+    campaign.add_encounter_entry(
+        unreal.Name("OuterSteps"),
+        unreal.Text("Outer Steps"),
+        1,
+        encounter,
+        [sunleaf_tonic, cinder_draught],
+        [2, 1],
+    )
+    campaign.add_encounter_entry(
+        unreal.Name("ColonnadeWardens"),
+        unreal.Text("Colonnade Wardens"),
+        2,
+        encounter_wardens,
+        [starwell_elixir, dawnspark_balm],
+        [1, 1],
+    )
+    campaign.add_encounter_entry(
+        unreal.Name("ShatteredDaisVanguard"),
+        unreal.Text("Shattered Dais Vanguard"),
+        4,
+        encounter_vanguard,
+        [sanctum_mist, starwell_elixir],
+        [1, 1],
+    )
+    save_asset_checked(campaign, "/Game/Battle/Campaign/DA_Campaign_Sanctum")
 
     seed_arena_map()
     unreal.log_warning("SEED OK")

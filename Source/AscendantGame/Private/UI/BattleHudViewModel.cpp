@@ -70,6 +70,8 @@ FText FBattleHudViewModel::CommandLabel(EBattleCommand Command, bool bAscended)
 		return BattleText::Get(bAscended ? TEXT("Cmd_AscendedStrike") : TEXT("Cmd_Attack"));
 	case EBattleCommand::Defend:
 		return BattleText::Get(TEXT("Cmd_Defend"));
+	case EBattleCommand::Item:
+		return BattleText::Get(TEXT("Cmd_Item"));
 	case EBattleCommand::Ascend:
 		return BattleText::Get(TEXT("Cmd_Ascend"));
 	}

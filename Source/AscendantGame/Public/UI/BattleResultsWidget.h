@@ -5,10 +5,12 @@
 #include "UI/BattleCommandMenuWidget.h"
 #include "BattleResultsWidget.generated.h"
 
+class UCampaignDefinition;
 class UTextBlock;
+struct FVictorySummary;
 
 /**
- * Victory / Defeat modal card with XP summary and Play Again / Retry action.
+ * Victory / Defeat modal card with XP summary, campaign progression summary, and multi-button actions.
  */
 UCLASS(meta=(DisableNativeTick))
 class ASCENDANTGAME_API UBattleResultsWidget : public UUserWidget
@@ -19,6 +21,16 @@ public:
 	virtual bool Initialize() override;
 	void ShowVictory(int32 TotalXP);
 	void ShowDefeat();
+	void ShowCampaignVictory(
+		const FVictorySummary& InSummary,
+		const UCampaignDefinition* InCampaignDef,
+		bool bInHasNextEncounter,
+		int32 InSelectedButton = 0);
+	void ShowCampaignDefeat(int32 InSelectedButton = 0);
+
+	void MoveSelection(int32 Delta);
+	bool SelectButtonIndex(int32 ButtonIndex);
+	int32 GetSelectedActionIndex() const { return SelectedActionIndex; }
 
 	FOnBattleMenuIndexClicked OnIndexClicked;
 
@@ -26,7 +38,14 @@ protected:
 	virtual void NativeOnInitialized() override;
 
 private:
-	void HandleRestartClicked(int32 ButtonIndex);
+	static constexpr int32 MaxActionButtons = 3;
+
+	void HandleActionClicked(int32 ButtonIndex);
+	void RefreshActionButtons();
+
+	int32 SelectedActionIndex = 0;
+	bool bButtonVisible[MaxActionButtons] = { true, false, false };
+	bool bButtonEnabled[MaxActionButtons] = { true, false, false };
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> TitleLabel;
@@ -35,8 +54,14 @@ private:
 	TObjectPtr<UTextBlock> XPLabel;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UBattleClickButton> RestartButton;
+	TObjectPtr<UTextBlock> DetailsLabel;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> RestartLabel;
+	TArray<TObjectPtr<UBattleClickButton>> ActionButtons;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UBattleShapeMarkerWidget>> ActionCursors;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextBlock>> ActionLabels;
 };

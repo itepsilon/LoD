@@ -19,6 +19,10 @@ void FBattleTurnTimeline::SetAlive(int32 Index, bool bAlive)
 	if (Entries.IsValidIndex(Index))
 	{
 		Entries[Index].bAlive = bAlive;
+		if (!bAlive)
+		{
+			Entries[Index].Initiative = 0;
+		}
 	}
 }
 

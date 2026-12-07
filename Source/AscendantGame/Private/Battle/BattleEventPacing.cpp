@@ -29,6 +29,12 @@ float FBattleEventPacing::MinDuration(EBattleEventType Type) const
 	case EBattleEventType::Defended:
 		Raw = Defended;
 		break;
+	case EBattleEventType::ItemUsed:
+		Raw = ItemUsed;
+		break;
+	case EBattleEventType::Revived:
+		Raw = Revived;
+		break;
 	case EBattleEventType::Ascended:
 		Raw = Ascended;
 		break;
@@ -67,6 +73,8 @@ FBattleEventPacing FBattleEventPacing::Instant()
 	Pacing.DamageDealt = 0.0f;
 	Pacing.Healed = 0.0f;
 	Pacing.Defended = 0.0f;
+	Pacing.ItemUsed = 0.0f;
+	Pacing.Revived = 0.0f;
 	Pacing.Ascended = 0.0f;
 	Pacing.AscensionEnded = 0.0f;
 	Pacing.CombatantDefeated = 0.0f;

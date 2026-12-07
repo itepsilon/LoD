@@ -80,7 +80,10 @@ class ASCENDANTGAME_API UBattleCommandMenuWidget : public UUserWidget
 
 public:
 	virtual bool Initialize() override;
-	void ShowModel(const FBattleCommandMenuModel& Model, TFunctionRef<FText(int32)> NameOf);
+	void ShowModel(
+		const FBattleCommandMenuModel& Model,
+		TFunctionRef<FText(int32)> NameOf,
+		TFunction<FText(FName)> ItemNameOf = {});
 
 	FOnBattleMenuIndexClicked OnIndexClicked;
 

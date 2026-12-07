@@ -471,6 +471,16 @@ void FBattleAnimPlanner::NotifyDefeat()
 	StartOneShot(EBattleAnimCue::DefeatCollapse, 0.0f, 1.0f, DefeatCollapseDurationSeconds, CrossfadeActionSeconds, true);
 }
 
+void FBattleAnimPlanner::NotifyRevive()
+{
+	if (!bDefeated)
+	{
+		return;
+	}
+	bDefeated = false;
+	EnterBaseLoop(0.20f);
+}
+
 void FBattleAnimPlanner::Tick(float InUndilatedDeltaSeconds, bool bInHitStop)
 {
 	if (InUndilatedDeltaSeconds <= 0.0f)

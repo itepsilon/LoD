@@ -26,7 +26,30 @@ namespace BattleRules
 	inline constexpr int32 MasteryThresholds[] = { 10, 25, 50 };
 	inline constexpr float MasteryBonusPerLevel = 0.1f;
 	inline constexpr int32 TurnPreviewLength = 8;
+	inline constexpr int32 MaxPouchItems = 32;
+	inline constexpr int32 MaxHeroLevel = 10;
 }
+
+enum class EBattleItemEffect : uint8
+{
+	HealHP,
+	RestoreSpirit,
+	ReviveAlly,
+	PartyHealHP
+};
+
+struct FBattleItemSpec
+{
+	FName Id;
+	EBattleItemEffect Effect = EBattleItemEffect::HealHP;
+	int32 Potency = 0;
+};
+
+struct FBattleInventorySlot
+{
+	FName ItemId;
+	int32 Quantity = 0;
+};
 
 enum class EBattleSide : uint8
 {
@@ -99,6 +122,8 @@ struct FCombatantSetup
 	FChainStrikeDefinition ChainStrike;
 	int32 ChainStrikeCompletions = 0;
 	FAscendedStrikeDefinition AscendedStrike;
+	int32 InitialHP = INDEX_NONE;
+	int32 InitialSpirit = 0;
 
 	// Enemy only
 	FEnemyBehavior Behavior;
@@ -120,4 +145,6 @@ struct FBattleSetup
 {
 	TArray<FCombatantSetup> Combatants;
 	FBattleSettings Settings;
+	TArray<FBattleItemSpec> ItemCatalog;
+	TArray<FBattleInventorySlot> Inventory;
 };

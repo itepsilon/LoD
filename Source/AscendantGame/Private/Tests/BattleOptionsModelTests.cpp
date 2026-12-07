@@ -14,6 +14,7 @@
 #include "Game/BattlePlayerController.h"
 #include "Settings/AscendantUserSettings.h"
 #include "UI/BattleCalibrationWidget.h"
+#include "UI/BattleCampWidget.h"
 #include "UI/BattleCommandMenuWidget.h"
 #include "UI/BattleHUDWidget.h"
 #include "UI/BattleOptionsModel.h"
@@ -175,17 +176,18 @@ void FBattleOptionsModelSpec::Define()
 			TestFalse(TEXT("Clamped values start non-dirty"), Model.IsDirty());
 		});
 
-		It(TEXT("wraps selection forward and backward across all nine rows"), [this]()
+		It(TEXT("wraps selection across ten rows skipping RetreatToCamp unless enabled"), [this]()
 		{
 			FBattleOptionsModel Model;
 			Model.Open(0.0f, false, false);
+			TestFalse(TEXT("CanRetreatToCamp defaults false"), Model.CanRetreatToCamp());
 
 			Model.MoveSelection(-1);
-			TestEqual(TEXT("Backward from 0 wraps to Close"), Model.GetSelectedRow(), EBattleOptionRow::Close);
-			TestEqual(TEXT("Selected index is 8"), Model.GetSelectedIndex(), 8);
+			TestEqual(TEXT("Backward from 0 skips RetreatToCamp and wraps to Close"), Model.GetSelectedRow(), EBattleOptionRow::Close);
+			TestEqual(TEXT("Selected index is 9"), Model.GetSelectedIndex(), 9);
 
 			Model.MoveSelection(1);
-			TestEqual(TEXT("Forward from 8 wraps to TimingAssist"), Model.GetSelectedRow(), EBattleOptionRow::TimingAssist);
+			TestEqual(TEXT("Forward from 9 wraps to TimingAssist"), Model.GetSelectedRow(), EBattleOptionRow::TimingAssist);
 
 			Model.MoveSelection(2);
 			TestEqual(TEXT("Index 2 is AudioBeatGuide"), Model.GetSelectedRow(), EBattleOptionRow::AudioBeatGuide);
@@ -204,6 +206,22 @@ void FBattleOptionsModelSpec::Define()
 
 			Model.MoveSelection(1);
 			TestEqual(TEXT("Index 7 is Calibrate"), Model.GetSelectedRow(), EBattleOptionRow::Calibrate);
+
+			Model.MoveSelection(1);
+			TestEqual(TEXT("Forward from Calibrate skips disabled RetreatToCamp to Close"), Model.GetSelectedRow(), EBattleOptionRow::Close);
+			TestEqual(TEXT("Selected index is 9"), Model.GetSelectedIndex(), 9);
+
+			// Now open with RetreatToCamp enabled
+			Model.Open(0.0f, false, false, true, 70, 85, EAscendCinematicMode::Full, true);
+			TestTrue(TEXT("CanRetreatToCamp enabled when passed true"), Model.CanRetreatToCamp());
+			Model.MoveSelection(8);
+			TestEqual(TEXT("Index 8 is RetreatToCamp"), Model.GetSelectedRow(), EBattleOptionRow::RetreatToCamp);
+			TestEqual(TEXT("Selected index is 8"), Model.GetSelectedIndex(), 8);
+			Model.Adjust(1);
+			TestFalse(TEXT("Adjust on RetreatToCamp is a no-op"), Model.IsDirty());
+			TestEqual(TEXT("Confirm RetreatToCamp returns RetreatToCamp"), Model.Confirm(), EBattleOptionsAction::RetreatToCamp);
+			Model.MoveSelection(1);
+			TestEqual(TEXT("Index 9 after RetreatToCamp is Close"), Model.GetSelectedRow(), EBattleOptionRow::Close);
 		});
 
 		It(TEXT("adjusts booleans mode cycle volumes and steps latency clamped within bounds"), [this]()
@@ -327,7 +345,7 @@ void FBattleOptionsModelSpec::Define()
 			Model.MoveSelection(1);
 			TestEqual(TEXT("Confirm Calibrate returns OpenCalibration"), Model.Confirm(), EBattleOptionsAction::OpenCalibration);
 
-			// Row 8: Close
+			// Row 9: Close (Row 8 RetreatToCamp skipped when disabled)
 			Model.MoveSelection(1);
 			TestEqual(TEXT("Confirm Close returns Close"), Model.Confirm(), EBattleOptionsAction::Close);
 		});
@@ -518,15 +536,17 @@ void FBattleOptionsModelSpec::Define()
 			TestNotNull(TEXT("OptionsWidget hosted"), Hud->GetOptionsWidget());
 			TestNotNull(TEXT("CalibrationWidget hosted"), Hud->GetCalibrationWidget());
 			TestNotNull(TEXT("ResultsWidget hosted"), Hud->GetResultsWidget());
-			if (!Hud->GetOptionsWidget() || !Hud->GetCalibrationWidget() || !Hud->GetResultsWidget())
+			TestNotNull(TEXT("CampWidget hosted"), Hud->GetCampWidget());
+			if (!Hud->GetOptionsWidget() || !Hud->GetCalibrationWidget() || !Hud->GetResultsWidget() || !Hud->GetCampWidget())
 			{
 				return;
 			}
 
-			TestEqual(TEXT("ModalLayer has four children"), Hud->GetModalLayer()->GetChildrenCount(), 4);
+			TestEqual(TEXT("ModalLayer has five children"), Hud->GetModalLayer()->GetChildrenCount(), 5);
 			TestEqual(TEXT("OptionsWidget starts Collapsed"), Hud->GetOptionsWidget()->GetVisibility(), ESlateVisibility::Collapsed);
 			TestEqual(TEXT("CalibrationWidget starts Collapsed"), Hud->GetCalibrationWidget()->GetVisibility(), ESlateVisibility::Collapsed);
 			TestEqual(TEXT("ResultsWidget starts Collapsed"), Hud->GetResultsWidget()->GetVisibility(), ESlateVisibility::Collapsed);
+			TestEqual(TEXT("CampWidget starts Collapsed"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::Collapsed);
 
 			FBattleOptionsModel OptModel;
 			OptModel.Open(20.0f, false, true);
@@ -534,22 +554,26 @@ void FBattleOptionsModelSpec::Define()
 			TestEqual(TEXT("OptionsWidget visible after ShowOptions"), Hud->GetOptionsWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
 			TestEqual(TEXT("CalibrationWidget collapsed during Options"), Hud->GetCalibrationWidget()->GetVisibility(), ESlateVisibility::Collapsed);
 			TestEqual(TEXT("ResultsWidget collapsed during Options"), Hud->GetResultsWidget()->GetVisibility(), ESlateVisibility::Collapsed);
+			TestEqual(TEXT("CampWidget collapsed during Options"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::Collapsed);
 
 			Hud->ShowCalibration(50.0);
 			TestEqual(TEXT("OptionsWidget collapsed during Calibration"), Hud->GetOptionsWidget()->GetVisibility(), ESlateVisibility::Collapsed);
 			TestEqual(TEXT("CalibrationWidget visible after ShowCalibration"), Hud->GetCalibrationWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
 			TestTrue(TEXT("CalibrationWidget running after ShowCalibration"), Hud->GetCalibrationWidget()->IsRunning());
 			TestEqual(TEXT("ResultsWidget collapsed during Calibration"), Hud->GetResultsWidget()->GetVisibility(), ESlateVisibility::Collapsed);
+			TestEqual(TEXT("CampWidget collapsed during Calibration"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::Collapsed);
 
 			Hud->ShowResults(true, 180);
 			TestEqual(TEXT("OptionsWidget collapsed during Results"), Hud->GetOptionsWidget()->GetVisibility(), ESlateVisibility::Collapsed);
 			TestEqual(TEXT("CalibrationWidget collapsed during Results"), Hud->GetCalibrationWidget()->GetVisibility(), ESlateVisibility::Collapsed);
 			TestEqual(TEXT("ResultsWidget visible after ShowResults"), Hud->GetResultsWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
+			TestEqual(TEXT("CampWidget collapsed during Results"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::Collapsed);
 
 			Hud->CloseModal();
 			TestEqual(TEXT("OptionsWidget collapsed after CloseModal"), Hud->GetOptionsWidget()->GetVisibility(), ESlateVisibility::Collapsed);
 			TestEqual(TEXT("CalibrationWidget collapsed after CloseModal"), Hud->GetCalibrationWidget()->GetVisibility(), ESlateVisibility::Collapsed);
 			TestEqual(TEXT("ResultsWidget collapsed after CloseModal"), Hud->GetResultsWidget()->GetVisibility(), ESlateVisibility::Collapsed);
+			TestEqual(TEXT("CampWidget collapsed after CloseModal"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::Collapsed);
 
 			// Spawn Director first so PC BeginPlay immediately binds OnFlowStateChanged and OnPresentEvent.
 			ABattleDirector* Director = TestWorld.World->SpawnActor<ABattleDirector>();

@@ -1,7 +1,9 @@
 #include "Game/AscendantBattleGameMode.h"
 #include "AscendantLog.h"
 #include "Battle/BattleDirector.h"
+#include "Campaign/AscendantCampaignSubsystem.h"
 #include "Data/BattleDefinitions.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Game/BattlePlayerController.h"
@@ -52,6 +54,32 @@ void AAscendantBattleGameMode::StartPlay()
 		return;
 	}
 
+	if (UGameplayStatics::HasOption(NormalizedOptions, TEXT("AutoPlay")))
+	{
+		const FString RawAuto = UGameplayStatics::ParseOption(NormalizedOptions, TEXT("AutoPlay"));
+		Director->bAutoPlay = RawAuto.IsEmpty() || (RawAuto != TEXT("0") && !RawAuto.Equals(TEXT("false"), ESearchCase::IgnoreCase));
+	}
+
+	if (UGameplayStatics::HasOption(NormalizedOptions, TEXT("Seed")))
+	{
+		Director->SeedOverride = UGameplayStatics::GetIntOption(NormalizedOptions, TEXT("Seed"), INDEX_NONE);
+	}
+
+	Director->bUseCampaignState = !Director->bAutoPlay && !UGameplayStatics::HasOption(NormalizedOptions, TEXT("NoCampaign"));
+	if (Director->bUseCampaignState)
+	{
+		if (const UGameInstance* GI = GetGameInstance())
+		{
+			if (const UAscendantCampaignSubsystem* Sub = GI->GetSubsystem<UAscendantCampaignSubsystem>())
+			{
+				if (const UBattleEncounterDefinition* ActiveEnc = Sub->GetActiveEncounterDefinition())
+				{
+					Director->Encounter = const_cast<UBattleEncounterDefinition*>(ActiveEnc);
+				}
+			}
+		}
+	}
+
 	if (!Director->Encounter && !DefaultEncounter.IsNull())
 	{
 		const FString PackageName = DefaultEncounter.ToSoftObjectPath().GetLongPackageName();
@@ -63,17 +91,6 @@ void AAscendantBattleGameMode::StartPlay()
 		{
 			UE_LOG(LogAscendant, Warning, TEXT("AAscendantBattleGameMode: DefaultEncounter '%s' does not exist yet."), *PackageName);
 		}
-	}
-
-	if (UGameplayStatics::HasOption(NormalizedOptions, TEXT("AutoPlay")))
-	{
-		const FString RawAuto = UGameplayStatics::ParseOption(NormalizedOptions, TEXT("AutoPlay"));
-		Director->bAutoPlay = RawAuto.IsEmpty() || (RawAuto != TEXT("0") && !RawAuto.Equals(TEXT("false"), ESearchCase::IgnoreCase));
-	}
-
-	if (UGameplayStatics::HasOption(NormalizedOptions, TEXT("Seed")))
-	{
-		Director->SeedOverride = UGameplayStatics::GetIntOption(NormalizedOptions, TEXT("Seed"), INDEX_NONE);
 	}
 
 	if (Director->Encounter)

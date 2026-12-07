@@ -35,9 +35,11 @@ void FBattleOptionsModel::Open(
 	bool bInAudioBeatGuide,
 	int32 InMusicVolumePercent,
 	int32 InSfxVolumePercent,
-	EAscendCinematicMode InAscendCinematicMode)
+	EAscendCinematicMode InAscendCinematicMode,
+	bool bInCanRetreatToCamp)
 {
 	SelectedIndex = 0;
+	bCanRetreatToCamp = bInCanRetreatToCamp;
 	LatencyOffsetMs = SanitizeLatencyMs(InLatencyOffsetMs);
 	bTimingAssist = bInTimingAssist;
 	bAutoStrike = bInAutoStrike;
@@ -55,13 +57,50 @@ void FBattleOptionsModel::Open(
 	InitialSfxVolumePercent = SfxVolumePercent;
 }
 
+bool FBattleOptionsModel::IsRowEnabled(int32 InRowIndex) const
+{
+	if (InRowIndex < 0 || InRowIndex >= NumRows)
+	{
+		return false;
+	}
+	if (static_cast<EBattleOptionRow>(InRowIndex) == EBattleOptionRow::RetreatToCamp)
+	{
+		return bCanRetreatToCamp;
+	}
+	return true;
+}
+
 void FBattleOptionsModel::MoveSelection(int32 Delta)
 {
 	if (Delta == 0)
 	{
 		return;
 	}
-	SelectedIndex = ((SelectedIndex + (Delta % NumRows)) + NumRows) % NumRows;
+
+	int32 Current = FMath::Clamp(SelectedIndex, 0, NumRows - 1);
+	const int32 Direction = (Delta > 0) ? 1 : -1;
+	const int32 Steps = FMath::Abs(Delta);
+
+	for (int32 Step = 0; Step < Steps; ++Step)
+	{
+		for (int32 Attempt = 0; Attempt < NumRows; ++Attempt)
+		{
+			Current = (Current + Direction + NumRows) % NumRows;
+			if (IsRowEnabled(Current))
+			{
+				break;
+			}
+		}
+	}
+	SelectedIndex = Current;
+}
+
+void FBattleOptionsModel::SelectIndex(int32 InRowIndex)
+{
+	if (IsRowEnabled(InRowIndex))
+	{
+		SelectedIndex = InRowIndex;
+	}
 }
 
 void FBattleOptionsModel::Adjust(int32 Direction)
@@ -96,6 +135,7 @@ void FBattleOptionsModel::Adjust(int32 Direction)
 		SetLatencyOffsetMs(LatencyOffsetMs + static_cast<float>(StepSign) * LatencyStepMs);
 		break;
 	case EBattleOptionRow::Calibrate:
+	case EBattleOptionRow::RetreatToCamp:
 	case EBattleOptionRow::Close:
 		break;
 	}
@@ -123,6 +163,8 @@ EBattleOptionsAction FBattleOptionsModel::Confirm()
 		return EBattleOptionsAction::None;
 	case EBattleOptionRow::Calibrate:
 		return EBattleOptionsAction::OpenCalibration;
+	case EBattleOptionRow::RetreatToCamp:
+		return bCanRetreatToCamp ? EBattleOptionsAction::RetreatToCamp : EBattleOptionsAction::None;
 	case EBattleOptionRow::Close:
 		return EBattleOptionsAction::Close;
 	}
