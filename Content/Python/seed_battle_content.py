@@ -1,5 +1,6 @@
 """Idempotent headless generator for Ascendant's grey-box battle content."""
 
+import hashlib
 import os
 import sys
 import unreal
@@ -9,10 +10,33 @@ if SCRIPT_DIR not in sys.path:
     sys.path.append(SCRIPT_DIR)
 
 import synth_battle_audio
+import synth_battle_skeletal
 
 
 ASSET_TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
 ASSET_SUBSYSTEM = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
+
+CUE_NAME_TO_ENUM: dict[str, unreal.BattleAnimCue] = {
+    "Idle": unreal.BattleAnimCue.IDLE,
+    "AscendedIdle": unreal.BattleAnimCue.ASCENDED_IDLE,
+    "RunForward": unreal.BattleAnimCue.RUN_FORWARD,
+    "ReturnHome": unreal.BattleAnimCue.RETURN_HOME,
+    "SlashA": unreal.BattleAnimCue.SLASH_A,
+    "SlashB": unreal.BattleAnimCue.SLASH_B,
+    "StrikeFinisher": unreal.BattleAnimCue.STRIKE_FINISHER,
+    "DialSlash": unreal.BattleAnimCue.DIAL_SLASH,
+    "WhiffRecoil": unreal.BattleAnimCue.WHIFF_RECOIL,
+    "EnemyAttack": unreal.BattleAnimCue.ENEMY_ATTACK,
+    "EnemyHeavyAttack": unreal.BattleAnimCue.ENEMY_HEAVY_ATTACK,
+    "CounterAttack": unreal.BattleAnimCue.COUNTER_ATTACK,
+    "EnemyBuff": unreal.BattleAnimCue.ENEMY_BUFF,
+    "HitLight": unreal.BattleAnimCue.HIT_LIGHT,
+    "HitHeavy": unreal.BattleAnimCue.HIT_HEAVY,
+    "DefendLoop": unreal.BattleAnimCue.DEFEND_LOOP,
+    "AscendTransform": unreal.BattleAnimCue.ASCEND_TRANSFORM,
+    "VictoryLoop": unreal.BattleAnimCue.VICTORY_LOOP,
+    "DefeatCollapse": unreal.BattleAnimCue.DEFEAT_COLLAPSE,
+}
 
 
 def load_or_create_data_asset(package_path: str, asset_name: str, asset_type: type[unreal.DataAsset]) -> unreal.DataAsset:
@@ -333,6 +357,185 @@ def seed_juice_theme(
     return theme
 
 
+def sha256_file(file_path: str) -> str:
+    h = hashlib.sha256()
+    with open(file_path, "rb") as f:
+        while chunk := f.read(65536):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def make_interchange_import_params(use_source_name: bool) -> tuple[unreal.ImportAssetParameters, unreal.InterchangeGenericAssetsPipeline]:
+    pipeline = unreal.InterchangeGenericAssetsPipeline()
+    pipeline.set_editor_property("use_source_name_for_asset", use_source_name)
+    mesh_pipeline = pipeline.get_editor_property("mesh_pipeline")
+    mesh_pipeline.set_editor_property("create_physics_asset", False)
+    mesh_pipeline.set_editor_property("build_nanite", False)
+    mesh_pipeline.set_editor_property("collision", False)
+    mat_pipeline = pipeline.get_editor_property("material_pipeline")
+    mat_pipeline.set_editor_property("import_materials", False)
+
+    params = unreal.ImportAssetParameters()
+    params.set_editor_property("is_automated", True)
+    params.set_editor_property("replace_existing", True)
+    params.set_editor_property("override_pipelines", [unreal.SoftObjectPath(pipeline.get_path_name())])
+    return params, pipeline
+
+
+def assign_greybox_to_skeletal_mesh(skel_mesh: unreal.SkeletalMesh, greybox_mat: unreal.Material) -> None:
+    mats = list(skel_mesh.get_editor_property("materials"))
+    if not mats:
+        slot = unreal.SkeletalMaterial()
+        slot.set_editor_property("material_interface", greybox_mat)
+        slot.set_editor_property("material_slot_name", unreal.Name("Greybox"))
+        mats = [slot]
+    else:
+        for slot in mats:
+            slot.set_editor_property("material_interface", greybox_mat)
+    skel_mesh.set_editor_property("materials", mats)
+    save_asset_checked(skel_mesh, skel_mesh.get_path_name())
+
+
+def collect_character_assets(dest_dir: str, expected_mesh_name: str, expected_cues: list[str]) -> tuple[unreal.SkeletalMesh | None, dict[str, unreal.AnimSequence]]:
+    asset_paths = ASSET_SUBSYSTEM.list_assets(dest_dir, recursive=True, include_folder=False)
+    found_mesh: unreal.SkeletalMesh | None = None
+    found_anims: dict[str, unreal.AnimSequence] = {}
+    for asset_path in asset_paths:
+        obj = ASSET_SUBSYSTEM.load_asset(asset_path)
+        if isinstance(obj, unreal.SkeletalMesh):
+            if obj.get_name() == expected_mesh_name or found_mesh is None:
+                found_mesh = obj
+        elif isinstance(obj, unreal.AnimSequence):
+            name = obj.get_name()
+            for cue in expected_cues:
+                if name == f"Anim_{cue}" or name.endswith(f"_Anim_{cue}"):
+                    found_anims[cue] = obj
+    return found_mesh, found_anims
+
+
+def import_character_pack(
+    archetype: str,
+    glb_path: str,
+    expected_cues: list[str],
+    greybox_mat: unreal.Material,
+) -> tuple[unreal.SkeletalMesh, dict[str, unreal.AnimSequence]]:
+    dest_dir = f"/Game/Characters/{archetype}"
+    expected_mesh_name = f"SKM_{archetype}"
+    stamp_path = f"{glb_path}.sha256"
+    digest = sha256_file(glb_path)
+
+    cached_ok = False
+    if os.path.isfile(stamp_path):
+        with open(stamp_path, "r", encoding="utf-8") as f:
+            if f.read().strip() == digest:
+                cached_mesh, cached_anims = collect_character_assets(dest_dir, expected_mesh_name, expected_cues)
+                if cached_mesh is not None and cached_mesh.get_name() == expected_mesh_name and len(cached_anims) == len(expected_cues):
+                    cached_ok = True
+                    return cached_mesh, cached_anims
+
+    if not cached_ok and ASSET_SUBSYSTEM.does_directory_exist(dest_dir):
+        ASSET_SUBSYSTEM.delete_directory(dest_dir)
+
+    manager = unreal.InterchangeManager.get_interchange_manager_scripted()
+    source_data = unreal.InterchangeManager.create_source_data(glb_path)
+    params, _keep_pipeline_alive = make_interchange_import_params(use_source_name=False)
+    imported_objects = manager.import_asset(dest_dir, source_data, params)
+    if not imported_objects:
+        raise RuntimeError(f"Interchange failed importing character {glb_path} into {dest_dir}")
+
+    for obj in imported_objects:
+        if obj is not None:
+            save_asset_checked(obj, obj.get_path_name())
+
+    skel_mesh, anims = collect_character_assets(dest_dir, expected_mesh_name, expected_cues)
+    if skel_mesh is None:
+        raise RuntimeError(f"No SkeletalMesh imported for {archetype} in {dest_dir}")
+
+    desired_mesh_path = f"{dest_dir}/{expected_mesh_name}"
+    if skel_mesh.get_name() != expected_mesh_name:
+        current_path = skel_mesh.get_path_name().split(".")[0]
+        if not ASSET_SUBSYSTEM.rename_asset(current_path, desired_mesh_path):
+            raise RuntimeError(f"Failed renaming {current_path} -> {desired_mesh_path}")
+        skel_mesh = ASSET_SUBSYSTEM.load_asset(desired_mesh_path)
+
+    assign_greybox_to_skeletal_mesh(skel_mesh, greybox_mat)
+    missing = [c for c in expected_cues if c not in anims]
+    if missing:
+        raise RuntimeError(f"Missing imported clips for {archetype}: {missing}")
+
+    with open(stamp_path, "w", encoding="utf-8") as f:
+        f.write(digest)
+    return skel_mesh, anims
+
+
+def import_weapon_mesh(weapon_name: str, glb_path: str, greybox_mat: unreal.Material) -> unreal.StaticMesh:
+    dest_dir = "/Game/Weapons"
+    full_path = f"{dest_dir}/{weapon_name}"
+    stamp_path = f"{glb_path}.sha256"
+    digest = sha256_file(glb_path)
+
+    if os.path.isfile(stamp_path) and ASSET_SUBSYSTEM.does_asset_exist(full_path):
+        with open(stamp_path, "r", encoding="utf-8") as f:
+            if f.read().strip() == digest:
+                existing = ASSET_SUBSYSTEM.load_asset(full_path)
+                if isinstance(existing, unreal.StaticMesh):
+                    return existing
+
+    manager = unreal.InterchangeManager.get_interchange_manager_scripted()
+    source_data = unreal.InterchangeManager.create_source_data(glb_path)
+    params, _keep_pipeline_alive = make_interchange_import_params(use_source_name=True)
+    imported_objects = manager.import_asset(dest_dir, source_data, params)
+    if not imported_objects:
+        raise RuntimeError(f"Interchange failed importing weapon {glb_path}")
+
+    weapon_mesh = None
+    for obj in imported_objects:
+        if isinstance(obj, unreal.StaticMesh):
+            weapon_mesh = obj
+            break
+    if weapon_mesh is None:
+        raise RuntimeError(f"No StaticMesh imported for {weapon_name}")
+
+    weapon_mesh.set_material(0, greybox_mat)
+    save_asset_checked(weapon_mesh, full_path)
+    with open(stamp_path, "w", encoding="utf-8") as f:
+        f.write(digest)
+    return weapon_mesh
+
+
+def seed_anim_sets_and_weapons(
+    greybox_mat: unreal.Material,
+) -> tuple[dict[str, unreal.CombatantAnimSet], dict[str, unreal.StaticMesh]]:
+    seed_dir = os.path.join(unreal.Paths.project_intermediate_dir(), "SkeletalSeed")
+    glb_paths = synth_battle_skeletal.generate_all(seed_dir)
+
+    archetype_cues = [
+        ("Humanoid", synth_battle_skeletal.HUMANOID_CUES),
+        ("Brute", synth_battle_skeletal.BRUTE_CUES),
+        ("Wisp", synth_battle_skeletal.WISP_CUES),
+    ]
+    anim_sets: dict[str, unreal.CombatantAnimSet] = {}
+    for archetype, cues in archetype_cues:
+        skel_mesh, clips = import_character_pack(archetype, glb_paths[archetype], cues, greybox_mat)
+        anim_set = load_or_create_data_asset(
+            "/Game/Battle/AnimSets",
+            f"DA_AnimSet_{archetype}",
+            unreal.CombatantAnimSet,
+        )
+        anim_set.set_skeletal_mesh(skel_mesh)
+        for cue_name, clip in clips.items():
+            impact = synth_battle_skeletal.IMPACT_NORMALIZED_TIMES.get(cue_name, 0.45)
+            anim_set.set_clip(CUE_NAME_TO_ENUM[cue_name], clip, impact)
+        save_asset_checked(anim_set, f"/Game/Battle/AnimSets/DA_AnimSet_{archetype}")
+        anim_sets[archetype] = anim_set
+
+    weapons: dict[str, unreal.StaticMesh] = {}
+    for weapon_name in ("SM_Weapon_Broadblade", "SM_Weapon_RapierLance", "SM_Weapon_Warhammer"):
+        weapons[weapon_name] = import_weapon_mesh(weapon_name, glb_paths[weapon_name], greybox_mat)
+
+    return anim_sets, weapons
+
+
 def seed_arena_map() -> None:
     map_path = "/Game/Maps/L_BattleArena"
     world = unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
@@ -348,7 +551,8 @@ def seed_arena_map() -> None:
 
 
 def main() -> None:
-    seed_greybox_material()
+    greybox_mat = seed_greybox_material()
+    anim_sets, weapons = seed_anim_sets_and_weapons(greybox_mat)
 
     # Rhen Chain Strikes (3, 4, 5 beats)
     ember_rush = seed_chain_strike(
@@ -488,6 +692,44 @@ def main() -> None:
         70,
         make_visual(unreal.GreyboxShape.WISP, (0.58, 0.28, 0.82), 1.0),
     )
+
+    weapon_socket = unreal.Name("weapon_r")
+    weapon_transform = unreal.Transform()
+    rhen.set_visual_anim_set(anim_sets["Humanoid"])
+    rhen.set_visual_weapon(
+        weapons["SM_Weapon_Broadblade"],
+        weapon_socket,
+        weapon_transform,
+        unreal.LinearColor(r=0.86, g=0.88, b=0.94, a=1.0),
+    )
+    save_asset_checked(rhen, "/Game/Battle/Heroes/DA_Hero_Rhen")
+
+    iselle.set_visual_anim_set(anim_sets["Humanoid"])
+    iselle.set_visual_weapon(
+        weapons["SM_Weapon_RapierLance"],
+        weapon_socket,
+        weapon_transform,
+        unreal.LinearColor(r=0.76, g=0.92, b=0.94, a=1.0),
+    )
+    save_asset_checked(iselle, "/Game/Battle/Heroes/DA_Hero_Iselle")
+
+    brannoc.set_visual_anim_set(anim_sets["Humanoid"])
+    brannoc.set_visual_weapon(
+        weapons["SM_Weapon_Warhammer"],
+        weapon_socket,
+        weapon_transform,
+        unreal.LinearColor(r=0.78, g=0.72, b=0.58, a=1.0),
+    )
+    save_asset_checked(brannoc, "/Game/Battle/Heroes/DA_Hero_Brannoc")
+
+    husk_sentry.set_visual_anim_set(anim_sets["Humanoid"])
+    save_asset_checked(husk_sentry, "/Game/Battle/Enemies/DA_Enemy_HuskSentry")
+
+    ironhide_brute.set_visual_anim_set(anim_sets["Brute"])
+    save_asset_checked(ironhide_brute, "/Game/Battle/Enemies/DA_Enemy_IronhideBrute")
+
+    mirror_wisp.set_visual_anim_set(anim_sets["Wisp"])
+    save_asset_checked(mirror_wisp, "/Game/Battle/Enemies/DA_Enemy_MirrorWisp")
 
     # Audio, Niagara VFX & Juice Theme
     waves = seed_audio_waves()

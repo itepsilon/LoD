@@ -1,6 +1,11 @@
 #include "Data/BattleDefinitions.h"
 #include "Data/BattleJuiceTheme.h"
 #include "Data/BattleSetupBuilder.h"
+#include "Data/CombatantAnimSet.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundWave.h"
 #include "Misc/AutomationTest.h"
@@ -200,6 +205,105 @@ void FBattleContentSpec::Define()
 			TestNotNull(
 				FString::Printf(TEXT("VFX cue %d resolved"), static_cast<int32>(Cue)),
 				Theme->ResolveEffect(Cue));
+		}
+	});
+
+	It(TEXT("loads skeletal rigs animation sets and signature weapons wired to Prologue combatants"), [this]()
+	{
+		const UBattleEncounterDefinition* Encounter = LoadObject<UBattleEncounterDefinition>(
+			nullptr,
+			TEXT("/Game/Battle/Encounters/DA_Encounter_Prologue.DA_Encounter_Prologue"));
+		const UCombatantAnimSet* HumanoidSet = LoadObject<UCombatantAnimSet>(
+			nullptr,
+			TEXT("/Game/Battle/AnimSets/DA_AnimSet_Humanoid.DA_AnimSet_Humanoid"));
+		const UCombatantAnimSet* BruteSet = LoadObject<UCombatantAnimSet>(
+			nullptr,
+			TEXT("/Game/Battle/AnimSets/DA_AnimSet_Brute.DA_AnimSet_Brute"));
+		const UCombatantAnimSet* WispSet = LoadObject<UCombatantAnimSet>(
+			nullptr,
+			TEXT("/Game/Battle/AnimSets/DA_AnimSet_Wisp.DA_AnimSet_Wisp"));
+
+		if (!TestNotNull(TEXT("DA_Encounter_Prologue loaded"), Encounter)
+			|| !TestNotNull(TEXT("DA_AnimSet_Humanoid loaded"), HumanoidSet)
+			|| !TestNotNull(TEXT("DA_AnimSet_Brute loaded"), BruteSet)
+			|| !TestNotNull(TEXT("DA_AnimSet_Wisp loaded"), WispSet))
+		{
+			return;
+		}
+
+		USkeletalMesh* HumanoidMesh = HumanoidSet->ResolveSkeletalMesh();
+		USkeletalMesh* BruteMesh = BruteSet->ResolveSkeletalMesh();
+		USkeletalMesh* WispMesh = WispSet->ResolveSkeletalMesh();
+		if (TestNotNull(TEXT("SKM_Humanoid resolved"), HumanoidMesh)
+			&& TestNotNull(TEXT("SKM_Brute resolved"), BruteMesh)
+			&& TestNotNull(TEXT("SKM_Wisp resolved"), WispMesh))
+		{
+			TestTrue(TEXT("SKM_Humanoid has at least 21 bones"), HumanoidMesh->GetRefSkeleton().GetNum() >= 21);
+			TestTrue(TEXT("SKM_Humanoid contains weapon_r bone"), HumanoidMesh->GetRefSkeleton().FindBoneIndex(TEXT("weapon_r")) != INDEX_NONE);
+			TestTrue(TEXT("SKM_Brute has at least 21 bones"), BruteMesh->GetRefSkeleton().GetNum() >= 21);
+			TestTrue(TEXT("SKM_Wisp has at least 21 bones"), WispMesh->GetRefSkeleton().GetNum() >= 21);
+		}
+
+		const EBattleAnimCue AllHumanoidCues[] = {
+			EBattleAnimCue::Idle,
+			EBattleAnimCue::AscendedIdle,
+			EBattleAnimCue::RunForward,
+			EBattleAnimCue::ReturnHome,
+			EBattleAnimCue::SlashA,
+			EBattleAnimCue::SlashB,
+			EBattleAnimCue::StrikeFinisher,
+			EBattleAnimCue::DialSlash,
+			EBattleAnimCue::WhiffRecoil,
+			EBattleAnimCue::EnemyAttack,
+			EBattleAnimCue::EnemyHeavyAttack,
+			EBattleAnimCue::CounterAttack,
+			EBattleAnimCue::EnemyBuff,
+			EBattleAnimCue::HitLight,
+			EBattleAnimCue::HitHeavy,
+			EBattleAnimCue::DefendLoop,
+			EBattleAnimCue::AscendTransform,
+			EBattleAnimCue::VictoryLoop,
+			EBattleAnimCue::DefeatCollapse
+		};
+		for (EBattleAnimCue Cue : AllHumanoidCues)
+		{
+			UAnimSequence* Clip = HumanoidSet->ResolveClip(Cue);
+			if (TestNotNull(FString::Printf(TEXT("Humanoid cue %d resolved"), static_cast<int32>(Cue)), Clip))
+			{
+				TestTrue(FString::Printf(TEXT("Humanoid cue %d duration positive"), static_cast<int32>(Cue)), Clip->GetPlayLength() > 0.1f);
+				if (HumanoidMesh && Clip->GetSkeleton())
+				{
+					TestTrue(
+						FString::Printf(TEXT("Humanoid cue %d compatible with SKM_Humanoid"), static_cast<int32>(Cue)),
+						Clip->GetSkeleton()->IsCompatibleMesh(HumanoidMesh));
+				}
+			}
+		}
+
+		const UStaticMesh* Broadblade = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Weapons/SM_Weapon_Broadblade.SM_Weapon_Broadblade"));
+		const UStaticMesh* RapierLance = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Weapons/SM_Weapon_RapierLance.SM_Weapon_RapierLance"));
+		const UStaticMesh* Warhammer = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Weapons/SM_Weapon_Warhammer.SM_Weapon_Warhammer"));
+		TestNotNull(TEXT("SM_Weapon_Broadblade loaded"), Broadblade);
+		TestNotNull(TEXT("SM_Weapon_RapierLance loaded"), RapierLance);
+		TestNotNull(TEXT("SM_Weapon_Warhammer loaded"), Warhammer);
+
+		for (int32 HeroIdx = 0; HeroIdx < Encounter->Party.Num(); ++HeroIdx)
+		{
+			const UCombatantDefinition* Hero = Encounter->Party[HeroIdx];
+			if (!Hero)
+			{
+				continue;
+			}
+			TestEqual(FString::Printf(TEXT("Hero %d wired to DA_AnimSet_Humanoid"), HeroIdx), Hero->Visual.ResolveAnimSet(), const_cast<UCombatantAnimSet*>(HumanoidSet));
+			TestNotNull(FString::Printf(TEXT("Hero %d resolves signature weapon"), HeroIdx), Hero->Visual.ResolveWeaponMesh());
+			TestEqual(FString::Printf(TEXT("Hero %d uses weapon_r socket"), HeroIdx), Hero->Visual.WeaponSocketName, FName(TEXT("weapon_r")));
+		}
+
+		if (Encounter->Enemies.Num() == 3 && Encounter->Enemies[0] && Encounter->Enemies[1] && Encounter->Enemies[2])
+		{
+			TestEqual(TEXT("Husk Sentry uses Humanoid anim set"), Encounter->Enemies[0]->Visual.ResolveAnimSet(), const_cast<UCombatantAnimSet*>(HumanoidSet));
+			TestEqual(TEXT("Ironhide Brute uses Brute anim set"), Encounter->Enemies[1]->Visual.ResolveAnimSet(), const_cast<UCombatantAnimSet*>(BruteSet));
+			TestEqual(TEXT("Mirror Wisp uses Wisp anim set"), Encounter->Enemies[2]->Visual.ResolveAnimSet(), const_cast<UCombatantAnimSet*>(WispSet));
 		}
 	});
 }

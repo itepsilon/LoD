@@ -4,8 +4,8 @@ An original turn-based JRPG battle prototype built in C++20 on Unreal Engine 5.8
 
 All game rules and presentation logic live in C++ with zero Blueprint graphs or Widget Blueprints:
 - **`BattleCore`** (`Source/BattleCore/`): Pure-C++ deterministic combat simulation depending only on UE `Core`.
-- **`AscendantGame`** (`Source/AscendantGame/`): DataAssets, event-paced battle flow and director, code-built grey-box arena and procedural combatants, event-driven camera rig, rhythmic audio + 3-stem music (`UBattleAudioPlayer` / `FBattleAudioCuePlanner`), Niagara VFX (`UBattleVfxPlayer` / `FBattleVfxCuePlanner`), Enhanced Input with latency calibration, and C++-constructed UMG/Slate UI.
-- **Reproducible Content** (`Content/Python/seed_battle_content.py` + `Content/Python/synth_battle_audio.py`): Synthesizes 29 48 kHz mono SFX and 3 looping 16 s (`120 BPM`) stereo music stems into `Intermediate/AudioSeed/`, imports `/Game/Audio/SW_*`, duplicates UE 5.8 Niagara templates into `/Game/VFX/NS_*`, builds `/Game/Battle/Juice/DA_Juice_Default`, and generates all DataAssets (3 heroes, 7 Chain Strikes, 3 enemies, prologue encounter), `M_Greybox`, and `L_BattleArena` headlessly.
+- **`AscendantGame`** (`Source/AscendantGame/`): DataAssets (`UCombatantAnimSet`, `UBattleJuiceTheme`), event-paced battle flow and director, code-built grey-box arena and skeletal/weapon combatants, beat-warped animation state machine & pose evaluator (`FBattleAnimPlanner` / `UBattleAnimInstance`), event-driven camera rig, rhythmic audio + 3-stem music (`UBattleAudioPlayer` / `FBattleAudioCuePlanner`), Niagara VFX (`UBattleVfxPlayer` / `FBattleVfxCuePlanner`), Enhanced Input with latency calibration, and C++-constructed UMG/Slate UI.
+- **Reproducible Content** (`Content/Python/seed_battle_content.py` + `Content/Python/synth_battle_audio.py` + `Content/Python/synth_battle_skeletal.py`): Synthesizes 29 48 kHz mono SFX and 3 looping 16 s (`120 BPM`) stereo music stems into `Intermediate/AudioSeed/`, synthesizes 3 articulated 21-bone skeletal rigs (`SKM_Humanoid`, `SKM_Brute`, `SKM_Wisp`), 40 `30 fps` animation clips, and 3 signature hero weapons (`SM_Weapon_Broadblade`, `SM_Weapon_RapierLance`, `SM_Weapon_Warhammer`) into `Intermediate/SkeletalSeed/` imported headlessly via UE 5.8 Interchange (`UInterchangeManager`), duplicates UE 5.8 Niagara templates into `/Game/VFX/NS_*`, builds `/Game/Battle/AnimSets/DA_AnimSet_*` and `/Game/Battle/Juice/DA_Juice_Default`, and generates all DataAssets (3 heroes, 7 Chain Strikes, 3 enemies, prologue encounter), `M_Greybox`, and `L_BattleArena` headlessly.
 
 ---
 
@@ -26,7 +26,7 @@ Run all commands from the repository root:
 # 1. Compile AscendantEditor (bWarningsAsErrors = true in all modules)
 scripts/build.sh
 
-# 2. Generate or refresh DataAssets, synthesized 48 kHz audio, Niagara VFX, DA_Juice_Default, M_Greybox, and L_BattleArena.umap
+# 2. Generate or refresh DataAssets, skeletal rigs/clips/weapons, 48 kHz audio, Niagara VFX, DA_AnimSet_*, DA_Juice_Default, M_Greybox, and L_BattleArena.umap
 scripts/seed-content.sh
 
 # 3. Run the fast headless automation test suite (BattleCore + AscendantGame)
@@ -122,13 +122,17 @@ All audio and VFX references are data-driven soft references (`TSoftObjectPtr`) 
 
 ---
 
-## Optional UE5 Mannequin Hookup
+## Skeletal Characters, Beat-Synced Choreography & Drop-In Replacement (`DA_AnimSet_*`)
 
-By default, combatants render C++-built grey-box primitive silhouettes (`Humanoid`, `Brute`, `Wisp`) so the repository stays lightweight and self-contained. To swap any hero or enemy onto the UE5 Mannequin:
+Out of the box, all 6 prologue combatants use articulated 21-bone starter rigs (`/Game/Characters/{Humanoid,Brute,Wisp}/SKM_*`), 40 `30 fps` animation clips, and signature hero `weapon_r` static meshes (`/Game/Weapons/SM_Weapon_Broadblade`, `SM_Weapon_RapierLance`, `SM_Weapon_Warhammer`) wired through `/Game/Battle/AnimSets/DA_AnimSet_*` (`UCombatantAnimSet`).
 
-1. In the Unreal Editor Content Browser, click **Add → Add Feature or Content Pack…** and add the **Third Person** template (C++ or Blueprint) to import `/Game/Characters/Mannequins/`.
-2. Open any hero (`Content/Battle/Heroes/DA_Hero_*`) or enemy (`Content/Battle/Enemies/DA_Enemy_*`) DataAsset.
-3. Under **Visual**:
-   - Set **Skeletal Mesh** to `SKM_Manny` or `SKM_Quinn`.
-   - Set **Idle Animation** to `MM_Idle` (or `MF_Idle`).
-4. Save the DataAsset and press **Play** — `ABattleCombatantActor` automatically hides its primitive meshes and loops the skeletal idle animation while preserving all procedural lunges, jabs, hit-stop, and camera framing.
+- **Beat-Warped Strike Choreography (`FBattleAnimPlanner` + `UBattleAnimInstance`):**
+  - Pure-C++ state machine and `UAnimInstance`/`FAnimInstanceProxy` pose evaluator (zero AnimBlueprint graphs).
+  - Stretches or accelerates each swing's windup (`SlashA`, `SlashB`, `StrikeFinisher`, `DialSlash`) so the authored contact frame (`ImpactNormalizedTime`) lands cleanly on `Beat.TargetTime`, holds on the contact pose during hit-stop, and crossfades smoothly into recovery, `WhiffRecoil`, `DefendLoop`, `AscendTransform -> AscendedIdle`, `VictoryLoop`, or clamped `DefeatCollapse`.
+- **1-Click Drop-In Replacement (UE5 Mannequin or Fab Characters):**
+  1. Import your character asset pack (e.g., **Add → Add Feature or Content Pack… → Third Person** for `/Game/Characters/Mannequins/`, or a Fab skeletal character + animations).
+  2. Open `/Game/Battle/AnimSets/DA_AnimSet_Humanoid` (or `DA_AnimSet_Brute` / `DA_AnimSet_Wisp`, or duplicate one for a specific combatant):
+     - Replace **Skeletal Mesh** (`UCombatantAnimSet::SkeletalMesh`) with your target mesh (`SKM_Manny`, `SKM_Quinn`, etc.).
+     - Assign any `EBattleAnimCue` slots in **Clips** (`UCombatantAnimSet::Clips`) and tune **Impact Normalized Time** (`0.05`–`0.95`) to align the contact frame of each strike clip to beat rings. Unpopulated cues automatically fall back cleanly (`AscendedIdle -> Idle`, `SlashB/StrikeFinisher/DialSlash -> SlashA -> Idle`, `HitHeavy -> HitLight -> Idle`, etc.).
+  3. Open any hero (`Content/Battle/Heroes/DA_Hero_*`) or enemy (`Content/Battle/Enemies/DA_Enemy_*`) DataAsset and under **Visual** point **Anim Set** (`FCombatantVisualSpec::AnimSet`) to your `UCombatantAnimSet`, and optionally set **Weapon Mesh** (`WeaponMesh`) and **Weapon Socket Name** (`WeaponSocketName`, e.g., `weapon_r` or `hand_r`) plus **Weapon Relative Transform** / **Weapon Tint**.
+  4. Save and press **Play** — `ABattleCombatantActor` preserves all dynamic tinting, hit-flashes, Ascension emissive glow, weapon attachment, beat-synced choreography, and camera framing automatically (and falls back to grey-box primitives when `AnimSet` is left unset).

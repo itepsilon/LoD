@@ -27,7 +27,7 @@ Run through this checklist in the Unreal Editor (`L_BattleArena`, PIE or Standal
 ## 5. Defend, Enemy AI & Popups
 - [ ] Choosing **Defend** places the hero in crouch + shield pose, heals 10% Max HP (`+N` popup with `+` icon), halves incoming damage until that hero's next turn, and clears the shield pose at the start of their next turn.
 - [ ] **Ironhide Brute** mixes Basic Attack, Strong Attack (heavy hit reaction + heavy camera shake when damage ≥ 20% Max HP), and self-Buff (`Power Up` popup).
-- [ ] Defeated enemies tip over, sink, and hide; defeated enemies are excluded from target selection and turn-order preview.
+- [ ] Defeated enemies collapse onto the arena floor via `DefeatCollapse` (while primitive-fallback actors tip over and hide); defeated enemies are excluded from target selection and turn-order preview.
 
 ## 6. Camera Clarity
 - [ ] Verify all 5 shots (`Overview`, `ActorFocus`, `StrikeCloseUp`, `TargetFocus`, `Victory`): smooth exponential blends, party consistently on screen left and enemies on screen right, and zero clipping through the floor or pillar ring.
@@ -59,3 +59,9 @@ Run through this checklist in the Unreal Editor (`L_BattleArena`, PIE or Standal
 - [ ] **Persistent Combatant Auras:** Verify `DefendAura` attaches when choosing **Defend** and clears at the hero's next turn, `EnemyBuffAura` persists while an enemy buff is active, and `AscensionAura` stays attached across all 3 Ascended turns and clears cleanly upon `AscensionEnded` or defeat.
 - [ ] **Calibration Audio Ticks:** Open **Options → Calibrate Latency** and verify each of the 8 pulses fires a sharp, immediate `SW_CalibrationPulse` audio click locked to the ring convergence.
 - [ ] **Live Music & SFX Volume Sliders:** Adjust **Music Volume** and **SFX Volume** (`0%`–`100%`) in **Options** and verify audible levels update immediately (including `0%` full mute) and persist across battle restart.
+
+## 12. Skeletal Characters, Weapons & Beat-Synced Animations
+- [ ] **Articulated Rigs & Weapons:** Confirm all 3 heroes render with articulated 21-bone skeletal rigs holding their signature `weapon_r` weapons (**Rhen**: Broadblade, **Iselle**: Rapier-Lance, **Brannoc**: Warhammer) and all 3 enemies render distinct articulated silhouettes (`SKM_Humanoid`, `SKM_Brute`, `SKM_Wisp`) with dynamic tint, hit-flash, and Ascension emissive glow.
+- [ ] **Beat-Warped Strike Alignment & Hit-Stop:** Run Chain Strikes on Rhen (`Ember Rush`), Iselle (`Needle Dance`), and Brannoc (`Anvil Drop`) and confirm each swing's windup accelerates/warps smoothly to hit its contact pose right as the beat ring closes, holds crisply during Perfect (`0.08 s`) / Good (`0.05 s`) hit-stop, alternates `SlashA` / `SlashB` into a leaping `StrikeFinisher`, and triggers `WhiffRecoil` on `Miss`.
+- [ ] **Counter Retaliation & Ascended Dial Swings:** Miss a Mirror Wisp Counter Beat and confirm Mirror Wisp plays `CounterAttack` while the hero flinches; enter Ascension and confirm `AscendTransform -> AscendedIdle` and crisp `DialSlash` / `StrikeFinisher` hits during the Ascended Strike dial.
+- [ ] **Defend Stance, Victory & Defeat Collapse:** Confirm Defend holds the skeletal `DefendLoop` guard stance + `DefendAura` Niagara effect without the grey-box shield cube, Victory loops `VictoryLoop` without vertical primitive bounce, defeated enemies collapse onto the floor via `DefeatCollapse` and stay visible until battle end/restart, and frame time holds **60 fps** (`Frame` ≤ **16.6 ms**).

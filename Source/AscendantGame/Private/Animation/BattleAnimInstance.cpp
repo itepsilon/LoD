@@ -95,7 +95,11 @@ bool FBattleAnimInstanceProxy::Evaluate(FPoseContext& Output)
 			return true;
 		}
 
-		ActiveSeq->GetAnimationPose(ActivePoseData, ActiveContext);
+		// BlendTwoPosesTogether forbids aliasing OutAnimationPoseData with either source pose.
+		FPoseContext ActivePoseContext(Output);
+		ActivePoseContext.ResetToRefPose();
+		FAnimationPoseData ActiveSourcePoseData(ActivePoseContext);
+		ActiveSeq->GetAnimationPose(ActiveSourcePoseData, ActiveContext);
 
 		FPoseContext PrevPoseContext(Output);
 		PrevPoseContext.ResetToRefPose();
@@ -104,7 +108,7 @@ bool FBattleAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 		FAnimationRuntime::BlendTwoPosesTogether(
 			PrevPoseData,
-			ActivePoseData,
+			ActiveSourcePoseData,
 			1.0f - BlendAlpha,
 			ActivePoseData);
 		return true;
