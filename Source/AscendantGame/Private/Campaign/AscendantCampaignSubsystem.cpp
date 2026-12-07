@@ -3,13 +3,28 @@
 #include "Data/BattleCampaignDefinitions.h"
 #include "Data/BattleDefinitions.h"
 #include "Data/BattleSetupBuilder.h"
+#include "Field/FieldSanctumLayout.h"
+#include "Field/FieldThreatModel.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/DateTime.h"
 #include "Misc/PackageName.h"
 
 namespace
 {
-	void PopulateSaveGameFromState(const FCampaignState& InState, UAscendantSaveGame& OutSaveGame)
+	float SanitizeThreatMeter(float InThreat)
+	{
+		return FMath::IsFinite(InThreat) ? FMath::Clamp(InThreat, 0.0f, 0.99f) : 0.0f;
+	}
+
+	float SanitizeYaw(float InYaw)
+	{
+		return FMath::IsFinite(InYaw) ? FRotator::NormalizeAxis(InYaw) : 0.0f;
+	}
+
+	void PopulateSaveGameFromState(
+		const FCampaignState& InState,
+		const FFieldWorldState& InFieldState,
+		UAscendantSaveGame& OutSaveGame)
 	{
 		OutSaveGame.SaveVersion = UAscendantSaveGame::CurrentSaveVersion;
 		OutSaveGame.SavedTimestampUtc = FDateTime::UtcNow().ToIso8601();
@@ -36,12 +51,21 @@ namespace
 		}
 
 		OutSaveGame.Inventory.Reset(InState.Inventory.Num());
-		for (const FBattleInventorySlot& Slot : InState.Inventory)
+		for (const FBattleInventorySlot& InvSlot : InState.Inventory)
 		{
 			FAscendantSavedItemSlot& SavedSlot = OutSaveGame.Inventory.AddDefaulted_GetRef();
-			SavedSlot.ItemId = Slot.ItemId;
-			SavedSlot.Quantity = Slot.Quantity;
+			SavedSlot.ItemId = InvSlot.ItemId;
+			SavedSlot.Quantity = InvSlot.Quantity;
 		}
+
+		const bool bValidTransform = InFieldState.bHasSavedFieldTransform
+			&& FFieldSanctumLayout::IsLocationWithinPlayableBounds(InFieldState.PlayerLocation);
+		OutSaveGame.bHasSavedFieldTransform = bValidTransform;
+		OutSaveGame.FieldPlayerLocation = bValidTransform ? InFieldState.PlayerLocation : FVector::ZeroVector;
+		OutSaveGame.FieldPlayerYaw = bValidTransform ? SanitizeYaw(InFieldState.PlayerYaw) : 0.0f;
+		OutSaveGame.OpenedReliquaries = InFieldState.OpenedReliquaries.Array();
+		OutSaveGame.DefeatedGuardians = InFieldState.DefeatedGuardians.Array();
+		OutSaveGame.FieldThreatMeter = SanitizeThreatMeter(InFieldState.ThreatMeter);
 	}
 
 	FCampaignState ConvertSaveGameToState(const UAscendantSaveGame& InSaveGame)
@@ -75,6 +99,51 @@ namespace
 			OutState.Inventory.Add(FBattleInventorySlot{ SavedSlot.ItemId, SavedSlot.Quantity });
 		}
 		return OutState;
+	}
+
+	FFieldWorldState ConvertSaveGameToFieldState(
+		const UAscendantSaveGame& InSaveGame,
+		const FCampaignState& InSanitizedState)
+	{
+		FFieldWorldState OutFieldState;
+		if (InSaveGame.SaveVersion == 1)
+		{
+			OutFieldState.bHasSavedFieldTransform = false;
+			OutFieldState.ThreatMeter = 0.0f;
+			for (const FName& EncounterId : InSanitizedState.ClearedEncounters)
+			{
+				const FName GuardianId = FFieldSanctumLayout::FindGuardianIdForEncounterId(EncounterId);
+				if (!GuardianId.IsNone())
+				{
+					OutFieldState.DefeatedGuardians.Add(GuardianId);
+				}
+			}
+			return OutFieldState;
+		}
+
+		if (InSaveGame.bHasSavedFieldTransform
+			&& FFieldSanctumLayout::IsLocationWithinPlayableBounds(InSaveGame.FieldPlayerLocation))
+		{
+			OutFieldState.bHasSavedFieldTransform = true;
+			OutFieldState.PlayerLocation = InSaveGame.FieldPlayerLocation;
+			OutFieldState.PlayerYaw = SanitizeYaw(InSaveGame.FieldPlayerYaw);
+		}
+		for (const FName& ReliquaryId : InSaveGame.OpenedReliquaries)
+		{
+			if (!ReliquaryId.IsNone())
+			{
+				OutFieldState.OpenedReliquaries.Add(ReliquaryId);
+			}
+		}
+		for (const FName& GuardianId : InSaveGame.DefeatedGuardians)
+		{
+			if (!GuardianId.IsNone())
+			{
+				OutFieldState.DefeatedGuardians.Add(GuardianId);
+			}
+		}
+		OutFieldState.ThreatMeter = SanitizeThreatMeter(InSaveGame.FieldThreatMeter);
+		return OutFieldState;
 	}
 }
 
@@ -110,6 +179,8 @@ void UAscendantCampaignSubsystem::StartNewCampaign()
 	{
 		State = FCampaignState();
 	}
+	FieldState = FFieldWorldState();
+	FieldReturnContext = FFieldReturnContext();
 }
 
 const UBattleEncounterDefinition* UAscendantCampaignSubsystem::GetActiveEncounterDefinition() const
@@ -158,7 +229,221 @@ void UAscendantCampaignSubsystem::RestAtCamp()
 	if (ActiveCampaignDef)
 	{
 		FBattleProgression::RestAtCamp(State, HeroSpecs);
+		FieldState.ThreatMeter = 0.0f;
 	}
+}
+
+void UAscendantCampaignSubsystem::UpdateFieldTransformAndThreat(const FVector& InLocation, float InYaw, float InThreatMeter)
+{
+	if (FFieldSanctumLayout::IsLocationWithinPlayableBounds(InLocation))
+	{
+		FieldState.bHasSavedFieldTransform = true;
+		FieldState.PlayerLocation = InLocation;
+		FieldState.PlayerYaw = SanitizeYaw(InYaw);
+	}
+	FieldState.ThreatMeter = SanitizeThreatMeter(InThreatMeter);
+}
+
+bool UAscendantCampaignSubsystem::HasOpenedReliquary(FName InReliquaryId) const
+{
+	return !InReliquaryId.IsNone() && FieldState.OpenedReliquaries.Contains(InReliquaryId);
+}
+
+bool UAscendantCampaignSubsystem::GrantFieldReliquaryLoot(
+	FName InReliquaryId,
+	const TArray<FBattleInventorySlot>& InItems,
+	int32& OutNeededSlots)
+{
+	OutNeededSlots = 0;
+	if (!ActiveCampaignDef || InReliquaryId.IsNone() || HasOpenedReliquary(InReliquaryId))
+	{
+		return false;
+	}
+
+	auto IsCatalogItem = [this](FName InItemId) -> bool
+	{
+		for (const FBattleItemSpec& Spec : ItemCatalog)
+		{
+			if (Spec.Id == InItemId)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	TArray<FBattleInventorySlot> ValidItems;
+	int64 TotalIncoming = 0;
+	for (const FBattleInventorySlot& ItemSlot : InItems)
+	{
+		if (!ItemSlot.ItemId.IsNone() && ItemSlot.Quantity > 0 && IsCatalogItem(ItemSlot.ItemId))
+		{
+			ValidItems.Add(ItemSlot);
+			TotalIncoming += ItemSlot.Quantity;
+		}
+	}
+
+	if (TotalIncoming <= 0)
+	{
+		return false;
+	}
+
+	const int64 CurrentCount = FBattleProgression::TotalPouchCount(State.Inventory);
+	if (CurrentCount + TotalIncoming > BattleRules::MaxPouchItems)
+	{
+		OutNeededSlots = static_cast<int32>(FMath::Min<int64>(TotalIncoming, TNumericLimits<int32>::Max()));
+		return false;
+	}
+
+	for (const FBattleInventorySlot& ItemSlot : ValidItems)
+	{
+		FBattleProgression::AddItemsToPouch(State.Inventory, ItemSlot.ItemId, ItemSlot.Quantity);
+	}
+	FieldState.OpenedReliquaries.Add(InReliquaryId);
+	return true;
+}
+
+bool UAscendantCampaignSubsystem::IsGuardianDefeated(FName InGuardianId) const
+{
+	return !InGuardianId.IsNone() && FieldState.DefeatedGuardians.Contains(InGuardianId);
+}
+
+bool UAscendantCampaignSubsystem::IsEncounterIndexUnlocked(int32 InEncounterIndex) const
+{
+	if (!ActiveCampaignDef)
+	{
+		return false;
+	}
+	return FBattleProgression::IsEncounterUnlocked(State, EncounterSpecs, InEncounterIndex);
+}
+
+bool UAscendantCampaignSubsystem::BeginFieldEncounter(
+	int32 InEncounterIndex,
+	FName InGuardianId,
+	bool bInIsMilestoneGuardian,
+	const FVector& InPlayerLocation,
+	float InPlayerYaw)
+{
+	if (!ActiveCampaignDef || EncounterSpecs.IsEmpty())
+	{
+		return false;
+	}
+
+	int32 ResolvedIdx = INDEX_NONE;
+	if (bInIsMilestoneGuardian)
+	{
+		if (!FBattleProgression::IsEncounterUnlocked(State, EncounterSpecs, InEncounterIndex))
+		{
+			return false;
+		}
+		ResolvedIdx = InEncounterIndex;
+	}
+	else
+	{
+		ResolvedIdx = FFieldSanctumLayout::ResolveRoamingEncounterIndex(State, EncounterSpecs, InEncounterIndex);
+		if (!EncounterSpecs.IsValidIndex(ResolvedIdx))
+		{
+			return false;
+		}
+	}
+
+	State.ActiveEncounterIndex = ResolvedIdx;
+
+	const float NormalizedYaw = SanitizeYaw(InPlayerYaw);
+	if (FFieldSanctumLayout::IsLocationWithinPlayableBounds(InPlayerLocation))
+	{
+		FieldState.bHasSavedFieldTransform = true;
+		FieldState.PlayerLocation = InPlayerLocation;
+		FieldState.PlayerYaw = NormalizedYaw;
+	}
+	else
+	{
+		FieldState.bHasSavedFieldTransform = false;
+	}
+
+	FieldReturnContext = FFieldReturnContext();
+	FieldReturnContext.bActiveFieldEncounter = true;
+	FieldReturnContext.bPendingReturnToField = false;
+	FieldReturnContext.bLastBattleWon = false;
+	FieldReturnContext.bWasMilestoneGuardian = bInIsMilestoneGuardian;
+	FieldReturnContext.EngagedGuardianId = InGuardianId;
+	FieldReturnContext.EncounterIndex = ResolvedIdx;
+	FieldReturnContext.PreBattleLocation = InPlayerLocation;
+	FieldReturnContext.PreBattleYaw = NormalizedYaw;
+	return true;
+}
+
+void UAscendantCampaignSubsystem::CompleteFieldBattleVictory()
+{
+	if (FieldReturnContext.bWasMilestoneGuardian && !FieldReturnContext.EngagedGuardianId.IsNone())
+	{
+		FieldState.DefeatedGuardians.Add(FieldReturnContext.EngagedGuardianId);
+	}
+	FieldState.ThreatMeter = 0.0f;
+
+	if (FieldReturnContext.bActiveFieldEncounter
+		&& FFieldSanctumLayout::IsLocationWithinPlayableBounds(FieldReturnContext.PreBattleLocation))
+	{
+		FieldState.bHasSavedFieldTransform = true;
+		FieldState.PlayerLocation = FieldReturnContext.PreBattleLocation;
+		FieldState.PlayerYaw = SanitizeYaw(FieldReturnContext.PreBattleYaw);
+	}
+	else
+	{
+		FieldState.bHasSavedFieldTransform = false;
+	}
+	FieldReturnContext.bLastBattleWon = true;
+}
+
+void UAscendantCampaignSubsystem::CompleteFieldBattleDefeatOrRetreat(bool bInWasDefeat)
+{
+	FieldState.ThreatMeter = 0.0f;
+	FieldState.bHasSavedFieldTransform = false;
+	FieldReturnContext.bLastBattleWon = false;
+
+	if (bInWasDefeat)
+	{
+		for (FHeroProgressState& Hero : State.Party)
+		{
+			Hero.CurrentHP = FMath::Max(1, Hero.CurrentHP);
+		}
+	}
+}
+
+void UAscendantCampaignSubsystem::RequestReturnToField()
+{
+	FieldReturnContext.bPendingReturnToField = true;
+}
+
+bool UAscendantCampaignSubsystem::ConsumePendingFieldReturn(
+	FVector& OutSpawnLocation,
+	float& OutSpawnYaw,
+	float& OutGraceSeconds)
+{
+	if (!FieldReturnContext.bPendingReturnToField)
+	{
+		return false;
+	}
+
+	if (FieldState.bHasSavedFieldTransform && FFieldSanctumLayout::IsLocationWithinPlayableBounds(FieldState.PlayerLocation))
+	{
+		OutSpawnLocation = FieldState.PlayerLocation;
+		OutSpawnYaw = SanitizeYaw(FieldState.PlayerYaw);
+	}
+	else
+	{
+		OutSpawnLocation = FFieldSanctumLayout::GetShrineSpawnLocation();
+		OutSpawnYaw = FFieldSanctumLayout::GetShrineSpawnYaw();
+	}
+
+	OutGraceSeconds = FFieldThreatModel::DefaultPostBattleGraceSeconds;
+	FieldReturnContext = FFieldReturnContext();
+	return true;
+}
+
+void UAscendantCampaignSubsystem::ClearFieldReturnContext()
+{
+	FieldReturnContext = FFieldReturnContext();
 }
 
 bool UAscendantCampaignSubsystem::BuildActiveBattleSetup(
@@ -222,7 +507,7 @@ bool UAscendantCampaignSubsystem::SaveToSlot(int32 InSlotIndex)
 	{
 		return false;
 	}
-	PopulateSaveGameFromState(State, *SaveObj);
+	PopulateSaveGameFromState(State, FieldState, *SaveObj);
 	return UGameplayStatics::SaveGameToSlot(SaveObj, MakeSlotName(InSlotIndex), 0);
 }
 
@@ -239,14 +524,17 @@ bool UAscendantCampaignSubsystem::LoadFromSlot(int32 InSlotIndex)
 	}
 
 	UAscendantSaveGame* Loaded = Cast<UAscendantSaveGame>(UGameplayStatics::LoadGameFromSlot(SlotName, 0));
-	if (!Loaded || Loaded->SaveVersion != UAscendantSaveGame::CurrentSaveVersion)
+	if (!Loaded || Loaded->SaveVersion < 1 || Loaded->SaveVersion > UAscendantSaveGame::CurrentSaveVersion)
 	{
 		return false;
 	}
 
 	FCampaignState CandidateState = ConvertSaveGameToState(*Loaded);
 	FBattleProgression::SanitizeLoadedState(CandidateState, HeroSpecs, ItemCatalog, EncounterSpecs);
+	FFieldWorldState CandidateFieldState = ConvertSaveGameToFieldState(*Loaded, CandidateState);
 	State = MoveTemp(CandidateState);
+	FieldState = MoveTemp(CandidateFieldState);
+	FieldReturnContext = FFieldReturnContext();
 	return true;
 }
 
@@ -278,7 +566,7 @@ FAscendantSaveSlotSummary UAscendantCampaignSubsystem::GetSlotSummary(int32 InSl
 	}
 
 	UAscendantSaveGame* Loaded = Cast<UAscendantSaveGame>(UGameplayStatics::LoadGameFromSlot(SlotName, 0));
-	if (!Loaded || Loaded->SaveVersion != UAscendantSaveGame::CurrentSaveVersion)
+	if (!Loaded || Loaded->SaveVersion < 1 || Loaded->SaveVersion > UAscendantSaveGame::CurrentSaveVersion)
 	{
 		return Summary;
 	}

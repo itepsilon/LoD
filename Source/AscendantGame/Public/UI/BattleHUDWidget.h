@@ -51,14 +51,20 @@ public:
 		const FVictorySummary& InSummary,
 		const UCampaignDefinition* InCampaignDef,
 		bool bInHasNextEncounter,
-		int32 InSelectedButton = 0);
-	void ShowOptions(const FBattleOptionsModel& Model);
+		int32 InSelectedButton = 0,
+		bool bInReturnToField = false);
+	void ShowOptions(const FBattleOptionsModel& Model, bool bInFieldEncounter = false);
 	void ShowCalibration(double NowSeconds);
 	void ShowCamp(const FBattleCampModel& Model, const UAscendantCampaignSubsystem& Subsystem);
 	void HideCamp();
 	void CloseModal();
 	void SetCinematicMode(bool bInActive);
+	void StartArrivalFadeIn(float DurationSeconds = 0.35f);
+	void SetTransitionOverlay(const FLinearColor& InColor, float InAlpha);
+	void AdvanceArrivalFade(float InDeltaTime);
 	bool IsLetterboxVisible() const { return bCinematicModeActive; }
+	float GetTransitionOverlayAlpha() const { return TransitionOverlayAlpha; }
+	UBorder* GetTransitionOverlay() const { return TransitionOverlay.Get(); }
 
 	UBattleCommandMenuWidget* GetCommandMenu() const { return CommandMenu; }
 	UBattleOptionsWidget* GetOptionsWidget() const { return OptionsWidget; }
@@ -80,6 +86,7 @@ private:
 
 	void UnbindDirector();
 	void CollapseModalWidgets();
+	void ApplyTransitionOverlayVisual();
 	void HandlePresentEvent(const FBattleEvent& Event, bool bLive);
 	void HandleFlowStateChanged(EBattleFlowState NewState);
 	void UpdateStrikePrompts();
@@ -94,6 +101,10 @@ private:
 	int32 CurrentDialHits = 0;
 	int32 CurrentDialMaxPresses = 0;
 	bool bCinematicModeActive = false;
+	float ArrivalFadeDurationSeconds = 0.0f;
+	float ArrivalFadeRemainingSeconds = 0.0f;
+	float TransitionOverlayAlpha = 0.0f;
+	FLinearColor TransitionOverlayColor = FLinearColor(1.0f, 0.96f, 0.86f, 1.0f);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBattleTurnOrderWidget> TurnOrderWidget;
@@ -157,4 +168,7 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBattleCampWidget> CampWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> TransitionOverlay;
 };

@@ -16,9 +16,11 @@
 #include "Data/BattleCampaignDefinitions.h"
 #include "Data/BattleDefinitions.h"
 #include "Data/BattleJuiceTheme.h"
+#include "Field/FieldSanctumLayout.h"
 #include "Game/AscendantBattleGameMode.h"
 #include "Input/AscendantInputSettings.h"
 #include "Input/BattleInputConfig.h"
+#include "Kismet/GameplayStatics.h"
 #include "Settings/AscendantUserSettings.h"
 #include "UI/BattleCalibrationWidget.h"
 #include "UI/BattleCampWidget.h"
@@ -124,6 +126,11 @@ void ABattlePlayerController::EnsureHUD()
 		HUDWidget->AddToViewport(0);
 	}
 
+	if (IsFieldEncounterActive())
+	{
+		HUDWidget->StartArrivalFadeIn(0.35f);
+	}
+
 	if (ABattleDirector* ExistingDirector = BoundDirector.Get())
 	{
 		HUDWidget->BindDirector(ExistingDirector);
@@ -134,7 +141,7 @@ void ABattlePlayerController::EnsureHUD()
 		}
 		else if (ActiveModal == EActiveModal::Options)
 		{
-			HUDWidget->ShowOptions(OptionsModel);
+			ShowOptionsModalInHUD();
 		}
 		else if (ActiveModal == EActiveModal::Calibration)
 		{
@@ -194,6 +201,38 @@ bool ABattlePlayerController::IsCampaignResultsActive(const ABattleDirector* Act
 	}
 	const UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem();
 	return CampaignSub != nullptr && CampaignSub->GetCampaignDefinition() != nullptr;
+}
+
+bool ABattlePlayerController::IsFieldEncounterActive() const
+{
+	const UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem();
+	return CampaignSub != nullptr && CampaignSub->HasActiveFieldEncounter();
+}
+
+void ABattlePlayerController::SetTravelToFieldOverride(TFunction<void()> InOverride)
+{
+	TravelToFieldOverride = MoveTemp(InOverride);
+}
+
+void ABattlePlayerController::TravelToFieldLevel()
+{
+	if (TravelToFieldOverride)
+	{
+		TravelToFieldOverride();
+		return;
+	}
+	if (UWorld* World = GetWorld())
+	{
+		UGameplayStatics::OpenLevel(World, TEXT("/Game/Maps/L_SanctumApproach"));
+	}
+}
+
+void ABattlePlayerController::ShowOptionsModalInHUD()
+{
+	if (HUDWidget)
+	{
+		HUDWidget->ShowOptions(OptionsModel, IsFieldEncounterActive());
+	}
 }
 
 ABattleDirector* ABattlePlayerController::ResolveAndBindDirector()
@@ -340,6 +379,11 @@ void ABattlePlayerController::PlayerTick(float DeltaTime)
 	Super::PlayerTick(DeltaTime);
 	ResolveAndBindDirector();
 
+	if (HUDWidget && !HUDWidget->IsInViewport())
+	{
+		HUDWidget->AdvanceArrivalFade(DeltaTime);
+	}
+
 	if (ActiveModal == EActiveModal::Calibration && HUDWidget)
 	{
 		if (UBattleCalibrationWidget* CalibWidget = HUDWidget->GetCalibrationWidget())
@@ -469,10 +513,7 @@ void ABattlePlayerController::OpenOptionsModal()
 		bCanRetreatToCamp);
 	ActiveModal = EActiveModal::Options;
 	OnMenuChanged();
-	if (HUDWidget)
-	{
-		HUDWidget->ShowOptions(OptionsModel);
-	}
+	ShowOptionsModalInHUD();
 	PlayUISound(EBattleSoundCue::MenuConfirm);
 }
 
@@ -541,6 +582,7 @@ void ABattlePlayerController::OpenCampModal()
 
 	bCampStateMutatedWhileOpen = false;
 	bCampReplacedCampaignWhileOpen = false;
+	bCampOpenedFromFieldEncounter = CampaignSub->HasActiveFieldEncounter();
 	CampModel.Open();
 	ActiveModal = EActiveModal::Camp;
 	OnMenuChanged();
@@ -550,7 +592,10 @@ void ABattlePlayerController::OpenCampModal()
 void ABattlePlayerController::CloseCampModal()
 {
 	ABattleDirector* ActiveDirector = ResolveAndBindDirector();
-	const UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem();
+	UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem();
+	const bool bIsFieldCamp = bCampOpenedFromFieldEncounter
+		|| (CampaignSub != nullptr && CampaignSub->HasActiveFieldEncounter());
+	const bool bWasReplaced = bCampReplacedCampaignWhileOpen;
 	const bool bHasActiveCampaign = ActiveDirector
 		&& ActiveDirector->bUseCampaignState
 		&& CampaignSub != nullptr
@@ -561,6 +606,20 @@ void ABattlePlayerController::CloseCampModal()
 
 	bCampStateMutatedWhileOpen = false;
 	bCampReplacedCampaignWhileOpen = false;
+	bCampOpenedFromFieldEncounter = false;
+
+	if (bIsFieldCamp && bWasReplaced && CampaignSub)
+	{
+		ActiveModal = EActiveModal::None;
+		if (HUDWidget)
+		{
+			HUDWidget->CloseModal();
+		}
+		OnMenuChanged();
+		CampaignSub->RequestReturnToField();
+		TravelToFieldLevel();
+		return;
+	}
 
 	if (bShouldRelaunch)
 	{
@@ -662,25 +721,40 @@ void ABattlePlayerController::ExecuteCampAction(const FBattleCampAction& Action)
 	case EBattleCampActionType::LaunchEncounter:
 	{
 		ABattleDirector* ActiveDirector = ResolveAndBindDirector();
-		if (ActiveDirector && ActiveDirector->LaunchCampaignEncounter(Action.PrimaryIndex))
+		if (ActiveDirector && CampaignSub->IsEncounterIndexUnlocked(Action.PrimaryIndex))
 		{
-			bCampStateMutatedWhileOpen = false;
-			bCampReplacedCampaignWhileOpen = false;
-			PlayUISound(EBattleSoundCue::MenuConfirm);
-			if (ActiveModal == EActiveModal::Camp)
+			if (bCampOpenedFromFieldEncounter || CampaignSub->HasActiveFieldEncounter())
 			{
-				ActiveModal = EActiveModal::None;
-				if (HUDWidget)
+				const FFieldWorldState& FieldState = CampaignSub->GetFieldState();
+				const bool bHasValidTransform = FieldState.bHasSavedFieldTransform
+					&& FFieldSanctumLayout::IsLocationWithinPlayableBounds(FieldState.PlayerLocation);
+				const FVector ReturnLoc = bHasValidTransform
+					? FieldState.PlayerLocation
+					: FFieldSanctumLayout::GetShrineSpawnLocation();
+				const float ReturnYaw = bHasValidTransform
+					? FieldState.PlayerYaw
+					: FFieldSanctumLayout::GetShrineSpawnYaw();
+				CampaignSub->BeginFieldEncounter(Action.PrimaryIndex, NAME_None, false, ReturnLoc, ReturnYaw);
+			}
+			if (ActiveDirector->LaunchCampaignEncounter(Action.PrimaryIndex))
+			{
+				bCampStateMutatedWhileOpen = false;
+				bCampReplacedCampaignWhileOpen = false;
+				bCampOpenedFromFieldEncounter = false;
+				PlayUISound(EBattleSoundCue::MenuConfirm);
+				if (ActiveModal == EActiveModal::Camp)
 				{
-					HUDWidget->CloseModal();
+					ActiveModal = EActiveModal::None;
+					if (HUDWidget)
+					{
+						HUDWidget->CloseModal();
+					}
+					OnMenuChanged();
 				}
-				OnMenuChanged();
+				break;
 			}
 		}
-		else
-		{
-			PlayUISound(EBattleSoundCue::MenuBack);
-		}
+		PlayUISound(EBattleSoundCue::MenuBack);
 		break;
 	}
 
@@ -749,6 +823,7 @@ void ABattlePlayerController::ShowResultsForCurrentBattle()
 		{
 			if (const UCampaignDefinition* CampaignDef = CampaignSub->GetCampaignDefinition())
 			{
+				const bool bReturnToField = CampaignSub->HasActiveFieldEncounter();
 				if (bVictory && ActiveDirector->HasCampaignVictorySummary())
 				{
 					TArray<FHeroCampaignSpec> Heroes;
@@ -760,19 +835,26 @@ void ABattlePlayerController::ShowResultsForCurrentBattle()
 					const bool bHasNext = CampaignDef->Encounters.IsValidIndex(ActiveIdx + 1)
 						&& CampaignDef->Encounters[ActiveIdx + 1].Encounter != nullptr
 						&& FBattleProgression::IsEncounterUnlocked(CampaignSub->GetState(), Encounters, ActiveIdx + 1);
-					SelectedResultsButton = bHasNext ? 0 : 1;
+					SelectedResultsButton = (bReturnToField || bHasNext) ? 0 : 1;
 					HUDWidget->ShowCampaignResults(
 						true,
 						ActiveDirector->GetLastVictorySummary(),
 						CampaignDef,
 						bHasNext,
-						SelectedResultsButton);
+						SelectedResultsButton,
+						bReturnToField);
 					return;
 				}
 				if (!bVictory)
 				{
 					SelectedResultsButton = 0;
-					HUDWidget->ShowCampaignResults(false, FVictorySummary(), CampaignDef, false, SelectedResultsButton);
+					HUDWidget->ShowCampaignResults(
+						false,
+						FVictorySummary(),
+						CampaignDef,
+						false,
+						SelectedResultsButton,
+						bReturnToField);
 					return;
 				}
 			}
@@ -982,10 +1064,7 @@ void ABattlePlayerController::HandleConfirm()
 				static_cast<float>(CalibWidget->GetCalibration().SuggestedOffsetSeconds() * 1000.0));
 			OptionsModel.SetLatencyOffsetMs(SuggestedMs);
 			ActiveModal = EActiveModal::Options;
-			if (HUDWidget)
-			{
-				HUDWidget->ShowOptions(OptionsModel);
-			}
+			ShowOptionsModalInHUD();
 			PlayUISound(EBattleSoundCue::MenuConfirm);
 		}
 		else
@@ -1013,6 +1092,24 @@ void ABattlePlayerController::HandleConfirm()
 		else if (Action == EBattleOptionsAction::RetreatToCamp)
 		{
 			ApplyOptionsSettings();
+			if (UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem())
+			{
+				if (CampaignSub->HasActiveFieldEncounter())
+				{
+					CampaignSub->CompleteFieldBattleDefeatOrRetreat(false);
+					CampaignSub->RequestReturnToField();
+					MenuModel.Close();
+					ActiveModal = EActiveModal::None;
+					if (HUDWidget)
+					{
+						HUDWidget->CloseModal();
+					}
+					OnMenuChanged();
+					PlayUISound(EBattleSoundCue::MenuConfirm);
+					TravelToFieldLevel();
+					return;
+				}
+			}
 			OpenCampModal();
 			PlayUISound(EBattleSoundCue::MenuConfirm);
 		}
@@ -1030,10 +1127,7 @@ void ABattlePlayerController::HandleConfirm()
 			{
 				PlayUISound(EBattleSoundCue::MenuConfirm);
 			}
-			if (HUDWidget)
-			{
-				HUDWidget->ShowOptions(OptionsModel);
-			}
+			ShowOptionsModalInHUD();
 		}
 		return;
 	}
@@ -1064,12 +1158,37 @@ void ABattlePlayerController::HandleConfirm()
 
 		if (ActiveDirector && IsCampaignResultsActive(ActiveDirector))
 		{
+			UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem();
 			const bool bVictory = (ActiveDirector->GetSimulation().GetPhase() == EBattlePhase::Victory);
+			const bool bFieldEncounter = (CampaignSub != nullptr && CampaignSub->HasActiveFieldEncounter());
+
+			if (bFieldEncounter)
+			{
+				if (ChosenBtn == 0)
+				{
+					CampaignSub->RequestReturnToField();
+					ActiveModal = EActiveModal::None;
+					if (HUDWidget)
+					{
+						HUDWidget->CloseModal();
+					}
+					OnMenuChanged();
+					TravelToFieldLevel();
+					return;
+				}
+				if (ChosenBtn == 1)
+				{
+					OpenCampModal();
+					return;
+				}
+				return;
+			}
+
 			if (bVictory && ActiveDirector->HasCampaignVictorySummary())
 			{
 				if (ChosenBtn == 0)
 				{
-					if (const UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem())
+					if (CampaignSub)
 					{
 						const int32 NextIdx = CampaignSub->GetState().ActiveEncounterIndex + 1;
 						if (ActiveDirector->LaunchCampaignEncounter(NextIdx))
@@ -1152,10 +1271,7 @@ void ABattlePlayerController::HandleBack()
 	if (ActiveModal == EActiveModal::Calibration)
 	{
 		ActiveModal = EActiveModal::Options;
-		if (HUDWidget)
-		{
-			HUDWidget->ShowOptions(OptionsModel);
-		}
+		ShowOptionsModalInHUD();
 		PlayUISound(EBattleSoundCue::MenuBack);
 		return;
 	}
@@ -1344,10 +1460,7 @@ void ABattlePlayerController::OnNavigate(int32 DeltaX, int32 DeltaY)
 		{
 			PlayUISound(EBattleSoundCue::MenuNavigate);
 		}
-		if (HUDWidget)
-		{
-			HUDWidget->ShowOptions(OptionsModel);
-		}
+		ShowOptionsModalInHUD();
 		return;
 	}
 
@@ -1425,10 +1538,7 @@ void ABattlePlayerController::OnOptions()
 	if (ActiveModal == EActiveModal::Calibration)
 	{
 		ActiveModal = EActiveModal::Options;
-		if (HUDWidget)
-		{
-			HUDWidget->ShowOptions(OptionsModel);
-		}
+		ShowOptionsModalInHUD();
 		PlayUISound(EBattleSoundCue::MenuBack);
 		return;
 	}

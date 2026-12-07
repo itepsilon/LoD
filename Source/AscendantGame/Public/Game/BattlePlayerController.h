@@ -4,6 +4,7 @@
 #include "GameFramework/PlayerController.h"
 #include "BattleEvents.h"
 #include "Battle/BattleFlow.h"
+#include "Templates/Function.h"
 #include "UI/BattleCampModel.h"
 #include "UI/BattleCommandMenuModel.h"
 #include "UI/BattleOptionsModel.h"
@@ -42,6 +43,7 @@ public:
 	void OnNavigate(int32 DeltaX, int32 DeltaY);
 	void OnOptions();
 	void SwitchCampTab(int32 Delta);
+	void SetTravelToFieldOverride(TFunction<void()> InOverride);
 
 protected:
 	virtual void BeginPlay() override;
@@ -66,6 +68,9 @@ private:
 	void UnbindDirector();
 	UAscendantCampaignSubsystem* GetCampaignSubsystem() const;
 	bool IsCampaignResultsActive(const ABattleDirector* ActiveDirector) const;
+	bool IsFieldEncounterActive() const;
+	void TravelToFieldLevel();
+	void ShowOptionsModalInHUD();
 
 	void OpenOptionsModal();
 	void ApplyOptionsSettings();
@@ -106,6 +111,7 @@ private:
 	TWeakObjectPtr<ABattleDirector> BoundDirector;
 	FDelegateHandle FlowStateChangedHandle;
 	FDelegateHandle PresentEventHandle;
+	TFunction<void()> TravelToFieldOverride;
 
 	FBattleCommandMenuModel MenuModel;
 	FBattleOptionsModel OptionsModel;
@@ -113,6 +119,7 @@ private:
 	EActiveModal ActiveModal = EActiveModal::None;
 	bool bCampStateMutatedWhileOpen = false;
 	bool bCampReplacedCampaignWhileOpen = false;
+	bool bCampOpenedFromFieldEncounter = false;
 	int32 CachedVictoryXP = 0;
 	int32 SelectedResultsButton = 0;
 };

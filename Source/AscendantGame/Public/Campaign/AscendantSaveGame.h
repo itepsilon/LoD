@@ -61,7 +61,7 @@ class ASCENDANTGAME_API UAscendantSaveGame : public USaveGame
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 CurrentSaveVersion = 1;
+	static constexpr int32 CurrentSaveVersion = 2;
 
 	UPROPERTY()
 	int32 SaveVersion = CurrentSaveVersion;
@@ -80,4 +80,22 @@ public:
 
 	UPROPERTY()
 	TArray<FAscendantSavedItemSlot> Inventory;
+
+	UPROPERTY()
+	bool bHasSavedFieldTransform = false;
+
+	UPROPERTY()
+	FVector FieldPlayerLocation = FVector::ZeroVector;
+
+	UPROPERTY()
+	float FieldPlayerYaw = 0.0f;
+
+	UPROPERTY()
+	TArray<FName> OpenedReliquaries;
+
+	UPROPERTY()
+	TArray<FName> DefeatedGuardians;
+
+	UPROPERTY()
+	float FieldThreatMeter = 0.0f;
 };

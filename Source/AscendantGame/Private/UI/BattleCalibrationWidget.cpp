@@ -311,6 +311,12 @@ void UBattleCalibrationWidget::HandleActionButtonClicked(int32 ButtonIndex)
 		SelectedPostRunButton = 0;
 		RefreshVisuals();
 
+		if (OnApplyClicked.IsBound())
+		{
+			OnApplyClicked.Execute();
+			return;
+		}
+
 		ABattlePlayerController* BattlePC = GetOwningPlayer<ABattlePlayerController>();
 		if (!BattlePC)
 		{

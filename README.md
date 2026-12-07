@@ -3,9 +3,9 @@
 An original turn-based JRPG battle prototype built in C++20 on Unreal Engine 5.8.4. Combat centers on **Chain Strikes** (multi-beat timed button-press attack chains with enemy **Counter Beats**) that build **Spirit (SP)** to unlock **Ascension** (a 3-turn transformation featuring a sweeping-needle **Ascended Strike** dial).
 
 All game rules and presentation logic live in C++ with zero Blueprint graphs or Widget Blueprints:
-- **`BattleCore`** (`Source/BattleCore/`): Pure-C++ deterministic combat simulation depending only on UE `Core`.
-- **`AscendantGame`** (`Source/AscendantGame/`): DataAssets (`UCombatantAnimSet`, `UBattleJuiceTheme`, `UBattleArenaTheme`, `UBattleItemDefinition`, `UCampaignDefinition`), `UAscendantCampaignSubsystem` + `UAscendantSaveGame` 3-slot persistence, event-paced battle flow and director, Nanite Shattered Astral Sanctum arena with reactive Lumen lighting/materials and skeletal/weapon combatants, beat-warped animation state machine & pose evaluator (`FBattleAnimPlanner` / `UBattleAnimInstance`), event-driven camera rig + Sequencer Ascension cinematics (`FBattleCinematicPlayer` / `FBattleCinematicPlanner`), rhythmic audio + 3-stem music (`UBattleAudioPlayer` / `FBattleAudioCuePlanner`), Niagara VFX (`UBattleVfxPlayer` / `FBattleVfxCuePlanner`), Enhanced Input with latency calibration, and C++-constructed UMG/Slate UI (4-command battle menu, Victory summary, 4-tab Camp & Party modal, and 10-row Options).
-- **Reproducible Content** (`Content/Python/seed_battle_content.py` + `Content/Python/synth_battle_audio.py` + `Content/Python/synth_battle_skeletal.py` + `Content/Python/synth_battle_arena.py`): Synthesizes 29 48 kHz mono SFX and 3 looping 16 s (`120 BPM`) stereo music stems into `Intermediate/AudioSeed/`, synthesizes 3 articulated 21-bone skeletal rigs (`SKM_Humanoid`, `SKM_Brute`, `SKM_Wisp`), 40 `30 fps` animation clips, and 3 signature hero weapons (`SM_Weapon_Broadblade`, `SM_Weapon_RapierLance`, `SM_Weapon_Warhammer`) into `Intermediate/SkeletalSeed/` plus 7 Nanite architectural kit meshes (`SM_Arena_Dais`, `SM_Arena_RuneRing`, `SM_Arena_Column`, `SM_Arena_BrokenArch`, `SM_Arena_Balustrade`, `SM_Arena_Brazier`, `SM_Arena_Monolith`) into `Intermediate/ArenaSeed/` imported headlessly via UE 5.8 Interchange (`UInterchangeManager`), compiles 3 Lumen arena materials (`M_Arena_Stone`, `M_Arena_TrimGold`, `M_Arena_RuneEmissive`), seeds 4 3-shot Sequencer Ascension assets (`/Game/Cinematics/LS_Ascend_{Default,Rhen,Iselle,Brannoc}`), duplicates UE 5.8 Niagara templates into `/Game/VFX/NS_*`, builds `/Game/Battle/AnimSets/DA_AnimSet_*`, `/Game/Battle/Juice/DA_Juice_Default`, and `/Game/Battle/Environment/DA_Arena_AstralSanctum`, and generates all DataAssets (3 heroes, 9 Chain Strikes, 7 enemies, 5 consumable items, 3 escalating Sanctum encounters, and `DA_Campaign_Sanctum`), `M_Greybox`, and `L_BattleArena` headlessly.
+- **`BattleCore`** (`Source/BattleCore/`): Pure-C++ deterministic combat simulation, consumable item rules, and campaign progression math (`FBattleProgression`) depending only on UE `Core`.
+- **`AscendantGame`** (`Source/AscendantGame/`): DataAssets (`UCombatantAnimSet`, `UBattleJuiceTheme`, `UBattleArenaTheme`, `UBattleItemDefinition`, `UCampaignDefinition`), `UAscendantCampaignSubsystem` + `UAscendantSaveGame` v2 (with v1 migration) 3-slot persistence, 3D field exploration & Threat Sigil logic (`FFieldThreatModel`, `FFieldSanctumLayout`, `AAscendantFieldGameMode`, `AFieldPlayerController`, `AFieldHeroCharacter`, `AFieldSanctumStage`, `AFieldShrineActor`, `AFieldReliquaryActor`, `AFieldGuardianActor`, `UFieldHUDWidget` on `L_SanctumApproach`), event-paced battle flow and director, Nanite Shattered Astral Sanctum arena & field props with reactive Lumen lighting/materials and skeletal/weapon combatants, beat-warped animation state machine & pose evaluator (`FBattleAnimPlanner` / `UBattleAnimInstance`), event-driven camera rig + Sequencer Ascension cinematics (`FBattleCinematicPlayer` / `FBattleCinematicPlanner`), rhythmic audio + 3-stem music (`UBattleAudioPlayer` / `FBattleAudioCuePlanner`), Niagara VFX (`UBattleVfxPlayer` / `FBattleVfxCuePlanner`), Enhanced Input with latency calibration, and C++-constructed UMG/Slate UI (field HUD, 4-command battle menu, Victory summary, 4-tab Camp & Party modal, and 10-row Options).
+- **Reproducible Content** (`Content/Python/seed_battle_content.py` + `Content/Python/synth_battle_audio.py` + `Content/Python/synth_battle_skeletal.py` + `Content/Python/synth_battle_arena.py` + `Content/Python/synth_field_props.py`): Synthesizes 29 48 kHz mono SFX and 3 looping 16 s (`120 BPM`) stereo music stems into `Intermediate/AudioSeed/`, synthesizes 3 articulated 21-bone skeletal rigs (`SKM_Humanoid`, `SKM_Brute`, `SKM_Wisp`), 40 `30 fps` animation clips, and 3 signature hero weapons (`SM_Weapon_Broadblade`, `SM_Weapon_RapierLance`, `SM_Weapon_Warhammer`) into `Intermediate/SkeletalSeed/`, synthesizes 7 Nanite architectural kit meshes (`SM_Arena_Dais`, `SM_Arena_RuneRing`, `SM_Arena_Column`, `SM_Arena_BrokenArch`, `SM_Arena_Balustrade`, `SM_Arena_Brazier`, `SM_Arena_Monolith`, with `CTF_USE_COMPLEX_AS_SIMPLE` collision on `Dais` & `Balustrade`) into `Intermediate/ArenaSeed/` and 4 Nanite field prop meshes (`SM_Field_Walkway`, `SM_Field_Staircase`, `SM_Field_Reliquary`, `SM_Field_ThreatSigil`, with `CTF_USE_COMPLEX_AS_SIMPLE` collision on `Walkway`, `Staircase`, & `Reliquary`) into `Intermediate/FieldSeed/` imported headlessly via UE 5.8 Interchange (`UInterchangeManager`), compiles 3 Lumen arena materials (`M_Arena_Stone`, `M_Arena_TrimGold`, `M_Arena_RuneEmissive`), seeds 4 3-shot Sequencer Ascension assets (`/Game/Cinematics/LS_Ascend_{Default,Rhen,Iselle,Brannoc}`), duplicates UE 5.8 Niagara templates into `/Game/VFX/NS_*`, builds `/Game/Battle/AnimSets/DA_AnimSet_*`, `/Game/Battle/Juice/DA_Juice_Default`, and `/Game/Battle/Environment/DA_Arena_AstralSanctum`, and generates all DataAssets (3 heroes, 9 Chain Strikes, 7 enemies, 5 consumable items, 3 escalating Sanctum encounters, and `DA_Campaign_Sanctum`), `M_Greybox`, `L_BattleArena`, and `L_SanctumApproach` headlessly.
 
 ---
 
@@ -26,7 +26,7 @@ Run all commands from the repository root:
 # 1. Compile AscendantEditor (bWarningsAsErrors = true in all modules)
 scripts/build.sh
 
-# 2. Generate or refresh DataAssets, Nanite arena kit & Lumen materials, LS_Ascend_* sequences, skeletal rigs/clips/weapons, 48 kHz audio, Niagara VFX, DA_AnimSet_*, DA_Juice_Default, DA_Arena_AstralSanctum, M_Greybox, and L_BattleArena.umap
+# 2. Generate or refresh DataAssets, Nanite arena & field meshes & Lumen materials, LS_Ascend_* sequences, skeletal rigs/clips/weapons, 48 kHz audio, Niagara VFX, DA_AnimSet_*, DA_Juice_Default, DA_Arena_AstralSanctum, M_Greybox, L_BattleArena.umap, and L_SanctumApproach.umap
 scripts/seed-content.sh
 
 # 3. Run the fast headless automation test suite (BattleCore + AscendantGame)
@@ -53,24 +53,32 @@ scripts/test.sh ArenaE2E
    ```bash
    "/Users/Shared/Epic Games/UE_5.8/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$PWD/Ascendant.uproject"
    ```
-3. The startup map `/Game/Maps/L_BattleArena` opens automatically. Press **Play (PIE)** in the toolbar to play the 3v3 Sanctum campaign starting with **Outer Steps** (**Rhen**, **Iselle**, and **Brannoc** vs. **Husk Sentry**, **Ironhide Brute**, and **Mirror Wisp**), unlocking **Colonnade Wardens** and **Shattered Dais Vanguard** as you clear each tier and manage your party in the **Camp & Party** menu.
+3. The startup map `/Game/Maps/L_SanctumApproach` (`AAscendantFieldGameMode`) opens automatically. Press **Play (PIE)** in the toolbar to explore the 3-terrace Astral Sanctum approach (`Sanctuary Forecourt` → `Outer Steps` → `Shattered Colonnade` → `Inner Sanctum Dais`) as **Rhen**, interact with the **Sanctum Rest Shrine** and **Supply Reliquaries**, and engage **Milestone Guardians** or build Threat to transition seamlessly into `/Game/Maps/L_BattleArena` (`AAscendantBattleGameMode`).
 
 ### Standalone & URL Options
 
-`AAscendantBattleGameMode` supports URL query options when launching standalone or opening maps:
+`AAscendantBattleGameMode` and `AAscendantFieldGameMode` support URL query options when launching standalone or opening maps:
 
+- **Launch 3D Field Exploration directly:**
+  ```bash
+  "/Users/Shared/Epic Games/UE_5.8/Engine/Binaries/Mac/UnrealEditor-Cmd" "$PWD/Ascendant.uproject" \
+    "/Game/Maps/L_SanctumApproach" -game -ResX=2560 -ResY=1440 -windowed
+  ```
 - **Auto-play a battle with a fixed seed:**
   ```bash
   "/Users/Shared/Epic Games/UE_5.8/Engine/Binaries/Mac/UnrealEditor-Cmd" "$PWD/Ascendant.uproject" \
     "/Game/Maps/L_BattleArena?AutoPlay=1&Seed=7" -game -ResX=2560 -ResY=1440 -windowed
   ```
 - **Skip battle startup (`?NoBattle`):** Used by `scripts/test.sh` (`/Engine/Maps/Entry?NoBattle`) so unit tests run in an idle world.
+- **Skip field spawning (`?NoField`):** Supported on `AAscendantFieldGameMode` for headless field harness tests.
 
 ---
 
 ## Controls
 
-Every action supports keyboard and gamepad simultaneously without requiring widget focus, plus mouse clicks on menu/modal buttons. Default bindings live in `Config/DefaultInput.ini` under `[/Script/AscendantGame.AscendantInputSettings]` (and in **Project Settings → Game → Ascendant Battle Input**).
+Every action supports keyboard and gamepad simultaneously without requiring widget focus, plus mouse clicks on menu/modal buttons. Battle bindings live in `Config/DefaultInput.ini` under `[/Script/AscendantGame.AscendantInputSettings]` (and in **Project Settings → Game → Ascendant Battle Input**), while 3D field exploration bindings are built in `UFieldInputConfig`.
+
+### Battle & Modal Controls
 
 | Action | Keyboard | Gamepad | Mouse |
 |---|---|---|---|
@@ -80,6 +88,17 @@ Every action supports keyboard and gamepad simultaneously without requiring widg
 | **Navigate Up / Down** | `W` / `S`, `Up` / `Down` | D-Pad Up/Down, Left Stick Up/Down | Hover / click row |
 | **Navigate Left / Right** (Target & Sliders) | `A` / `D`, `Left` / `Right` | D-Pad Left/Right, Left Stick Left/Right | Click target / adjust |
 | **Options Menu** (between turns or on results) | `Tab`, `O` | Special Right (`Options` / `Menu`) | — |
+
+### 3D Field Exploration Controls (`L_SanctumApproach`)
+
+| Action | Keyboard | Gamepad | Mouse |
+|---|---|---|---|
+| **Move** | `W` / `A` / `S` / `D`, Arrow Keys | Left Stick | — |
+| **Camera Look** | — | Right Stick | Mouse Move |
+| **Sprint** (hold) | `LeftShift` | Left Shoulder (`L1` / `LB`) | — |
+| **Interact** (Shrine / Reliquary / Guardian) | `E`, `Enter` | Face Button Bottom (`Cross` / `A`) | — |
+| **Camp & Party Modal** (`Q` / `E` or `L1` / `R1` switches tabs) | `Tab`, `M` | Face Button Top (`Triangle` / `Y`) | Click modal tabs/rows |
+| **Options / System Menu** | `Escape` | Special Right (`Options` / `Menu`) | — |
 
 ---
 
@@ -173,3 +192,15 @@ Out of the box, all 6 prologue combatants use articulated 21-bone starter rigs (
 - **4-Tab Camp & Party Modal, 3-Slot Save/Load & Retreat to Camp:**
   - Open **Camp & Party** from the Victory screen or via **Options → Retreat to Camp** (Row 9 of the 10-row Options modal during an active battle, which returns to Camp without mutating pre-battle HP, Spirit, or Pouch state).
   - Switch between **Party & Chains** (inspect stats/Mastery and equip unlocked Chain Strikes), **Pouch & Rest** (spend healing items between fights or **Rest at Camp** to restore all party heroes to `100% MaxHP`, preserving current Spirit), **Encounters** (select any unlocked encounter tier), and **Save / Load** (save, load, or start a **New Campaign** across Slots 1–3).
+
+---
+
+## 3D Field Exploration (`L_SanctumApproach`) & Seamless Field ↔ Battle Transitions
+
+`L_SanctumApproach` serves as the campaign startup map (`GameDefaultMap` and `EditorStartupMap`), connecting four ascending sanctum terraces (`Sanctuary Forecourt` → `Outer Steps` → `Shattered Colonnade` → `Inner Sanctum Dais`) built from Nanite modular walkways, 12-step staircases (`CTF_USE_COMPLEX_AS_SIMPLE` collision), colonnade props, and the shared Inner Dais:
+
+- **Threat Sigil & Roaming Encounters:** Moving through combat terraces fills the field Threat meter (`Safe` hidden → `Low` sapphire → `Rising` amber → `Imminent` pulsing crimson on `SM_Field_ThreatSigil` above **Rhen**). Reaching `Imminent` triggers a dramatic camera zoom/FOV/roll transition into `L_BattleArena` with the terrace's unlocked encounter tier; winning or retreating returns seamlessly to `L_SanctumApproach` at the saved position with a brief arrival grace window.
+- **Milestone Guardians (`AFieldGuardianActor`):** Three visible patrol guardians (`Outer Steps`, `Colonnade Wardens`, `Shattered Dais Vanguard`) can be engaged by proximity or **Interact**; clearing their encounter removes them permanently from the world, while retreating restores them on patrol.
+- **Supply Reliquaries (`AFieldReliquaryActor`):** Three side-alcove reliquaries (`Reliquary_Forecourt`, `Reliquary_Colonnade`, `Reliquary_Overlook`) grant Pouch consumables once, dim their rune gem and light when opened, and persist across battles and Save/Load.
+- **Sanctum Rest Shrine (`AFieldShrineActor`):** Interacting with the Forecourt shrine restores the party to `100% MaxHP` (preserving Spirit), resets the Threat meter, and spawns an `NS_HealShimmer` burst.
+- **SaveGame v2 + Legacy v1 Migration:** `UAscendantSaveGame` v2 persists field coordinates, yaw, Threat meter, opened reliquary IDs, and cleared encounter/guardian state across Slots 1–3, while transparently migrating legacy v1 saves back to the Sanctum Forecourt spawn.

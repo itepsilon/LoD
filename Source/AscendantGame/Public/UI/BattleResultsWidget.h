@@ -25,8 +25,9 @@ public:
 		const FVictorySummary& InSummary,
 		const UCampaignDefinition* InCampaignDef,
 		bool bInHasNextEncounter,
-		int32 InSelectedButton = 0);
-	void ShowCampaignDefeat(int32 InSelectedButton = 0);
+		int32 InSelectedButton = 0,
+		bool bInReturnToField = false);
+	void ShowCampaignDefeat(int32 InSelectedButton = 0, bool bInReturnToField = false);
 
 	void MoveSelection(int32 Delta);
 	bool SelectButtonIndex(int32 ButtonIndex);

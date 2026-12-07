@@ -145,7 +145,28 @@ const TArray<const TCHAR*>& BattleText::AllKeys()
 		TEXT("Hint_Strike"),
 		TEXT("Hint_Options"),
 		TEXT("Hint_Navigate"),
-		TEXT("Hint_SkipCinematic")
+		TEXT("Hint_SkipCinematic"),
+		TEXT("Field_Zone_Forecourt"),
+		TEXT("Field_Zone_OuterSteps"),
+		TEXT("Field_Zone_Colonnade"),
+		TEXT("Field_Zone_InnerDais"),
+		TEXT("Field_ControlsHint"),
+		TEXT("Field_Threat_Safe"),
+		TEXT("Field_Threat_Low"),
+		TEXT("Field_Threat_Rising"),
+		TEXT("Field_Threat_Imminent"),
+		TEXT("Field_Prompt_Shrine"),
+		TEXT("Field_Prompt_Reliquary"),
+		TEXT("Field_Prompt_Guardian"),
+		TEXT("Field_Prompt_GuardianLocked"),
+		TEXT("Field_Toast_ShrineRested"),
+		TEXT("Field_Toast_ReliquaryOpened"),
+		TEXT("Field_Toast_PouchFull"),
+		TEXT("Field_Toast_EncounterEngage"),
+		TEXT("Field_Toast_GuardianLocked"),
+		TEXT("Victory_ReturnField"),
+		TEXT("Defeat_ReturnShrine"),
+		TEXT("Options_RetreatField")
 	};
 	return Keys;
 }

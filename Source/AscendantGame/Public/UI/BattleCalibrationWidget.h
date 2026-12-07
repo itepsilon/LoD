@@ -33,6 +33,7 @@ public:
 	int32 GetSelectedPostRunButton() const { return SelectedPostRunButton; }
 
 	FOnCalibrationPulseCrossed OnPulseCrossed;
+	FSimpleDelegate OnApplyClicked;
 
 protected:
 	virtual void NativeOnInitialized() override;
