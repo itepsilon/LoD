@@ -143,7 +143,7 @@ Out of the box, all 6 prologue combatants use articulated 21-bone starter rigs (
 ## Sequencer Ascension Cinematics, Nanite Sanctum & 1-Click Asset Swapping (`LS_Ascend_*` & `DA_Arena_AstralSanctum`)
 
 - **Per-Hero 3-Shot Sequencer Ascension Cinematics (`UBattleCinematicPlayer` / `FBattleCinematicPlanner`):**
-  - `/Game/Cinematics/LS_Ascend_{Default,Rhen,Iselle,Brannoc}` are authored in Unreal **Sequencer** (`ULevelSequence` with a `UCineCameraActor` spawnable and 3 `UMovieSceneCameraCutSection` cuts over `2.60 s`).
+  - `/Game/Cinematics/LS_Ascend_{Default,Rhen,Iselle,Brannoc}` are authored in Unreal **Sequencer** (`ULevelSequence` with 3 `ACineCameraActor` spawnables and 3 `UMovieSceneCameraCutSection` cuts over `2.60 s`).
   - Camera tracks are authored relative to the ascending hero's battle slot via `TransformOrigin` (`bOverrideInstanceData = true`), so a single sequence frames any party slot (`[0, 1, 2]`) cleanly without duplicating hero-slot variants.
   - Open any `LS_Ascend_*` asset in Unreal **Sequencer** to adjust camera keyframes, focal lengths, or cuts directly, or assign custom `ULevelSequence` assets on any hero DataAsset (`Content/Battle/Heroes/DA_Hero_*` → **Ascension → Ascend Sequence Override**) and fallback theme (`Content/Battle/Juice/DA_Juice_Default` → **Cinematics → Default Ascend Sequence**).
 - **Nanite Shattered Astral Sanctum & Lumen Lighting (`DA_Arena_AstralSanctum` / `UBattleArenaTheme`):**

@@ -684,10 +684,12 @@ def import_arena_mesh(
     full_path = f"{dest_dir}/{mesh_name}"
     stamp_path = f"{glb_path}.sha256"
     digest = sha256_file(glb_path)
+    slot_names = ",".join(m.get_name() for m in slot_materials)
+    stamp_value = f"{digest}:{slot_names}"
 
     if os.path.isfile(stamp_path) and ASSET_SUBSYSTEM.does_asset_exist(full_path):
         with open(stamp_path, "r", encoding="utf-8") as f:
-            if f.read().strip() == digest:
+            if f.read().strip() == stamp_value:
                 existing = ASSET_SUBSYSTEM.load_asset(full_path)
                 if isinstance(existing, unreal.StaticMesh):
                     return existing
@@ -715,7 +717,7 @@ def import_arena_mesh(
 
     save_asset_checked(arena_mesh, full_path)
     with open(stamp_path, "w", encoding="utf-8") as f:
-        f.write(digest)
+        f.write(stamp_value)
     return arena_mesh
 
 

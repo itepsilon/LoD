@@ -34,6 +34,7 @@ public:
 	void Shutdown();
 
 	bool IsCinematicActive() const { return bCinematicActive; }
+	bool IsHoldingPresentation() const { return bCinematicActive || ActiveHoldId != INDEX_NONE; }
 	ULevelSequence* GetActiveSequence() const { return ActiveSequence.Get(); }
 	FTransform GetActiveTransformOrigin() const { return ActiveTransformOrigin; }
 	int32 GetPreloadedSequenceCount() const { return PreloadedSequences.Num(); }

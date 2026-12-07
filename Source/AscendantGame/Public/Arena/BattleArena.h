@@ -30,10 +30,11 @@ public:
 	FVector GetCenter() const;
 
 	void SetArenaTheme(UBattleArenaTheme* InTheme);
-	void SetAscensionMood(bool bInActive, const FLinearColor& InAccentColor);
+	void SetAscensionMood(bool bInAscended, const FLinearColor& InAccentColor, bool bInSnap = false);
 
 	bool IsUsingArenaTheme() const { return bUsingArenaTheme; }
 	float GetAscensionMoodAlpha() const { return AscensionMoodAlpha; }
+	const FLinearColor& GetAscensionAccentColor() const { return AscensionAccentColor; }
 	int32 GetColumnInstanceCount() const;
 	int32 GetBrazierLightCount() const;
 

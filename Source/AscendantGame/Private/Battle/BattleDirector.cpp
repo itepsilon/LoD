@@ -90,6 +90,7 @@ bool ABattleDirector::StartBattleInternal(bool bForceFreshSeed)
 
 	EnsureFlowBound();
 	bPendingCounterAnimRetaliation = false;
+	LastAscendedCombatantIndex = INDEX_NONE;
 	PendingHolds.Reset();
 	PendingStrikeReturn.Reset();
 	Flow.SetPacing(Pacing);
@@ -114,7 +115,7 @@ bool ABattleDirector::StartBattleInternal(bool bForceFreshSeed)
 	if (Arena)
 	{
 		Arena->SetArenaTheme(Encounter->ResolveArenaTheme());
-		Arena->SetAscensionMood(false, FLinearColor::White);
+		Arena->SetAscensionMood(false, FLinearColor::White, /*bInSnap=*/true);
 	}
 
 	SpawnCombatantActors();
@@ -378,6 +379,11 @@ void ABattleDirector::ReleasePresentationHold(int32 HoldId)
 	Flow.ReleaseHold(HoldId);
 }
 
+void ABattleDirector::NotifyAscendPresentationFinished()
+{
+	Flow.SkipCurrentEventDuration(EBattleEventType::Ascended);
+}
+
 void ABattleDirector::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -507,6 +513,7 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 					GetOpposingSideCenterLocation(SourceActor->GetSide()));
 			}
 		}
+		RefreshArenaAscensionMood();
 		break;
 
 	case EBattleEventType::EnemyActionChosen:
@@ -669,6 +676,7 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 		break;
 
 	case EBattleEventType::Ascended:
+		LastAscendedCombatantIndex = Event.Source;
 		if (SourceActor)
 		{
 			SourceActor->SetAscended(true);
@@ -811,12 +819,43 @@ void ABattleDirector::RefreshArenaAscensionMood()
 	}
 
 	const FBattleSimulation& Sim = GetSimulation();
+	const bool bAscendPresentationActive = IsCinematicActive() || (CinematicPlayer != nullptr && CinematicPlayer->IsHoldingPresentation());
+	if (bAscendPresentationActive && CombatantActors.IsValidIndex(LastAscendedCombatantIndex) && CombatantActors[LastAscendedCombatantIndex])
+	{
+		Arena->SetAscensionMood(true, CombatantActors[LastAscendedCombatantIndex]->GetBaseTint());
+		return;
+	}
+
+	auto IsLivingAscendedPartyIndex = [&Sim](int32 Index) -> bool
+	{
+		if (Index < 0 || Index >= Sim.NumCombatants())
+		{
+			return false;
+		}
+		const FCombatantState& State = Sim.GetCombatant(Index);
+		return State.Setup.Side == EBattleSide::Party && State.IsAlive() && State.IsAscended();
+	};
+
 	if (Sim.GetPhase() != EBattlePhase::NotStarted)
 	{
+		const int32 ActiveIdx = Sim.GetActiveCombatant();
+		if (IsLivingAscendedPartyIndex(ActiveIdx))
+		{
+			const ABattleCombatantActor* ActiveActor = GetCombatantActor(ActiveIdx);
+			Arena->SetAscensionMood(true, ActiveActor ? ActiveActor->GetBaseTint() : FLinearColor::White);
+			return;
+		}
+
+		if (IsLivingAscendedPartyIndex(LastAscendedCombatantIndex))
+		{
+			const ABattleCombatantActor* LastActor = GetCombatantActor(LastAscendedCombatantIndex);
+			Arena->SetAscensionMood(true, LastActor ? LastActor->GetBaseTint() : FLinearColor::White);
+			return;
+		}
+
 		for (int32 Idx = 0; Idx < Sim.NumCombatants(); ++Idx)
 		{
-			const FCombatantState& State = Sim.GetCombatant(Idx);
-			if (State.Setup.Side == EBattleSide::Party && State.IsAlive() && State.IsAscended())
+			if (IsLivingAscendedPartyIndex(Idx))
 			{
 				const ABattleCombatantActor* Actor = GetCombatantActor(Idx);
 				Arena->SetAscensionMood(true, Actor ? Actor->GetBaseTint() : FLinearColor::White);

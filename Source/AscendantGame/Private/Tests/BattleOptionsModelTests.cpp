@@ -914,12 +914,18 @@ void FBattleOptionsModelSpec::Define()
 			PC->OnOptions();
 			TestTrue(TEXT("MenuConfirm cue fired on opening Options"), Audio->GetTriggeredCueCount(EBattleSoundCue::MenuConfirm) >= 1);
 
-			// Navigate down 4 rows -> MusicVolume (index 4)
-			PC->OnNavigate(0, 4);
+			// Navigate down 3 rows -> AscendCinematics (index 3) and cycle Full -> Short
+			PC->OnNavigate(0, 3);
+			TestEqual(TEXT("Selected row is AscendCinematics"), PC->GetOptionsModel().GetSelectedRow(), EBattleOptionRow::AscendCinematics);
+			PC->OnNavigate(1, 0);
+			TestEqual(TEXT("Cycled AscendCinematics to Short"), PC->GetOptionsModel().GetAscendCinematicMode(), EAscendCinematicMode::Short);
+
+			// Navigate down 1 row -> MusicVolume (index 4)
+			PC->OnNavigate(0, 1);
 			TestEqual(TEXT("Selected row is MusicVolume"), PC->GetOptionsModel().GetSelectedRow(), EBattleOptionRow::MusicVolume);
 			PC->OnNavigate(-1, 0); // 70 -> 65 live
 			TestEqual(TEXT("Live MusicVolume updated on AudioPlayer before close"), Audio->GetMusicVolumePercent(), 65);
-			TestTrue(TEXT("MenuNavigate cue fired"), Audio->GetTriggeredCueCount(EBattleSoundCue::MenuNavigate) >= 2);
+			TestTrue(TEXT("MenuNavigate cue fired"), Audio->GetTriggeredCueCount(EBattleSoundCue::MenuNavigate) >= 3);
 
 			// Navigate down 1 row -> SfxVolume (index 5)
 			PC->OnNavigate(0, 1);
@@ -943,6 +949,7 @@ void FBattleOptionsModelSpec::Define()
 			PC->HandleBack();
 			if (const UAscendantUserSettings* Saved = UAscendantUserSettings::Get())
 			{
+				TestEqual(TEXT("Saved AscendCinematicMode Short"), Saved->GetAscendCinematicMode(), EAscendCinematicMode::Short);
 				TestEqual(TEXT("Saved MusicVolumePercent 65"), Saved->GetMusicVolumePercent(), 65);
 				TestEqual(TEXT("Saved SfxVolumePercent 90"), Saved->GetSfxVolumePercent(), 90);
 			}

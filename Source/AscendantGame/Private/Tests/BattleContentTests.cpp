@@ -364,7 +364,8 @@ void FBattleContentSpec::Define()
 			TestEqual(FString::Printf(TEXT("Hero %d uses weapon_r socket"), HeroIdx), Hero->Visual.WeaponSocketName, FName(TEXT("weapon_r")));
 		}
 
-		if (Encounter->Party.Num() == 3 && Encounter->Party[0] && Encounter->Party[1] && Encounter->Party[2])
+		if (TestEqual(TEXT("Prologue has 3 party members"), Encounter->Party.Num(), 3)
+			&& Encounter->Party[0] && Encounter->Party[1] && Encounter->Party[2])
 		{
 			TestEqual(TEXT("Party[0] is Rhen"), Encounter->Party[0]->CombatantId, FName(TEXT("Rhen")));
 			TestEqual(TEXT("Rhen equips Broadblade"), Encounter->Party[0]->Visual.ResolveWeaponMesh(), const_cast<UStaticMesh*>(Broadblade));
@@ -374,7 +375,8 @@ void FBattleContentSpec::Define()
 			TestEqual(TEXT("Brannoc equips Warhammer"), Encounter->Party[2]->Visual.ResolveWeaponMesh(), const_cast<UStaticMesh*>(Warhammer));
 		}
 
-		if (Encounter->Enemies.Num() == 3 && Encounter->Enemies[0] && Encounter->Enemies[1] && Encounter->Enemies[2])
+		if (TestEqual(TEXT("Prologue has 3 enemies"), Encounter->Enemies.Num(), 3)
+			&& Encounter->Enemies[0] && Encounter->Enemies[1] && Encounter->Enemies[2])
 		{
 			TestEqual(TEXT("Husk Sentry uses Humanoid anim set"), Encounter->Enemies[0]->Visual.ResolveAnimSet(), const_cast<UCombatantAnimSet*>(HumanoidSet));
 			TestEqual(TEXT("Ironhide Brute uses Brute anim set"), Encounter->Enemies[1]->Visual.ResolveAnimSet(), const_cast<UCombatantAnimSet*>(BruteSet));
@@ -468,7 +470,8 @@ void FBattleContentSpec::Define()
 		}
 
 		TestEqual(TEXT("JuiceTheme links LS_Ascend_Default"), JuiceTheme->ResolveDefaultAscendSequence(), LoadedSeqs[0]);
-		if (Encounter->Party.Num() == 3 && Encounter->Party[0] && Encounter->Party[1] && Encounter->Party[2])
+		if (TestEqual(TEXT("Prologue has 3 party members for Ascend sequences"), Encounter->Party.Num(), 3)
+			&& Encounter->Party[0] && Encounter->Party[1] && Encounter->Party[2])
 		{
 			TestEqual(TEXT("Rhen links LS_Ascend_Rhen"), Encounter->Party[0]->ResolveAscendSequence(), LoadedSeqs[1]);
 			TestEqual(TEXT("Iselle links LS_Ascend_Iselle"), Encounter->Party[1]->ResolveAscendSequence(), LoadedSeqs[2]);

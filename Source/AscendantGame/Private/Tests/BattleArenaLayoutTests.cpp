@@ -1,5 +1,4 @@
 #include "Arena/BattleArenaLayout.h"
-#include "Arena/BattleFormation.h"
 #include "Misc/AutomationTest.h"
 #include "AscendantGameTestFlags.h"
 

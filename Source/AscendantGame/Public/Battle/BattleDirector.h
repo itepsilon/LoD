@@ -80,6 +80,7 @@ public:
 	FText GetCombatantName(int32 CombatantIndex) const;
 	int32 AcquirePresentationHold();
 	void ReleasePresentationHold(int32 HoldId);
+	void NotifyAscendPresentationFinished();
 
 	FOnBattlePresentEvent OnPresentEvent;
 	FOnBattleFlowStateChanged OnFlowStateChanged;
@@ -121,6 +122,7 @@ private:
 	bool bFlowBound = false;
 	bool bPendingCounterAnimRetaliation = false;
 	int32 LastSeed = 0;
+	int32 LastAscendedCombatantIndex = INDEX_NONE;
 	TFunction<double()> TimeSource;
 
 	UPROPERTY(Transient)

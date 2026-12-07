@@ -58,19 +58,15 @@ class ArchMeshBuilder:
         uv_scale: float = 0.005,
     ) -> None:
         pts = [ue_cm_to_gltf_m(v) for v in verts_ue]
-        norm = ue_dir_to_gltf(outward_dir_ue)
-        base = len(self.positions)
+        hint_norm = ue_dir_to_gltf(outward_dir_ue)
         ax, ay, az = abs(outward_dir_ue[0]), abs(outward_dir_ue[1]), abs(outward_dir_ue[2])
-        for v_ue, pt in zip(verts_ue, pts):
-            self.positions.append(pt)
-            self.normals.append(norm)
+
+        def calc_uv(v_ue: tuple[float, float, float]) -> tuple[float, float]:
             if az >= ax and az >= ay:
-                u, v = v_ue[0] * uv_scale, v_ue[1] * uv_scale
-            elif ax >= ay:
-                u, v = v_ue[1] * uv_scale, v_ue[2] * uv_scale
-            else:
-                u, v = v_ue[0] * uv_scale, v_ue[2] * uv_scale
-            self.uvs.append((u, v))
+                return (v_ue[0] * uv_scale, v_ue[1] * uv_scale)
+            if ax >= ay:
+                return (v_ue[1] * uv_scale, v_ue[2] * uv_scale)
+            return (v_ue[0] * uv_scale, v_ue[2] * uv_scale)
 
         tris = [(0, 1, 2)] if len(pts) == 3 else [(0, 1, 2), (0, 2, 3)]
         for a, b, c in tris:
@@ -80,9 +76,17 @@ class ArchMeshBuilder:
             cx = e1[1] * e2[2] - e1[2] * e2[1]
             cy = e1[2] * e2[0] - e1[0] * e2[2]
             cz = e1[0] * e2[1] - e1[1] * e2[0]
-            if cx * norm[0] + cy * norm[1] + cz * norm[2] < 0.0:
+            if cx * hint_norm[0] + cy * hint_norm[1] + cz * hint_norm[2] < 0.0:
                 b, c = c, b
-            self.indices.extend([base + a, base + b, base + c])
+                cx, cy, cz = -cx, -cy, -cz
+            mag = math.sqrt(cx * cx + cy * cy + cz * cz)
+            tri_norm = hint_norm if mag < 1e-12 else (cx / mag, cy / mag, cz / mag)
+            base = len(self.positions)
+            for idx in (a, b, c):
+                self.positions.append(pts[idx])
+                self.normals.append(tri_norm)
+                self.uvs.append(calc_uv(verts_ue[idx]))
+            self.indices.extend([base, base + 1, base + 2])
 
     def add_tapered_box_ue(
         self,
@@ -292,25 +296,25 @@ def build_dais() -> list[tuple[str, ArchMeshBuilder]]:
     """Stepped 16-sided sanctum fighting dais with exact Z = 0.0 top deck and 3 descending stone tiers."""
     stone = ArchMeshBuilder()
     phase = math.pi / 16.0
-    stone.add_prism_frustum_ue(16, -24.0, 0.0, 1225.0, 1190.0, phase_rad=phase, cap_bottom=False, cap_top=True)
-    stone.add_prism_frustum_ue(16, -54.0, -24.0, 1320.0, 1290.0, phase_rad=phase, cap_bottom=False, cap_top=True)
-    stone.add_prism_frustum_ue(16, -86.0, -54.0, 1425.0, 1395.0, phase_rad=phase, cap_bottom=True, cap_top=True)
+    stone.add_prism_frustum_ue(16, -24.0, 0.0, 1455.0, 1425.0, phase_rad=phase, cap_bottom=False, cap_top=True)
+    stone.add_prism_frustum_ue(16, -54.0, -24.0, 1545.0, 1515.0, phase_rad=phase, cap_bottom=False, cap_top=True)
+    stone.add_prism_frustum_ue(16, -86.0, -54.0, 1635.0, 1605.0, phase_rad=phase, cap_bottom=True, cap_top=True)
     return [("M_Arena_Stone", stone)]
 
 
 def build_rune_ring() -> list[tuple[str, ArchMeshBuilder]]:
-    """Concentric inlaid astrolabe rune rings + 8 cardinal pointer wedges."""
+    """Concentric inlaid astrolabe rune rings + 8 cardinal pointer wedges (embedded -0.6 cm so Z=+0.5 sits flush)."""
     rune = ArchMeshBuilder()
-    rune.add_annulus_ring_ue(48, 0.0, 1.4, 620.0, 652.0)
-    rune.add_annulus_ring_ue(48, 0.0, 1.4, 848.0, 882.0)
-    rune.add_annulus_ring_ue(32, 0.0, 1.2, 240.0, 266.0)
+    rune.add_annulus_ring_ue(48, -0.6, 1.4, 620.0, 652.0)
+    rune.add_annulus_ring_ue(48, -0.6, 1.4, 848.0, 882.0)
+    rune.add_annulus_ring_ue(32, -0.6, 1.2, 240.0, 266.0)
     for k in range(8):
         ang = (2.0 * math.pi * k) / 8.0
         c, s = math.cos(ang), math.sin(ang)
         tx, ty = -s, c
         r0, r1 = 656.0, 844.0
         hw0, hw1 = 18.0, 7.0
-        z0, z1 = 0.0, 1.6
+        z0, z1 = -0.6, 1.6
         b0 = (c * r0 - tx * hw0, s * r0 - ty * hw0, z0)
         b1 = (c * r1 - tx * hw1, s * r1 - ty * hw1, z0)
         b2 = (c * r1 + tx * hw1, s * r1 + ty * hw1, z0)
@@ -402,6 +406,10 @@ def build_brazier() -> list[tuple[str, ArchMeshBuilder]]:
     return [("M_Arena_Stone", stone), ("M_Arena_RuneEmissive", ember)]
 
 
+def _monolith_shaft_radius_at_z(z: float) -> float:
+    return 58.0 + (48.0 - 58.0) * ((z - (-110.0)) / 215.0)
+
+
 def build_monolith() -> list[tuple[str, ArchMeshBuilder]]:
     """Levitating faceted crystal-stone obelisk shard (360 cm tall, slot 0) + inlaid rune strip (slot 1)."""
     stone = ArchMeshBuilder()
@@ -412,7 +420,8 @@ def build_monolith() -> list[tuple[str, ArchMeshBuilder]]:
     rune = ArchMeshBuilder()
     for sign in (-1.0, 1.0):
         for cz in (-75.0, -10.0, 55.0):
-            rune.add_tapered_box_ue((sign * 51.0, 0.0, cz), 42.0, 4.5, 11.0, 3.5, 7.0)
+            cx = sign * (_monolith_shaft_radius_at_z(cz + 21.0) + 1.5)
+            rune.add_tapered_box_ue((cx, 0.0, cz), 42.0, 4.5, 11.0, 3.5, 7.0)
     return [("M_Arena_Stone", stone), ("M_Arena_RuneEmissive", rune)]
 
 

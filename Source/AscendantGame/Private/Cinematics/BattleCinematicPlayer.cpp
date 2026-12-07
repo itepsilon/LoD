@@ -121,6 +121,10 @@ bool UBattleCinematicPlayer::StartAscendCinematic(
 			bCinematicActive = false;
 			// Non-sequence fallback hold ticks down via ExpectedDurationSeconds without entering letterbox/skip state.
 		}
+		else
+		{
+			InDirector.NotifyAscendPresentationFinished();
+		}
 		return false;
 	}
 
@@ -223,7 +227,7 @@ void UBattleCinematicPlayer::FinishCinematicInternal(bool bRestoreViewTarget)
 	const bool bWasActive = bCinematicActive;
 	bCinematicActive = false;
 
-	if (ActiveSequencePlayer)
+	if (IsValid(ActiveSequencePlayer))
 	{
 		ActiveSequencePlayer->OnNativeFinished.Unbind();
 		if (ActiveSequencePlayer->IsPlaying())
@@ -231,8 +235,8 @@ void UBattleCinematicPlayer::FinishCinematicInternal(bool bRestoreViewTarget)
 			ActiveSequencePlayer->Stop();
 		}
 		ActiveSequencePlayer->RestoreState();
-		ActiveSequencePlayer = nullptr;
 	}
+	ActiveSequencePlayer = nullptr;
 
 	if (IsValid(ActiveSequenceActor))
 	{
@@ -266,6 +270,7 @@ void UBattleCinematicPlayer::FinishCinematicInternal(bool bRestoreViewTarget)
 		if (Director)
 		{
 			Director->ReleasePresentationHold(HoldToRelease);
+			Director->NotifyAscendPresentationFinished();
 		}
 	}
 

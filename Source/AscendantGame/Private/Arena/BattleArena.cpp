@@ -241,6 +241,7 @@ void ABattleArena::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	MoodClockSeconds += static_cast<double>(DeltaSeconds);
+	const float PrevAlpha = AscensionMoodAlpha;
 	const float TargetAlpha = bAscensionMoodActive ? 1.0f : 0.0f;
 	if (DeltaSeconds > 0.0f && !FMath::IsNearlyEqual(AscensionMoodAlpha, TargetAlpha, KINDA_SMALL_NUMBER))
 	{
@@ -256,7 +257,10 @@ void ABattleArena::Tick(float DeltaSeconds)
 		AscensionMoodAlpha = TargetAlpha;
 	}
 
-	ApplyMoodVisuals();
+	if (!FMath::IsNearlyEqual(PrevAlpha, AscensionMoodAlpha, 1e-5f))
+	{
+		ApplyMoodVisuals();
+	}
 
 	if (!bUsingArenaTheme)
 	{
@@ -460,7 +464,7 @@ void ABattleArena::SetArenaTheme(UBattleArenaTheme* InTheme)
 
 	PopulateThemedInstances(ColumnsHISM, InTheme->ResolveColumnMesh(), CachedPlacement.ColumnTransforms, StoneMID, TrimMID);
 	PopulateThemedInstances(BrokenArchesHISM, InTheme->ResolveBrokenArchMesh(), CachedPlacement.BrokenArchTransforms, TrimMID, StoneMID);
-	PopulateThemedInstances(BalustradesHISM, InTheme->ResolveBalustradeMesh(), CachedPlacement.BalustradeTransforms, TrimMID, StoneMID);
+	PopulateThemedInstances(BalustradesHISM, InTheme->ResolveBalustradeMesh(), CachedPlacement.BalustradeTransforms, StoneMID, TrimMID);
 	PopulateThemedInstances(BraziersHISM, InTheme->ResolveBrazierMesh(), CachedPlacement.BrazierTransforms, StoneMID, BrazierEmberMID);
 	PopulateThemedInstances(MonolithsHISM, InTheme->ResolveMonolithMesh(), CachedPlacement.MonolithTransforms, StoneMID, MonolithRuneMID);
 
@@ -495,14 +499,27 @@ void ABattleArena::SetArenaTheme(UBattleArenaTheme* InTheme)
 	ApplyMoodVisuals();
 }
 
-void ABattleArena::SetAscensionMood(bool bInActive, const FLinearColor& InAccentColor)
+void ABattleArena::SetAscensionMood(bool bInAscended, const FLinearColor& InAccentColor, bool bInSnap)
 {
-	bAscensionMoodActive = bInActive;
-	if (bInActive)
+	const bool bPrevActive = bAscensionMoodActive;
+	const float PrevAlpha = AscensionMoodAlpha;
+	const FLinearColor PrevAccent = AscensionAccentColor;
+
+	bAscensionMoodActive = bInAscended;
+	if (bInAscended)
 	{
 		AscensionAccentColor = InAccentColor;
 	}
-	ApplyMoodVisuals();
+	if (bInSnap)
+	{
+		AscensionMoodAlpha = bInAscended ? 1.0f : 0.0f;
+	}
+
+	const bool bAccentChanged = bInAscended && !PrevAccent.Equals(AscensionAccentColor, 1e-4f);
+	if (bInSnap || bPrevActive != bAscensionMoodActive || !FMath::IsNearlyEqual(PrevAlpha, AscensionMoodAlpha, 1e-5f) || bAccentChanged)
+	{
+		ApplyMoodVisuals();
+	}
 }
 
 int32 ABattleArena::GetColumnInstanceCount() const

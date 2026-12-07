@@ -73,6 +73,9 @@ void FAscendantUserSettingsSpec::Define()
 		Settings->SetAudioBeatGuideEnabled(false);
 		TestFalse(TEXT("AudioBeatGuide toggled off"), Settings->IsAudioBeatGuideEnabled());
 
+		Settings->SetAscendCinematicMode(static_cast<EAscendCinematicMode>(99));
+		TestEqual(TEXT("Invalid AscendCinematicMode sanitized to Full"), Settings->GetAscendCinematicMode(), EAscendCinematicMode::Full);
+
 		Settings->SetAscendCinematicMode(EAscendCinematicMode::Short);
 		TestEqual(TEXT("AscendCinematicMode set to Short"), Settings->GetAscendCinematicMode(), EAscendCinematicMode::Short);
 

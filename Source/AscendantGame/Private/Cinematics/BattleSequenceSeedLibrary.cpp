@@ -176,7 +176,8 @@ bool UBattleSequenceSeedLibrary::PopulateAscendLevelSequence(ULevelSequence* InS
 			MakeUniqueObjectName(GetTransientPackage(), ACineCameraActor::StaticClass(), FName(Shot.Name)));
 		if (UCineCameraComponent* CineComp = TemplateCam->GetCineCameraComponent())
 		{
-			CineComp->CurrentFocalLength = Shot.FocalLengthMm;
+			CineComp->bConstrainAspectRatio = false;
+			CineComp->SetCurrentFocalLength(Shot.FocalLengthMm);
 			CineComp->FocusSettings.FocusMethod = ECameraFocusMethod::Disable;
 		}
 
@@ -371,7 +372,10 @@ bool UBattleSequenceSeedLibrary::EvaluateShotCameraTransform(
 	double Values[6] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
 	for (int32 Idx = 0; Idx < 6; ++Idx)
 	{
-		Channels[Idx]->Evaluate(EvalTime, Values[Idx]);
+		if (!Channels[Idx]->Evaluate(EvalTime, Values[Idx]))
+		{
+			return false;
+		}
 	}
 
 	const FVector Pos(Values[0], Values[1], Values[2]);
