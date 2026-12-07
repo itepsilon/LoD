@@ -118,12 +118,30 @@ void UBattleOptionsWidget::HandleRowClicked(int32 RowIndex)
 	OnIndexClicked.Broadcast(RowIndex);
 }
 
+namespace
+{
+	const TCHAR* FormatCinematicModeKey(EAscendCinematicMode Mode)
+	{
+		switch (Mode)
+		{
+		case EAscendCinematicMode::Short:
+			return TEXT("Options_CineShort");
+		case EAscendCinematicMode::Off:
+			return TEXT("Options_CineOff");
+		case EAscendCinematicMode::Full:
+		default:
+			return TEXT("Options_CineFull");
+		}
+	}
+}
+
 void UBattleOptionsWidget::ShowModel(const FBattleOptionsModel& Model)
 {
 	const TCHAR* RowKeys[NumOptionRows] = {
 		TEXT("Options_TimingAssist"),
 		TEXT("Options_AutoStrike"),
 		TEXT("Options_AudioBeatGuide"),
+		TEXT("Options_AscendCinematics"),
 		TEXT("Options_MusicVolume"),
 		TEXT("Options_SfxVolume"),
 		TEXT("Options_Latency"),
@@ -135,6 +153,7 @@ void UBattleOptionsWidget::ShowModel(const FBattleOptionsModel& Model)
 		BattleText::Get(Model.IsTimingAssistEnabled() ? TEXT("Options_On") : TEXT("Options_Off")),
 		BattleText::Get(Model.IsAutoStrikeEnabled() ? TEXT("Options_On") : TEXT("Options_Off")),
 		BattleText::Get(Model.IsAudioBeatGuideEnabled() ? TEXT("Options_On") : TEXT("Options_Off")),
+		BattleText::Get(FormatCinematicModeKey(Model.GetAscendCinematicMode())),
 		BattleText::Format(TEXT("Options_PercentValue"), { FText::AsNumber(Model.GetMusicVolumePercent()) }),
 		BattleText::Format(TEXT("Options_PercentValue"), { FText::AsNumber(Model.GetSfxVolumePercent()) }),
 		BattleText::Format(TEXT("Options_LatencyValue"), { FText::AsNumber(FMath::RoundToInt(Model.GetLatencyOffsetMs())) }),

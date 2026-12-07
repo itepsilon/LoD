@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "LevelSequence.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
 #include "UObject/SoftObjectPtr.h"
@@ -102,6 +103,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX")
 	TMap<EBattleVfxCue, TSoftObjectPtr<UNiagaraSystem>> Effects;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cinematics")
+	TSoftObjectPtr<ULevelSequence> DefaultAscendSequence;
+
 	UFUNCTION(BlueprintCallable, Category="Juice")
 	void SetSound(EBattleSoundCue InCue, USoundBase* InSound);
 
@@ -111,11 +115,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Juice")
 	void SetEffect(EBattleVfxCue InCue, UNiagaraSystem* InEffect);
 
+	UFUNCTION(BlueprintCallable, Category="Juice")
+	void SetDefaultAscendSequence(ULevelSequence* InSequence);
+
 	USoundBase* ResolveSound(EBattleSoundCue InCue) const;
 	USoundBase* ResolveMusicBase() const;
 	USoundBase* ResolveMusicStrike() const;
 	USoundBase* ResolveMusicAscended() const;
 	UNiagaraSystem* ResolveEffect(EBattleVfxCue InCue) const;
+	ULevelSequence* ResolveDefaultAscendSequence() const;
 
 	/** Warms all non-null soft references into memory at battle startup so strike cues never stall on I/O. */
 	void PreloadAll() const;

@@ -6,8 +6,10 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "UObject/SoftObjectPtr.h"
+#include "Data/BattleArenaTheme.h"
 #include "Data/BattleJuiceTheme.h"
 #include "Data/CombatantAnimSet.h"
+#include "LevelSequence.h"
 #include "BattleTypes.h"
 #include "BattleDefinitions.generated.h"
 
@@ -178,6 +180,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ascension")
 	FAscendedStrikeSpec AscendedStrike;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ascension")
+	TSoftObjectPtr<ULevelSequence> AscendSequenceOverride;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
 	FCombatantVisualSpec Visual;
 
@@ -185,6 +190,11 @@ public:
 	FCombatantJuiceOverrides JuiceOverrides;
 
 	const UChainStrikeDefinition* GetEquippedChainStrike() const;
+
+	UFUNCTION(BlueprintCallable, Category="Ascension")
+	void SetAscendSequenceOverride(ULevelSequence* InSequence);
+
+	ULevelSequence* ResolveAscendSequence() const;
 
 	UFUNCTION(BlueprintCallable, Category="Visual")
 	void SetVisualAnimSet(UCombatantAnimSet* InAnimSet);
@@ -282,10 +292,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Presentation")
 	TSoftObjectPtr<UBattleJuiceTheme> JuiceTheme;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Presentation")
+	TSoftObjectPtr<UBattleArenaTheme> ArenaTheme;
+
 	UFUNCTION(BlueprintCallable, Category="Presentation")
 	void SetJuiceTheme(UBattleJuiceTheme* InTheme);
 
 	UBattleJuiceTheme* ResolveJuiceTheme() const;
+
+	UFUNCTION(BlueprintCallable, Category="Presentation")
+	void SetArenaTheme(UBattleArenaTheme* InArenaTheme);
+
+	UBattleArenaTheme* ResolveArenaTheme() const;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;

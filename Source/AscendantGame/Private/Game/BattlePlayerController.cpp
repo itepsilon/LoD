@@ -361,6 +361,7 @@ void ABattlePlayerController::OpenOptionsModal()
 	bool bInitialAssist = false;
 	bool bInitialAuto = false;
 	bool bInitialAudioBeatGuide = true;
+	EAscendCinematicMode InitialAscendCinematicMode = EAscendCinematicMode::Full;
 	int32 InitialMusicVolumePercent = UAscendantUserSettings::DefaultMusicVolumePercent;
 	int32 InitialSfxVolumePercent = UAscendantUserSettings::DefaultSfxVolumePercent;
 
@@ -370,6 +371,7 @@ void ABattlePlayerController::OpenOptionsModal()
 		bInitialAssist = UserSettings->IsTimingAssistEnabled();
 		bInitialAuto = UserSettings->IsAutoStrikeEnabled();
 		bInitialAudioBeatGuide = UserSettings->IsAudioBeatGuideEnabled();
+		InitialAscendCinematicMode = UserSettings->GetAscendCinematicMode();
 		InitialMusicVolumePercent = UserSettings->GetMusicVolumePercent();
 		InitialSfxVolumePercent = UserSettings->GetSfxVolumePercent();
 	}
@@ -393,7 +395,8 @@ void ABattlePlayerController::OpenOptionsModal()
 		bInitialAuto,
 		bInitialAudioBeatGuide,
 		InitialMusicVolumePercent,
-		InitialSfxVolumePercent);
+		InitialSfxVolumePercent,
+		InitialAscendCinematicMode);
 	ActiveModal = EActiveModal::Options;
 	OnMenuChanged();
 	if (HUDWidget)
@@ -413,6 +416,7 @@ void ABattlePlayerController::CloseOptionsAndApply()
 		UserSettings->SetTimingAssistEnabled(OptionsModel.IsTimingAssistEnabled());
 		UserSettings->SetAutoStrikeEnabled(OptionsModel.IsAutoStrikeEnabled());
 		UserSettings->SetAudioBeatGuideEnabled(OptionsModel.IsAudioBeatGuideEnabled());
+		UserSettings->SetAscendCinematicMode(OptionsModel.GetAscendCinematicMode());
 		UserSettings->SetMusicVolumePercent(OptionsModel.GetMusicVolumePercent());
 		UserSettings->SetSfxVolumePercent(OptionsModel.GetSfxVolumePercent());
 		if (OptionsModel.IsDirty())
@@ -577,7 +581,8 @@ void ABattlePlayerController::HandleConfirm()
 		{
 			if (SelectedRow == EBattleOptionRow::TimingAssist
 				|| SelectedRow == EBattleOptionRow::AutoStrike
-				|| SelectedRow == EBattleOptionRow::AudioBeatGuide)
+				|| SelectedRow == EBattleOptionRow::AudioBeatGuide
+				|| SelectedRow == EBattleOptionRow::AscendCinematics)
 			{
 				PlayUISound(EBattleSoundCue::MenuConfirm);
 			}
@@ -750,6 +755,7 @@ void ABattlePlayerController::OnNavigate(int32 DeltaX, int32 DeltaY)
 			const bool bPrevAssist = OptionsModel.IsTimingAssistEnabled();
 			const bool bPrevAuto = OptionsModel.IsAutoStrikeEnabled();
 			const bool bPrevBeatGuide = OptionsModel.IsAudioBeatGuideEnabled();
+			const EAscendCinematicMode PrevCineMode = OptionsModel.GetAscendCinematicMode();
 			const int32 PrevMusic = OptionsModel.GetMusicVolumePercent();
 			const int32 PrevSfx = OptionsModel.GetSfxVolumePercent();
 			const float PrevLatency = OptionsModel.GetLatencyOffsetMs();
@@ -758,6 +764,7 @@ void ABattlePlayerController::OnNavigate(int32 DeltaX, int32 DeltaY)
 			bChanged = (OptionsModel.IsTimingAssistEnabled() != bPrevAssist)
 				|| (OptionsModel.IsAutoStrikeEnabled() != bPrevAuto)
 				|| (OptionsModel.IsAudioBeatGuideEnabled() != bPrevBeatGuide)
+				|| (OptionsModel.GetAscendCinematicMode() != PrevCineMode)
 				|| (OptionsModel.GetMusicVolumePercent() != PrevMusic)
 				|| (OptionsModel.GetSfxVolumePercent() != PrevSfx)
 				|| !FMath::IsNearlyEqual(OptionsModel.GetLatencyOffsetMs(), PrevLatency, 1e-3f);

@@ -15,6 +15,7 @@ void UAscendantUserSettings::SetToDefaults()
 	MusicVolumePercent = DefaultMusicVolumePercent;
 	SfxVolumePercent = DefaultSfxVolumePercent;
 	bAudioBeatGuide = true;
+	AscendCinematicMode = EAscendCinematicMode::Full;
 }
 
 float UAscendantUserSettings::GetInputLatencyOffsetMs() const
@@ -87,6 +88,16 @@ void UAscendantUserSettings::SetAudioBeatGuideEnabled(bool bInEnabled)
 	bAudioBeatGuide = bInEnabled;
 }
 
+EAscendCinematicMode UAscendantUserSettings::GetAscendCinematicMode() const
+{
+	return SanitizeAscendCinematicMode(AscendCinematicMode);
+}
+
+void UAscendantUserSettings::SetAscendCinematicMode(EAscendCinematicMode InMode)
+{
+	AscendCinematicMode = SanitizeAscendCinematicMode(InMode);
+}
+
 FBattleSettings UAscendantUserSettings::MakeBattleSettings(int32 InSeed) const
 {
 	return MakeBattleSettingsFrom(InputLatencyOffsetMs, bTimingAssist, bAutoStrike, InSeed);
@@ -121,4 +132,11 @@ float UAscendantUserSettings::SanitizeLatencyOffsetMs(float InMilliseconds)
 int32 UAscendantUserSettings::SanitizeVolumePercent(int32 InPercent)
 {
 	return FMath::Clamp(InPercent, 0, 100);
+}
+
+EAscendCinematicMode UAscendantUserSettings::SanitizeAscendCinematicMode(EAscendCinematicMode InMode)
+{
+	return (static_cast<uint8>(InMode) <= static_cast<uint8>(EAscendCinematicMode::Off))
+		? InMode
+		: EAscendCinematicMode::Full;
 }

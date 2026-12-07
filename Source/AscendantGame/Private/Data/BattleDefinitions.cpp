@@ -86,6 +86,16 @@ const UChainStrikeDefinition* UCombatantDefinition::GetEquippedChainStrike() con
 	return ChainStrikes.IsValidIndex(EquippedChainStrike) ? ChainStrikes[EquippedChainStrike].Get() : nullptr;
 }
 
+void UCombatantDefinition::SetAscendSequenceOverride(ULevelSequence* InSequence)
+{
+	AscendSequenceOverride = TSoftObjectPtr<ULevelSequence>(InSequence);
+}
+
+ULevelSequence* UCombatantDefinition::ResolveAscendSequence() const
+{
+	return AscendantAnimData::ResolveSoftAssetQuietly(AscendSequenceOverride);
+}
+
 void UCombatantDefinition::SetVisualAnimSet(UCombatantAnimSet* InAnimSet)
 {
 	Visual.AnimSet = TSoftObjectPtr<UCombatantAnimSet>(InAnimSet);
@@ -121,15 +131,17 @@ void UBattleEncounterDefinition::SetJuiceTheme(UBattleJuiceTheme* InTheme)
 
 UBattleJuiceTheme* UBattleEncounterDefinition::ResolveJuiceTheme() const
 {
-	if (JuiceTheme.IsNull())
-	{
-		return nullptr;
-	}
-	if (UBattleJuiceTheme* Existing = JuiceTheme.Get())
-	{
-		return Existing;
-	}
-	return JuiceTheme.LoadSynchronous();
+	return AscendantAnimData::ResolveSoftAssetQuietly(JuiceTheme);
+}
+
+void UBattleEncounterDefinition::SetArenaTheme(UBattleArenaTheme* InArenaTheme)
+{
+	ArenaTheme = TSoftObjectPtr<UBattleArenaTheme>(InArenaTheme);
+}
+
+UBattleArenaTheme* UBattleEncounterDefinition::ResolveArenaTheme() const
+{
+	return AscendantAnimData::ResolveSoftAssetQuietly(ArenaTheme);
 }
 
 #if WITH_EDITOR

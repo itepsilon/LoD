@@ -18,6 +18,11 @@ public class AscendantGame : ModuleRules
 			"SlateCore",
 			"DeveloperSettings",
 			"Niagara",
+			"LevelSequence",
+			"MovieScene",
+			"MovieSceneTracks",
+			"CinematicCamera",
+			"AssetRegistry",
 			"BattleCore"
 		});
 	}
