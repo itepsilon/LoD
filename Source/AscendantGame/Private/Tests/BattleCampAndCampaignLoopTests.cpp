@@ -392,6 +392,8 @@ void FBattleCampaignLoopSpec::Define()
 		Delta.HeroId = Enc1->Party[0]->CombatantId;
 		Delta.OldLevel = 1;
 		Delta.NewLevel = 2;
+		Delta.OldStats = { 300, 40, 15, 12 };
+		Delta.NewStats = { 324, 43, 16, 12 };
 		Delta.UsedChainId = Enc1->Party[0]->ChainStrikes[0]->ChainId;
 		Delta.OldMasteryRank = 1;
 		Delta.NewMasteryRank = 2;
@@ -399,6 +401,19 @@ void FBattleCampaignLoopSpec::Define()
 		Summary.HeroDeltas.Add(Delta);
 
 		Results->ShowCampaignVictory(Summary, Campaign, true, 0);
+		bool bSawLevelStatGains = false;
+		Results->WidgetTree->ForEachWidget([&bSawLevelStatGains](UWidget* Widget)
+		{
+			if (const UTextBlock* Text = Cast<UTextBlock>(Widget))
+			{
+				const FString Str = Text->GetText().ToString();
+				if (Str.Contains(TEXT("Lv 1 -> Lv 2")) && Str.Contains(TEXT("+24 HP")))
+				{
+					bSawLevelStatGains = true;
+				}
+			}
+		});
+		TestTrue(TEXT("Campaign Victory renders level-up stat gains"), bSawLevelStatGains);
 		TestEqual(TEXT("Campaign Victory starts at Next Encounter 0"), Results->GetSelectedActionIndex(), 0);
 		Results->MoveSelection(1);
 		TestEqual(TEXT("MoveSelection moves to Camp and Party 1"), Results->GetSelectedActionIndex(), 1);
@@ -599,9 +614,9 @@ void FBattleCampaignLoopSpec::Define()
 
 		UBattleEncounterDefinition* Enc1 = AscendantTestFixtures::MakeTransientEncounter(2, 1, 19);
 		Enc1->Party[0]->MaxHP = 50;
-		Enc1->Party[0]->Speed = 12;
+		Enc1->Party[0]->Speed = 35;
 		Enc1->Party[1]->MaxHP = 50;
-		Enc1->Party[1]->Speed = 10;
+		Enc1->Party[1]->Speed = 30;
 		Enc1->Enemies[0]->MaxHP = 900;
 		Enc1->Enemies[0]->Attack = 300;
 		Enc1->Enemies[0]->Speed = 40;
@@ -633,6 +648,15 @@ void FBattleCampaignLoopSpec::Define()
 
 		ABattleDirector* Director = TestWorld.World->SpawnActor<ABattleDirector>();
 		double FakeNow = 40.0;
+		bool bSawRevivedEvent = false;
+		const FDelegateHandle ReviveEvtHandle = Director->OnPresentEvent.AddLambda([&bSawRevivedEvent](const FBattleEvent& Event, bool bLive)
+		{
+			(void)bLive;
+			if (Event.Type == EBattleEventType::Revived)
+			{
+				bSawRevivedEvent = true;
+			}
+		});
 		Director->Encounter = Enc1;
 		Director->bUseCampaignState = true;
 		Director->Pacing = FBattleEventPacing::Instant();
@@ -642,6 +666,7 @@ void FBattleCampaignLoopSpec::Define()
 		ABattlePlayerController* PC = TestWorld.World->SpawnActor<ABattlePlayerController>();
 		if (!TestNotNull(TEXT("PC spawned"), PC) || !TestNotNull(TEXT("HUD valid"), PC->GetHUDWidget()))
 		{
+			Director->OnPresentEvent.Remove(ReviveEvtHandle);
 			return;
 		}
 		UBattleHUDWidget* Hud = PC->GetHUDWidget();
@@ -652,19 +677,22 @@ void FBattleCampaignLoopSpec::Define()
 			FakeNow += 0.033;
 			TestWorld.Tick(0.033f);
 		}
-		if (Director->GetFlowState() == EBattleFlowState::AwaitingCommand)
+		TestEqual(TEXT("Director entered AwaitingCommand after opening enemy hit"), Director->GetFlowState(), EBattleFlowState::AwaitingCommand);
+		bool bReviveExercised = false;
+		const int32 BalmSlot = Director->GetSimulation().GetInventory().IndexOfByPredicate(
+			[](const FBattleInventorySlot& Slot) { return Slot.ItemId == TEXT("DawnsparkBalm"); });
+		if (TestTrue(TEXT("DawnsparkBalm slot found"), BalmSlot != INDEX_NONE))
 		{
-			const int32 BalmSlot = Director->GetSimulation().GetInventory().IndexOfByPredicate(
-				[](const FBattleInventorySlot& Slot) { return Slot.ItemId == TEXT("DawnsparkBalm"); });
-			if (BalmSlot != INDEX_NONE && !Director->GetSimulation().GetCombatant(0).IsAlive())
+			const int32 FallenHero = !Director->GetSimulation().GetCombatant(0).IsAlive()
+				? 0
+				: (!Director->GetSimulation().GetCombatant(1).IsAlive() ? 1 : INDEX_NONE);
+			if (TestTrue(TEXT("One party hero KO'd before DawnsparkBalm"), FallenHero != INDEX_NONE))
 			{
-				TestEqual(TEXT("Revived hero 0 with HUD bound"), Director->SubmitItemCommand(BalmSlot, 0), ECommandResult::Ok);
-			}
-			else if (BalmSlot != INDEX_NONE && !Director->GetSimulation().GetCombatant(1).IsAlive())
-			{
-				TestEqual(TEXT("Revived hero 1 with HUD bound"), Director->SubmitItemCommand(BalmSlot, 1), ECommandResult::Ok);
+				TestEqual(TEXT("Revived fallen hero with HUD bound"), Director->SubmitItemCommand(BalmSlot, FallenHero), ECommandResult::Ok);
+				bReviveExercised = true;
 			}
 		}
+		TestTrue(TEXT("DawnsparkBalm revive branch exercised"), bReviveExercised);
 
 		// Defend until Defeat
 		for (int32 Guard = 0; Guard < 20 && Director->GetFlowState() != EBattleFlowState::Finished; ++Guard)
@@ -680,6 +708,7 @@ void FBattleCampaignLoopSpec::Define()
 			}
 		}
 
+		TestTrue(TEXT("Revived event observed on HUD presentation stream"), bSawRevivedEvent);
 		TestEqual(TEXT("Battle finished in Defeat"), Director->GetSimulation().GetPhase(), EBattlePhase::Defeat);
 		TestEqual(TEXT("Results visible on Defeat"), Hud->GetResultsWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
 		TestEqual(TEXT("Defeat defaults to Retry 0"), Hud->GetResultsWidget()->GetSelectedActionIndex(), 0);
@@ -701,7 +730,25 @@ void FBattleCampaignLoopSpec::Define()
 		Hud->GetCampWidget()->OnRowClicked.Broadcast(0); // Click Rest at Camp (SubCount == 0 -> immediate RestAtCamp)
 		TestEqual(TEXT("RestAtCamp restored Hero 0 HP to max"), Sub->GetState().Party[0].CurrentHP, 50);
 
-		// SaveLoad tab -> Save slot 0 -> New Campaign -> Load slot 0 -> Close button
+		// Click Close button after non-replacing Camp heal/rest -> returns to Defeat Results -> click Retry -> battle restarts
+		Hud->GetCampWidget()->OnCloseClicked.Broadcast();
+		TestEqual(TEXT("Camp closed on Close button"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::Collapsed);
+		TestEqual(TEXT("Returned to Defeat Results"), Hud->GetResultsWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
+
+		Hud->GetResultsWidget()->OnIndexClicked.Broadcast(0); // Retry
+		TestNotEqual(TEXT("Retry restarted battle"), Director->GetFlowState(), EBattleFlowState::Finished);
+		for (int32 Step = 0; Step < 20 && Director->GetFlowState() != EBattleFlowState::AwaitingCommand && Director->GetFlowState() != EBattleFlowState::Finished; ++Step)
+		{
+			FakeNow += 0.033;
+			TestWorld.Tick(0.033f);
+		}
+
+		// SaveLoad tab via RetreatToCamp -> Save slot 0 -> New Campaign -> Load slot 0 -> Close relaunches loaded state
+		PC->OnOptions();
+		PC->OnNavigate(0, 8);
+		PC->HandleConfirm();
+		TestEqual(TEXT("Camp reopened via RetreatToCamp"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
+
 		Hud->GetCampWidget()->OnTabClicked.Broadcast(3); // SaveLoad
 		Hud->GetCampWidget()->OnSubActionClicked.Broadcast(0); // Save slot 0
 		TestTrue(TEXT("Slot 0 saved"), Sub->GetSlotSummary(0).bOccupied);
@@ -713,13 +760,146 @@ void FBattleCampaignLoopSpec::Define()
 		Hud->GetCampWidget()->OnSubActionClicked.Broadcast(1); // Load Slot 0
 		TestEqual(TEXT("LoadSlot restored Tonics to 1"), Sub->GetState().Inventory[0].Quantity, 1);
 
-		// Click Close button -> returns to Defeat Results -> click Retry -> battle restarts
 		Hud->GetCampWidget()->OnCloseClicked.Broadcast();
-		TestEqual(TEXT("Camp closed on Close button"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::Collapsed);
-		TestEqual(TEXT("Returned to Defeat Results"), Hud->GetResultsWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
+		TestEqual(TEXT("Camp closed after LoadSlot"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::Collapsed);
+		TestEqual(TEXT("Stale Results not shown after LoadSlot close"), Hud->GetResultsWidget()->GetVisibility(), ESlateVisibility::Collapsed);
+		TestNotEqual(TEXT("Close after LoadSlot relaunched encounter"), Director->GetFlowState(), EBattleFlowState::Finished);
+		if (TestTrue(TEXT("Relaunched battle has inventory"), !Director->GetSimulation().GetInventory().IsEmpty()))
+		{
+			TestEqual(TEXT("Relaunched battle uses loaded 1-Tonic pouch"), Director->GetSimulation().GetInventory()[0].Quantity, 1);
+		}
 
-		Hud->GetResultsWidget()->OnIndexClicked.Broadcast(0); // Retry
-		TestNotEqual(TEXT("Retry restarted battle"), Director->GetFlowState(), EBattleFlowState::Finished);
+		Director->OnPresentEvent.Remove(ReviveEvtHandle);
+	});
+
+	It(TEXT("relaunches battle on Camp close after mid-battle mutation or load and hides Next Encounter when locked"), [this]()
+	{
+		FScopedCampWorld TestWorld;
+		if (!TestTrue(TEXT("Created camp world"), TestWorld.Create()))
+		{
+			return;
+		}
+
+		UBattleEncounterDefinition* Enc1 = AscendantTestFixtures::MakeTransientEncounter(1, 1, 17);
+		Enc1->Party[0]->MaxHP = 420;
+		Enc1->Enemies[0]->MaxHP = 40;
+		Enc1->Enemies[0]->XPReward = 200;
+
+		UBattleEncounterDefinition* Enc2 = AscendantTestFixtures::MakeTransientEncounter(1, 1, 29);
+		Enc2->Party = Enc1->Party;
+		Enc2->Enemies[0]->MaxHP = 500;
+		Enc2->Enemies[0]->XPReward = 320;
+
+		UBattleItemDefinition* Tonic = NewObject<UBattleItemDefinition>(GetTransientPackage());
+		Tonic->ItemId = TEXT("SunleafTonic");
+		Tonic->DisplayName = FText::FromString(TEXT("Sunleaf Tonic"));
+		Tonic->Effect = EBattleConsumableEffect::HealHP;
+		Tonic->Potency = 180;
+
+		UCampaignDefinition* Campaign = NewObject<UCampaignDefinition>(GetTransientPackage());
+		Campaign->AddItem(Tonic);
+		Campaign->AddStartingItem(Tonic, 2);
+		Campaign->AddHeroEntry(Enc1->Party[0], { Enc1->Party[0]->ChainStrikes[0] }, { 1 });
+		Campaign->AddEncounterEntry(TEXT("OuterSteps"), FText::FromString(TEXT("Outer Steps")), 1, Enc1, { Tonic }, { 1 });
+		Campaign->AddEncounterEntry(TEXT("ColonnadeWardens"), FText::FromString(TEXT("Colonnade Wardens")), 2, Enc2, {}, {});
+
+		UAscendantCampaignSubsystem* Sub = TestWorld.GameInstance->GetSubsystem<UAscendantCampaignSubsystem>();
+		FScopedSaveSlotGuard SlotGuard(Sub, TEXT("AscendantTest_Relaunch3A_"));
+		Sub->InitializeWithDefinition(Campaign);
+		Sub->GetMutableStateForTesting().Party[0].CurrentHP = 180;
+
+		ABattleDirector* Director = TestWorld.World->SpawnActor<ABattleDirector>();
+		double FakeNow = 50.0;
+		Director->Encounter = Enc1;
+		Director->bUseCampaignState = true;
+		Director->Pacing = FBattleEventPacing::Instant();
+		Director->SetTimeSource([&FakeNow]() { return FakeNow; });
+		TestTrue(TEXT("StartBattle succeeded"), Director->StartBattle());
+
+		auto TickUntilAwaiting = [&]()
+		{
+			for (int32 Step = 0; Step < 25 && Director->GetFlowState() != EBattleFlowState::AwaitingCommand && Director->GetFlowState() != EBattleFlowState::Finished; ++Step)
+			{
+				FakeNow += 0.033;
+				TestWorld.Tick(0.033f);
+			}
+		};
+		TickUntilAwaiting();
+
+		ABattlePlayerController* PC = TestWorld.World->SpawnActor<ABattlePlayerController>();
+		if (!TestNotNull(TEXT("PC spawned"), PC) || !TestNotNull(TEXT("HUD created"), PC->GetHUDWidget()))
+		{
+			return;
+		}
+		UBattleHUDWidget* Hud = PC->GetHUDWidget();
+		TestEqual(TEXT("Initial battle starts hero at 180 HP"), Director->GetSimulation().GetCombatant(0).HP, 180);
+
+		// 1) Mid-battle RetreatToCamp -> RestAtCamp -> Back relaunches battle at full 420 HP
+		PC->OnOptions();
+		PC->OnNavigate(0, 8);
+		PC->HandleConfirm();
+		TestEqual(TEXT("Camp visible after RetreatToCamp"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
+		PC->SwitchCampTab(1); // PouchRest (Row 0 = Rest at Camp)
+		PC->HandleConfirm();  // RestAtCamp -> 420 HP
+		TestEqual(TEXT("Camp Rest healed subsystem state to 420 HP"), Sub->GetState().Party[0].CurrentHP, 420);
+
+		PC->HandleBack();
+		TestEqual(TEXT("Camp collapsed after Back"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::Collapsed);
+		TickUntilAwaiting();
+		TestEqual(TEXT("Battle restarted in AwaitingCommand after mid-battle Camp Rest"), Director->GetFlowState(), EBattleFlowState::AwaitingCommand);
+		TestEqual(TEXT("Relaunched battle uses updated 420 HP"), Director->GetSimulation().GetCombatant(0).HP, 420);
+
+		// 2) Mid-battle RetreatToCamp -> LoadSlot -> Back relaunches battle with loaded 250 HP
+		Sub->GetMutableStateForTesting().Party[0].CurrentHP = 250;
+		TestTrue(TEXT("Saved 250 HP state to slot 0"), Sub->SaveToSlot(0));
+		Sub->GetMutableStateForTesting().Party[0].CurrentHP = 420;
+
+		PC->OnOptions();
+		PC->OnNavigate(0, 8);
+		PC->HandleConfirm();
+		PC->SwitchCampTab(3); // SaveLoad
+		PC->OnNavigate(1, 0); // Sub 1 = Load
+		PC->HandleConfirm();  // Load slot 0 (250 HP)
+		TestEqual(TEXT("Loaded 250 HP into subsystem"), Sub->GetState().Party[0].CurrentHP, 250);
+
+		PC->HandleBack();
+		TickUntilAwaiting();
+		TestEqual(TEXT("Battle restarted in AwaitingCommand after mid-battle LoadSlot"), Director->GetFlowState(), EBattleFlowState::AwaitingCommand);
+		TestEqual(TEXT("Relaunched battle uses loaded 250 HP"), Director->GetSimulation().GetCombatant(0).HP, 250);
+
+		// 3) bHasNext is false when ActiveIdx + 1 is locked, and closing Camp after StartNewCampaign from Victory Results relaunches instead of returning to stale Results
+		Director->ApplyAccessibility(0.0f, false, true);
+		PC->HandleConfirm(); // ChooseTarget
+		PC->HandleConfirm(); // Attack
+		for (int32 Step = 0; Step < 40 && Director->GetFlowState() != EBattleFlowState::Finished; ++Step)
+		{
+			FakeNow += 0.10;
+			TestWorld.Tick(0.033f);
+		}
+		TestEqual(TEXT("Battle reached Victory"), Director->GetSimulation().GetPhase(), EBattlePhase::Victory);
+		TestEqual(TEXT("Unlocked Next Encounter defaults selection to 0"), Hud->GetResultsWidget()->GetSelectedActionIndex(), 0);
+
+		// Simulate ActiveIdx + 1 still locked and refresh Results via Options open/close
+		Sub->GetMutableStateForTesting().ClearedEncounters.Reset();
+		PC->OnOptions();
+		PC->HandleBack();
+		TestEqual(TEXT("Locked Next Encounter defaults selection to Camp and Party 1"), Hud->GetResultsWidget()->GetSelectedActionIndex(), 1);
+		Hud->GetResultsWidget()->MoveSelection(1);
+		TestEqual(TEXT("Locked Next Encounter skips button 0 to Replay 2"), Hud->GetResultsWidget()->GetSelectedActionIndex(), 2);
+		Hud->GetResultsWidget()->MoveSelection(1);
+		TestEqual(TEXT("Locked Next Encounter wraps back to Camp and Party 1"), Hud->GetResultsWidget()->GetSelectedActionIndex(), 1);
+
+		// Open Camp from Victory Results -> New Campaign -> Back -> relaunches cleanly instead of returning to stale Results
+		Hud->GetResultsWidget()->OnIndexClicked.Broadcast(1);
+		TestEqual(TEXT("Camp opened from Results"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
+		Hud->GetCampWidget()->OnTabClicked.Broadcast(3); // SaveLoad
+		Hud->GetCampWidget()->OnRowClicked.Broadcast(3); // New Campaign
+		PC->HandleBack();
+		TestEqual(TEXT("Camp collapsed after New Campaign close"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::Collapsed);
+		TestEqual(TEXT("Stale Victory Results not restored after New Campaign"), Hud->GetResultsWidget()->GetVisibility(), ESlateVisibility::Collapsed);
+		TickUntilAwaiting();
+		TestEqual(TEXT("Relaunched fresh Lv 1 campaign battle after New Campaign"), Director->GetFlowState(), EBattleFlowState::AwaitingCommand);
+		TestEqual(TEXT("Fresh campaign hero starts at Lv 1 full HP 420"), Director->GetSimulation().GetCombatant(0).HP, 420);
 	});
 }
 

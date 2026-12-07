@@ -212,7 +212,7 @@ void UAscendantCampaignSubsystem::RecordBattleVictory(
 
 bool UAscendantCampaignSubsystem::SaveToSlot(int32 InSlotIndex)
 {
-	if (!IsValidSlotIndex(InSlotIndex))
+	if (!IsValidSlotIndex(InSlotIndex) || !ActiveCampaignDef)
 	{
 		return false;
 	}

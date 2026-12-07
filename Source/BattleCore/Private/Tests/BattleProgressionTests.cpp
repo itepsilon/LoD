@@ -103,7 +103,7 @@ void FBattleProgressionSpec::Define()
 		FCombatantSetup EnemySetup;
 		EnemySetup.Id = TEXT("Warden");
 		EnemySetup.Side = EBattleSide::Enemy;
-		EnemySetup.Stats = { 120, 60, 5, 50 };
+		EnemySetup.Stats = { 120, 150, 5, 50 };
 		EnemySetup.Behavior = { 1.0f, 0.0f, 0.0f, 0.0f };
 		EnemySetup.XPReward = 200;
 
@@ -112,6 +112,14 @@ void FBattleProgressionSpec::Define()
 		FBattleSimulation Sim;
 		TestEqual(TEXT("Sim started"), Sim.Start(Setup), ECommandResult::Ok);
 		Sim.ConsumeEvents();
+
+		for (int32 Guard = 0; Guard < 12 && Sim.GetCombatant(1).IsAlive() && Sim.GetPhase() == EBattlePhase::AwaitingCommand; ++Guard)
+		{
+			TestEqual(TEXT("Party defends until Warden KOs 1-HP Iselle"), Sim.Defend(), ECommandResult::Ok);
+			Sim.ConsumeEvents();
+		}
+		TestFalse(TEXT("Iselle is KO'd before Victory"), Sim.GetCombatant(1).IsAlive());
+		TestEqual(TEXT("Rhen holds active turn for finishing blow"), Sim.GetActiveCombatant(), 0);
 
 		TestEqual(TEXT("Rhen attacks Warden"), Sim.Attack(2), ECommandResult::Ok);
 		Sim.AdvanceTime(2.0);
@@ -131,8 +139,13 @@ void FBattleProgressionSpec::Define()
 		TestEqual(TEXT("Iselle leveled to Lv 2"), State.Party[1].Level, 2);
 		TestEqual(TEXT("Rhen EmberRush completions persisted at 10"), State.Party[0].ChainCompletions[TEXT("EmberRush")], 10);
 		TestEqual(TEXT("Mastery rank for 10 completions is 2"), FBattleProgression::GetMasteryRank(10), 2);
-		TestTrue(TEXT("Summary captured TwinFang unlock"), Summary.HeroDeltas[0].UnlockedChains.Contains(TEXT("TwinFang")));
-		TestTrue(TEXT("Iselle has positive post-Victory HP"), State.Party[1].CurrentHP >= 1);
+		if (TestEqual(TEXT("Summary records two hero deltas"), Summary.HeroDeltas.Num(), 2))
+		{
+			TestTrue(TEXT("Summary captured TwinFang unlock"), Summary.HeroDeltas[0].UnlockedChains.Contains(TEXT("TwinFang")));
+			TestTrue(TEXT("Iselle revived from KO"), Summary.HeroDeltas[1].bRevivedFromKO);
+			const int32 ExpectedIselleHP = 1 + (Summary.HeroDeltas[1].NewStats.MaxHP - Summary.HeroDeltas[1].OldStats.MaxHP);
+			TestEqual(TEXT("Iselle revived to 1 HP plus Lv 2 MaxHP delta"), State.Party[1].CurrentHP, ExpectedIselleHP);
+		}
 		TestEqual(TEXT("Total pouch clamped at 32 items"), FBattleProgression::TotalPouchCount(State.Inventory), 32);
 		TestEqual(TEXT("3 items reported as overflow"), Summary.OverflowItemCount, 3);
 	});

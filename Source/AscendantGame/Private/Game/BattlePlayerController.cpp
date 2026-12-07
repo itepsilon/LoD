@@ -303,10 +303,10 @@ void ABattlePlayerController::SetupInputComponent()
 	EnhancedInput->BindAction(InputConfig->NavigateRight, ETriggerEvent::Started, this, &ABattlePlayerController::OnNavigateRight);
 	EnhancedInput->BindAction(InputConfig->Options, ETriggerEvent::Started, this, &ABattlePlayerController::OnOptions);
 
-	InputComponent->BindKey(EKeys::Q, IE_Pressed, this, &ABattlePlayerController::OnCampPrevTab);
-	InputComponent->BindKey(EKeys::E, IE_Pressed, this, &ABattlePlayerController::OnCampNextTab);
-	InputComponent->BindKey(EKeys::Gamepad_LeftShoulder, IE_Pressed, this, &ABattlePlayerController::OnCampPrevTab);
-	InputComponent->BindKey(EKeys::Gamepad_RightShoulder, IE_Pressed, this, &ABattlePlayerController::OnCampNextTab);
+	InputComponent->BindKey(EKeys::Q, IE_Pressed, this, &ABattlePlayerController::OnCampPrevTab).bConsumeInput = false;
+	InputComponent->BindKey(EKeys::E, IE_Pressed, this, &ABattlePlayerController::OnCampNextTab).bConsumeInput = false;
+	InputComponent->BindKey(EKeys::Gamepad_LeftShoulder, IE_Pressed, this, &ABattlePlayerController::OnCampPrevTab).bConsumeInput = false;
+	InputComponent->BindKey(EKeys::Gamepad_RightShoulder, IE_Pressed, this, &ABattlePlayerController::OnCampNextTab).bConsumeInput = false;
 }
 
 void ABattlePlayerController::BeginPlay()
@@ -539,6 +539,8 @@ void ABattlePlayerController::OpenCampModal()
 		return;
 	}
 
+	bCampStateMutatedWhileOpen = false;
+	bCampReplacedCampaignWhileOpen = false;
 	CampModel.Open();
 	ActiveModal = EActiveModal::Camp;
 	OnMenuChanged();
@@ -547,7 +549,31 @@ void ABattlePlayerController::OpenCampModal()
 
 void ABattlePlayerController::CloseCampModal()
 {
-	const ABattleDirector* ActiveDirector = ResolveAndBindDirector();
+	ABattleDirector* ActiveDirector = ResolveAndBindDirector();
+	const UAscendantCampaignSubsystem* CampaignSub = GetCampaignSubsystem();
+	const bool bHasActiveCampaign = ActiveDirector
+		&& ActiveDirector->bUseCampaignState
+		&& CampaignSub != nullptr
+		&& CampaignSub->GetCampaignDefinition() != nullptr;
+	const bool bShouldRelaunch = bHasActiveCampaign
+		&& (bCampReplacedCampaignWhileOpen
+			|| (ActiveDirector->GetFlowState() != EBattleFlowState::Finished && bCampStateMutatedWhileOpen));
+
+	bCampStateMutatedWhileOpen = false;
+	bCampReplacedCampaignWhileOpen = false;
+
+	if (bShouldRelaunch)
+	{
+		ActiveModal = EActiveModal::None;
+		if (HUDWidget)
+		{
+			HUDWidget->CloseModal();
+		}
+		OnMenuChanged();
+		ActiveDirector->LaunchCampaignEncounter(CampaignSub->GetState().ActiveEncounterIndex);
+		return;
+	}
+
 	if (ActiveDirector && ActiveDirector->GetFlowState() == EBattleFlowState::Finished)
 	{
 		ActiveModal = EActiveModal::Results;
@@ -599,6 +625,7 @@ void ABattlePlayerController::ExecuteCampAction(const FBattleCampAction& Action)
 	case EBattleCampActionType::EquipChain:
 		if (CampaignSub->EquipHeroChainStrike(Action.PrimaryIndex, Action.TargetId))
 		{
+			bCampStateMutatedWhileOpen = true;
 			const UChainStrikeDefinition* ChainDef = CampaignDef->FindChainDefinition(Action.PrimaryIndex, Action.TargetId);
 			const FText ChainName = (ChainDef && !ChainDef->DisplayName.IsEmpty())
 				? ChainDef->DisplayName
@@ -612,6 +639,7 @@ void ABattlePlayerController::ExecuteCampAction(const FBattleCampAction& Action)
 	case EBattleCampActionType::UseCampItem:
 		if (CampaignSub->UseCampItem(Action.PrimaryIndex, Action.SecondaryIndex))
 		{
+			bCampStateMutatedWhileOpen = true;
 			const UBattleItemDefinition* ItemDef = CampaignDef->FindItemDefinition(Action.TargetId);
 			const FText ItemName = (ItemDef && !ItemDef->DisplayName.IsEmpty())
 				? ItemDef->DisplayName
@@ -625,6 +653,7 @@ void ABattlePlayerController::ExecuteCampAction(const FBattleCampAction& Action)
 
 	case EBattleCampActionType::RestAtCamp:
 		CampaignSub->RestAtCamp();
+		bCampStateMutatedWhileOpen = true;
 		CampModel.SetStatusMessage(BattleText::Get(TEXT("Camp_RestDone")));
 		RefreshCampModal();
 		PlayUISound(EBattleSoundCue::Heal);
@@ -635,6 +664,8 @@ void ABattlePlayerController::ExecuteCampAction(const FBattleCampAction& Action)
 		ABattleDirector* ActiveDirector = ResolveAndBindDirector();
 		if (ActiveDirector && ActiveDirector->LaunchCampaignEncounter(Action.PrimaryIndex))
 		{
+			bCampStateMutatedWhileOpen = false;
+			bCampReplacedCampaignWhileOpen = false;
 			PlayUISound(EBattleSoundCue::MenuConfirm);
 			if (ActiveModal == EActiveModal::Camp)
 			{
@@ -665,6 +696,8 @@ void ABattlePlayerController::ExecuteCampAction(const FBattleCampAction& Action)
 	case EBattleCampActionType::LoadSlot:
 		if (CampaignSub->LoadFromSlot(Action.PrimaryIndex))
 		{
+			bCampStateMutatedWhileOpen = true;
+			bCampReplacedCampaignWhileOpen = true;
 			CampModel.ClampSelection(CampaignSub->GetState(), Heroes, Catalog, Encounters);
 			CampModel.SetStatusMessage(BattleText::Format(TEXT("Camp_LoadedSlot"), { FText::AsNumber(Action.PrimaryIndex + 1) }));
 			RefreshCampModal();
@@ -680,6 +713,8 @@ void ABattlePlayerController::ExecuteCampAction(const FBattleCampAction& Action)
 
 	case EBattleCampActionType::StartNewCampaign:
 		CampaignSub->StartNewCampaign();
+		bCampStateMutatedWhileOpen = true;
+		bCampReplacedCampaignWhileOpen = true;
 		CampModel.ClampSelection(CampaignSub->GetState(), Heroes, Catalog, Encounters);
 		CampModel.SetStatusMessage(BattleText::Get(TEXT("Camp_NewCampaignDone")));
 		RefreshCampModal();
@@ -716,9 +751,15 @@ void ABattlePlayerController::ShowResultsForCurrentBattle()
 			{
 				if (bVictory && ActiveDirector->HasCampaignVictorySummary())
 				{
+					TArray<FHeroCampaignSpec> Heroes;
+					TArray<FBattleItemSpec> Catalog;
+					TArray<FEncounterCampaignSpec> Encounters;
+					ExtractCampaignCoreSpecs(CampaignSub, Heroes, Catalog, Encounters);
+
 					const int32 ActiveIdx = CampaignSub->GetState().ActiveEncounterIndex;
 					const bool bHasNext = CampaignDef->Encounters.IsValidIndex(ActiveIdx + 1)
-						&& CampaignDef->Encounters[ActiveIdx + 1].Encounter != nullptr;
+						&& CampaignDef->Encounters[ActiveIdx + 1].Encounter != nullptr
+						&& FBattleProgression::IsEncounterUnlocked(CampaignSub->GetState(), Encounters, ActiveIdx + 1);
 					SelectedResultsButton = bHasNext ? 0 : 1;
 					HUDWidget->ShowCampaignResults(
 						true,

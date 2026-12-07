@@ -359,9 +359,25 @@ void UBattleResultsWidget::ShowCampaignVictory(
 
 		if (Delta.NewLevel > Delta.OldLevel)
 		{
-			Lines.Add(BattleText::Format(
+			FString LevelUpLine = BattleText::Format(
 				TEXT("Victory_LevelUp"),
-				{ HeroName, FText::AsNumber(Delta.OldLevel), FText::AsNumber(Delta.NewLevel) }).ToString());
+				{ HeroName, FText::AsNumber(Delta.OldLevel), FText::AsNumber(Delta.NewLevel) }).ToString();
+			const int32 DeltaHP = FMath::Max(0, Delta.NewStats.MaxHP - Delta.OldStats.MaxHP);
+			const int32 DeltaAtk = FMath::Max(0, Delta.NewStats.Attack - Delta.OldStats.Attack);
+			const int32 DeltaDef = FMath::Max(0, Delta.NewStats.Defense - Delta.OldStats.Defense);
+			const int32 DeltaSpd = FMath::Max(0, Delta.NewStats.Speed - Delta.OldStats.Speed);
+			if (DeltaHP > 0 || DeltaAtk > 0 || DeltaDef > 0 || DeltaSpd > 0)
+			{
+				LevelUpLine += TEXT(" ") + BattleText::Format(
+					TEXT("Victory_StatGains"),
+					{
+						FText::AsNumber(DeltaHP),
+						FText::AsNumber(DeltaAtk),
+						FText::AsNumber(DeltaDef),
+						FText::AsNumber(DeltaSpd)
+					}).ToString();
+			}
+			Lines.Add(MoveTemp(LevelUpLine));
 		}
 		for (const FName UnlockedChain : Delta.UnlockedChains)
 		{

@@ -102,10 +102,19 @@ void FAscendantCampaignSubsystemSpec::Define()
 		}
 
 		Sub->SetSlotPrefixForTesting(TEXT("AscendantTest_Spec3A_"));
-		for (int32 Slot = 0; Slot < UAscendantCampaignSubsystem::NumSaveSlots; ++Slot)
+		auto CleanSlots = [Sub]()
 		{
-			Sub->DeleteSlot(Slot);
-		}
+			for (int32 Slot = 0; Slot < UAscendantCampaignSubsystem::NumSaveSlots; ++Slot)
+			{
+				Sub->DeleteSlot(Slot);
+			}
+		};
+		CleanSlots();
+
+		Sub->InitializeWithDefinition(nullptr);
+		TestNull(TEXT("ActiveCampaignDef cleared before campaign initialization"), Sub->GetCampaignDefinition());
+		TestFalse(TEXT("SaveToSlot 0 returns false when ActiveCampaignDef is null"), Sub->SaveToSlot(0));
+		TestFalse(TEXT("Slot 0 stays unoccupied after rejected SaveToSlot"), Sub->GetSlotSummary(0).bOccupied);
 
 		UBattleEncounterDefinition* EncA = nullptr;
 		UBattleEncounterDefinition* EncB = nullptr;
@@ -163,10 +172,7 @@ void FAscendantCampaignSubsystemSpec::Define()
 		TestFalse(TEXT("SaveToSlot -1 returns false"), Sub->SaveToSlot(-1));
 		TestEqual(TEXT("Failed load leaves Hero 0 at Lv 2"), Sub->GetState().Party[0].Level, 2);
 
-		for (int32 Slot = 0; Slot < UAscendantCampaignSubsystem::NumSaveSlots; ++Slot)
-		{
-			Sub->DeleteSlot(Slot);
-		}
+		CleanSlots();
 		TestFalse(TEXT("Slot 0 deleted cleanly"), Sub->GetSlotSummary(0).bOccupied);
 		GI->Shutdown();
 	});

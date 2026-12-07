@@ -74,6 +74,7 @@ const TArray<const TCHAR*>& BattleText::AllKeys()
 		TEXT("Victory_CampParty"),
 		TEXT("Victory_Replay"),
 		TEXT("Victory_LevelUp"),
+		TEXT("Victory_StatGains"),
 		TEXT("Victory_ChainUnlock"),
 		TEXT("Victory_MasteryUp"),
 		TEXT("Victory_DropItem"),

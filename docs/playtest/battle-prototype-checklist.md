@@ -79,10 +79,10 @@ Run through this checklist in the Unreal Editor (`L_BattleArena`, PIE or Standal
   - [ ] `Cinder Draught` grants `+50 Spirit` to an ally toward Ascension.
   - [ ] `Dawnspark Balm` targets a KO'd hero, revives them at `50% Max HP`, and cleanly transitions them out of `DefeatCollapse` back into `Idle` and turn-order rotation.
   - [ ] `Sanctum Mist` heals all living allies (`+160 HP` each) without reviving KO'd heroes.
-- [ ] **Rich Victory Reward Summary:** Clear **Outer Steps** (`200 XP`) and confirm the Victory screen reports `Lv 1 -> Lv 2`, stat deltas (`HP / ATK / DEF / SPD`), newly unlocked Lv 2 Chain Strikes (`Twin Fang`, `Gale Thread`, `Quarry Breaker`), persistent Chain Mastery rank progress, guaranteed item drops (`2× Sunleaf Tonic`, `1× Cinder Draught`), and Pouch capacity enforcement (`32/32` cap).
+- [ ] **Rich Victory Reward Summary:** Clear **Outer Steps** (`200 XP`) and confirm the Victory screen reports `Lv 1 -> Lv 2`, stat deltas (`HP / ATK / DEF / SPD`), newly unlocked Lv 2 Chain Strikes (`Twin Fang`, `Gale Thread`, `Quarry Breaker`), guaranteed item drops (`2× Sunleaf Tonic`, `1× Cinder Draught`), Mastery rank-up lines once a Chain Strike crosses a rank threshold (`10 / 25 / 50` completions), and Pouch overflow notices when at the `32/32` cap.
 - [ ] **4-Tab Camp & Party Modal & Retreat to Camp:**
   - [ ] Open **Camp & Party** from Victory (or open **Options** mid-battle and confirm **Retreat to Camp** — verifying pre-battle HP, Spirit, and Pouch quantities are untouched).
   - [ ] **Party & Chains:** Equip newly unlocked Lv 2 / Lv 4 Chain Strikes (`Twin Fang` / `Skyfall Edge`, `Gale Thread` / `Aether Spiral`, `Quarry Breaker` / `Titan Sunder`) and verify Mastery rank progress displays accurately.
-  - [ ] **Pouch & Rest:** Use a healing item from the Pouch on an injured hero, then trigger **Rest at Camp** to restore the party to `100% HP` and `0 SP`.
+  - [ ] **Pouch & Rest:** Use a healing item from the Pouch on an injured hero, then trigger **Rest at Camp** to restore all party heroes to `100% MaxHP` (preserving current Spirit).
   - [ ] **Encounters:** Verify **Colonnade Wardens** unlocks after clearing **Outer Steps** and **Shattered Dais Vanguard** unlocks after clearing **Colonnade Wardens**, and launch all 3 tiers cleanly.
   - [ ] **Save / Load:** Save to Slots 1–3, start a **New Campaign** (or alter state), load back from a slot, and verify party levels, XP, HP, equipped chains, Mastery counts, Pouch inventory, and cleared/active encounters restore accurately.

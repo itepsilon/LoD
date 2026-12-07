@@ -243,9 +243,12 @@ void FBattleProgression::ApplyBattleVictory(
 			const FCombatantState& CS = InFinishedSim.GetCombatant(SimIndex);
 			const FName UsedChain = CS.Setup.ChainStrike.Id.IsNone() ? HeroState.EquippedChainId : CS.Setup.ChainStrike.Id;
 			Delta.UsedChainId = UsedChain;
-			const int32 OldCompletions = HeroState.ChainCompletions.FindRef(UsedChain);
+			const int32 OldCompletions = UsedChain.IsNone() ? 0 : HeroState.ChainCompletions.FindRef(UsedChain);
 			const int32 NewCompletions = FMath::Max(OldCompletions, CS.ChainStrikeCompletions);
-			HeroState.ChainCompletions.Add(UsedChain, NewCompletions);
+			if (!UsedChain.IsNone())
+			{
+				HeroState.ChainCompletions.Add(UsedChain, NewCompletions);
+			}
 			Delta.OldMasteryRank = GetMasteryRank(OldCompletions);
 			Delta.NewMasteryRank = GetMasteryRank(NewCompletions);
 

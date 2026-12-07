@@ -111,6 +111,8 @@ private:
 	FBattleOptionsModel OptionsModel;
 	FBattleCampModel CampModel;
 	EActiveModal ActiveModal = EActiveModal::None;
+	bool bCampStateMutatedWhileOpen = false;
+	bool bCampReplacedCampaignWhileOpen = false;
 	int32 CachedVictoryXP = 0;
 	int32 SelectedResultsButton = 0;
 };

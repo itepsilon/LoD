@@ -185,11 +185,13 @@ void FBattleItemCommandAndPresentationSpec::Define()
 		TestFalse(TEXT("Revived actor exited defeated visual state"), FallenActor && FallenActor->IsDefeatedVisual());
 		TestTrue(TEXT("Revived combatant is alive in sim"), Director->GetSimulation().GetCombatant(FallenIdx).IsAlive());
 
-		if (const UBattleAudioPlayer* Audio = Director->GetAudioPlayer())
+		const UBattleAudioPlayer* Audio = Director->GetAudioPlayer();
+		if (TestNotNull(TEXT("Audio player created"), Audio))
 		{
 			TestTrue(TEXT("Heal sound triggered on ItemUsed/Revived"), Audio->GetTriggeredCueCount(EBattleSoundCue::Heal) >= 2);
 		}
-		if (const UBattleVfxPlayer* Vfx = Director->GetVfxPlayer())
+		const UBattleVfxPlayer* Vfx = Director->GetVfxPlayer();
+		if (TestNotNull(TEXT("Vfx player created"), Vfx))
 		{
 			TestTrue(TEXT("HealShimmer VFX triggered on Revived"), Vfx->GetTriggeredBurstCount(EBattleVfxCue::HealShimmer) >= 1);
 		}
@@ -202,7 +204,7 @@ void FBattleItemCommandAndPresentationSpec::Define()
 			const int32 InjuredHero = (Director->GetSimulation().GetCombatant(FallenIdx).HP < Director->GetSimulation().GetCombatant(FallenIdx).Setup.Stats.MaxHP)
 				? FallenIdx
 				: (1 - FallenIdx);
-			if (Director->GetSimulation().CanUseItemOnTarget(TonicSlot, InjuredHero))
+			if (TestTrue(TEXT("SunleafTonic usable on injured hero"), Director->GetSimulation().CanUseItemOnTarget(TonicSlot, InjuredHero)))
 			{
 				const int32 HPBefore = Director->GetSimulation().GetCombatant(InjuredHero).HP;
 				TestEqual(TEXT("SubmitItemCommand used SunleafTonic"), Director->SubmitItemCommand(TonicSlot, InjuredHero), ECommandResult::Ok);
@@ -322,9 +324,11 @@ void FBattleItemCommandAndPresentationSpec::Define()
 			FScopedItemBattleWorld CampaignModeWorld;
 			if (TestTrue(TEXT("Created default GameMode world"), CampaignModeWorld.Create(TEXT("/Engine/Maps/Entry"))))
 			{
-				if (const AAscendantBattleGameMode* GM = CampaignModeWorld.World->GetAuthGameMode<AAscendantBattleGameMode>())
+				const AAscendantBattleGameMode* GM = CampaignModeWorld.World->GetAuthGameMode<AAscendantBattleGameMode>();
+				if (TestNotNull(TEXT("Default GameMode spawned"), GM))
 				{
-					if (const ABattleDirector* GMDir = GM->GetDirector())
+					const ABattleDirector* GMDir = GM->GetDirector();
+					if (TestNotNull(TEXT("Default GameMode director spawned"), GMDir))
 					{
 						TestTrue(TEXT("Default GameMode enables bUseCampaignState"), GMDir->bUseCampaignState);
 					}
@@ -335,9 +339,11 @@ void FBattleItemCommandAndPresentationSpec::Define()
 			FScopedItemBattleWorld NoCampaignWorld;
 			if (TestTrue(TEXT("Created NoCampaign GameMode world"), NoCampaignWorld.Create(TEXT("/Engine/Maps/Entry?NoCampaign"))))
 			{
-				if (const AAscendantBattleGameMode* GM = NoCampaignWorld.World->GetAuthGameMode<AAscendantBattleGameMode>())
+				const AAscendantBattleGameMode* GM = NoCampaignWorld.World->GetAuthGameMode<AAscendantBattleGameMode>();
+				if (TestNotNull(TEXT("NoCampaign GameMode spawned"), GM))
 				{
-					if (const ABattleDirector* GMDir = GM->GetDirector())
+					const ABattleDirector* GMDir = GM->GetDirector();
+					if (TestNotNull(TEXT("NoCampaign GameMode director spawned"), GMDir))
 					{
 						TestFalse(TEXT("NoCampaign disables bUseCampaignState"), GMDir->bUseCampaignState);
 					}
@@ -348,9 +354,11 @@ void FBattleItemCommandAndPresentationSpec::Define()
 			FScopedItemBattleWorld AutoPlayWorld;
 			if (TestTrue(TEXT("Created AutoPlay GameMode world"), AutoPlayWorld.Create(TEXT("/Engine/Maps/Entry?AutoPlay=1"))))
 			{
-				if (const AAscendantBattleGameMode* GM = AutoPlayWorld.World->GetAuthGameMode<AAscendantBattleGameMode>())
+				const AAscendantBattleGameMode* GM = AutoPlayWorld.World->GetAuthGameMode<AAscendantBattleGameMode>();
+				if (TestNotNull(TEXT("AutoPlay GameMode spawned"), GM))
 				{
-					if (const ABattleDirector* GMDir = GM->GetDirector())
+					const ABattleDirector* GMDir = GM->GetDirector();
+					if (TestNotNull(TEXT("AutoPlay GameMode director spawned"), GMDir))
 					{
 						TestFalse(TEXT("AutoPlay disables bUseCampaignState"), GMDir->bUseCampaignState);
 					}

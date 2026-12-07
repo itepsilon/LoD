@@ -67,17 +67,17 @@ void FBattleCommandMenuModelSpec::Define()
 		Sim.ConsumeEvents();
 
 		FBattleCommandMenuModel Menu;
-		Menu.Open(Sim); // Options: 0 Attack (enabled), 1 Defend (enabled), 2 Ascend (disabled)
+		Menu.Open(Sim); // Options: 0 = Attack (enabled), 1 = Defend (enabled), 2 = Item (disabled), 3 = Ascend (disabled)
 		TestEqual(TEXT("initial 0"), Menu.GetSelectedOption(), 0);
 
 		Menu.MoveSelection(1);
 		TestEqual(TEXT("down to Defend"), Menu.GetSelectedOption(), 1);
 
 		Menu.MoveSelection(1);
-		TestEqual(TEXT("skips disabled Ascend and wraps to Attack"), Menu.GetSelectedOption(), 0);
+		TestEqual(TEXT("skips disabled Item and Ascend and wraps to Attack"), Menu.GetSelectedOption(), 0);
 
 		Menu.MoveSelection(-1);
-		TestEqual(TEXT("up from Attack skips disabled Ascend to Defend"), Menu.GetSelectedOption(), 1);
+		TestEqual(TEXT("up from Attack skips disabled Ascend and Item to Defend"), Menu.GetSelectedOption(), 1);
 	});
 
 	It(TEXT("enters ChooseTarget on Attack excludes defeated enemies cycles targets and supports Back"), [this]()
