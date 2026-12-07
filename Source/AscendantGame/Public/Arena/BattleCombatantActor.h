@@ -12,6 +12,8 @@ class USkeletalMeshComponent;
 class UStaticMesh;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
+class UNiagaraComponent;
+class UNiagaraSystem;
 
 UENUM()
 enum class EBattleVisualCue : uint8
@@ -50,12 +52,18 @@ public:
 	void PlayDefeat();
 	void PlayVictory();
 	void ApplyHitStop(float RealSeconds);
+	FLinearColor GetBaseTint() const { return BaseTint; }
+	void SetAuraEffect(EBattleVfxCue InAuraCue, UNiagaraSystem* InSystem, const FLinearColor& InTint);
+	void ClearAuraEffect(EBattleVfxCue InAuraCue);
+	void ClearAllAuraEffects();
+	bool HasLogicalAura(EBattleVfxCue InAuraCue) const;
 
 	UFUNCTION(BlueprintImplementableEvent, Category="Battle")
 	void BP_OnVisualCue(EBattleVisualCue Cue);
 
 protected:
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	void BuildVisualGeometry(const FCombatantVisualSpec& Visual);
@@ -152,4 +160,9 @@ private:
 
 	// Undilated hit-stop timer
 	float HitStopRemaining = 0.0f;
+
+	UPROPERTY(Transient)
+	TMap<EBattleVfxCue, TObjectPtr<UNiagaraComponent>> ActiveAuraComponents;
+
+	TSet<EBattleVfxCue> LogicalActiveAuras;
 };

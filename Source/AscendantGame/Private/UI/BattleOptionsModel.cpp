@@ -1,14 +1,14 @@
 #include "UI/BattleOptionsModel.h"
 #include "Settings/AscendantUserSettings.h"
 
-float FBattleOptionsModel::SanitizeLatencyMs(float Milliseconds)
+float FBattleOptionsModel::SanitizeLatencyMs(float InMilliseconds)
 {
-	if (!FMath::IsFinite(Milliseconds))
+	if (!FMath::IsFinite(InMilliseconds))
 	{
 		return 0.0f;
 	}
 	float Result = FMath::RoundToFloat(
-		FMath::Clamp(Milliseconds, -UAscendantUserSettings::MaxLatencyOffsetMs, UAscendantUserSettings::MaxLatencyOffsetMs));
+		FMath::Clamp(InMilliseconds, -UAscendantUserSettings::MaxLatencyOffsetMs, UAscendantUserSettings::MaxLatencyOffsetMs));
 	if (Result == 0.0f)
 	{
 		Result = 0.0f;
@@ -16,16 +16,33 @@ float FBattleOptionsModel::SanitizeLatencyMs(float Milliseconds)
 	return Result;
 }
 
-void FBattleOptionsModel::Open(float InLatencyOffsetMs, bool bInTimingAssist, bool bInAutoStrike)
+int32 FBattleOptionsModel::SanitizeVolumePercent(int32 InPercent)
+{
+	return FMath::Clamp(InPercent, 0, 100);
+}
+
+void FBattleOptionsModel::Open(
+	float InLatencyOffsetMs,
+	bool bInTimingAssist,
+	bool bInAutoStrike,
+	bool bInAudioBeatGuide,
+	int32 InMusicVolumePercent,
+	int32 InSfxVolumePercent)
 {
 	SelectedIndex = 0;
 	LatencyOffsetMs = SanitizeLatencyMs(InLatencyOffsetMs);
 	bTimingAssist = bInTimingAssist;
 	bAutoStrike = bInAutoStrike;
+	bAudioBeatGuide = bInAudioBeatGuide;
+	MusicVolumePercent = SanitizeVolumePercent(InMusicVolumePercent);
+	SfxVolumePercent = SanitizeVolumePercent(InSfxVolumePercent);
 
 	InitialLatencyOffsetMs = LatencyOffsetMs;
 	bInitialTimingAssist = bTimingAssist;
 	bInitialAutoStrike = bAutoStrike;
+	bInitialAudioBeatGuide = bAudioBeatGuide;
+	InitialMusicVolumePercent = MusicVolumePercent;
+	InitialSfxVolumePercent = SfxVolumePercent;
 }
 
 void FBattleOptionsModel::MoveSelection(int32 Delta)
@@ -44,6 +61,7 @@ void FBattleOptionsModel::Adjust(int32 Direction)
 		return;
 	}
 
+	const int32 StepSign = (Direction > 0) ? 1 : -1;
 	switch (GetSelectedRow())
 	{
 	case EBattleOptionRow::TimingAssist:
@@ -52,8 +70,17 @@ void FBattleOptionsModel::Adjust(int32 Direction)
 	case EBattleOptionRow::AutoStrike:
 		bAutoStrike = !bAutoStrike;
 		break;
+	case EBattleOptionRow::AudioBeatGuide:
+		bAudioBeatGuide = !bAudioBeatGuide;
+		break;
+	case EBattleOptionRow::MusicVolume:
+		SetMusicVolumePercent(MusicVolumePercent + StepSign * VolumeStepPercent);
+		break;
+	case EBattleOptionRow::SfxVolume:
+		SetSfxVolumePercent(SfxVolumePercent + StepSign * VolumeStepPercent);
+		break;
 	case EBattleOptionRow::LatencyOffset:
-		SetLatencyOffsetMs(LatencyOffsetMs + (Direction > 0 ? LatencyStepMs : -LatencyStepMs));
+		SetLatencyOffsetMs(LatencyOffsetMs + static_cast<float>(StepSign) * LatencyStepMs);
 		break;
 	case EBattleOptionRow::Calibrate:
 	case EBattleOptionRow::Close:
@@ -71,6 +98,11 @@ EBattleOptionsAction FBattleOptionsModel::Confirm()
 	case EBattleOptionRow::AutoStrike:
 		bAutoStrike = !bAutoStrike;
 		return EBattleOptionsAction::None;
+	case EBattleOptionRow::AudioBeatGuide:
+		bAudioBeatGuide = !bAudioBeatGuide;
+		return EBattleOptionsAction::None;
+	case EBattleOptionRow::MusicVolume:
+	case EBattleOptionRow::SfxVolume:
 	case EBattleOptionRow::LatencyOffset:
 		return EBattleOptionsAction::None;
 	case EBattleOptionRow::Calibrate:
@@ -81,9 +113,19 @@ EBattleOptionsAction FBattleOptionsModel::Confirm()
 	return EBattleOptionsAction::None;
 }
 
-void FBattleOptionsModel::SetLatencyOffsetMs(float Milliseconds)
+void FBattleOptionsModel::SetLatencyOffsetMs(float InMilliseconds)
 {
-	LatencyOffsetMs = SanitizeLatencyMs(Milliseconds);
+	LatencyOffsetMs = SanitizeLatencyMs(InMilliseconds);
+}
+
+void FBattleOptionsModel::SetMusicVolumePercent(int32 InPercent)
+{
+	MusicVolumePercent = SanitizeVolumePercent(InPercent);
+}
+
+void FBattleOptionsModel::SetSfxVolumePercent(int32 InPercent)
+{
+	SfxVolumePercent = SanitizeVolumePercent(InPercent);
 }
 
 EBattleOptionRow FBattleOptionsModel::GetSelectedRow() const
@@ -95,5 +137,8 @@ bool FBattleOptionsModel::IsDirty() const
 {
 	return !FMath::IsNearlyEqual(LatencyOffsetMs, InitialLatencyOffsetMs, 1e-3f)
 		|| bTimingAssist != bInitialTimingAssist
-		|| bAutoStrike != bInitialAutoStrike;
+		|| bAutoStrike != bInitialAutoStrike
+		|| bAudioBeatGuide != bInitialAudioBeatGuide
+		|| MusicVolumePercent != InitialMusicVolumePercent
+		|| SfxVolumePercent != InitialSfxVolumePercent;
 }

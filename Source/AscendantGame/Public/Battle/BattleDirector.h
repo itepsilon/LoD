@@ -10,6 +10,8 @@ class UBattleEncounterDefinition;
 class ABattleArena;
 class ABattleCombatantActor;
 class ABattleCameraRig;
+class UBattleAudioPlayer;
+class UBattleVfxPlayer;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBattlePresentEvent, const FBattleEvent& /*Event*/, bool /*bLive*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnBattleFlowStateChanged, EBattleFlowState);
@@ -63,6 +65,9 @@ public:
 	const FBattleSimulation& GetSimulation() const;
 	ABattleCombatantActor* GetCombatantActor(int32 CombatantIndex) const;
 	ABattleCameraRig* GetCameraRig() const;
+	UBattleAudioPlayer* GetAudioPlayer() const { return AudioPlayer; }
+	UBattleVfxPlayer* GetVfxPlayer() const { return VfxPlayer; }
+	void RefreshAudioSettings();
 	FText GetCombatantName(int32 CombatantIndex) const;
 	int32 AcquirePresentationHold();
 	void ReleasePresentationHold(int32 HoldId);
@@ -105,6 +110,12 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ABattleCombatantActor>> CombatantActors;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBattleAudioPlayer> AudioPlayer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBattleVfxPlayer> VfxPlayer;
 
 	TArray<FText> CombatantNames;
 	TArray<FPendingHold> PendingHolds;

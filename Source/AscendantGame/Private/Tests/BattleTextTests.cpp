@@ -18,7 +18,7 @@ void FBattleTextSpec::Define()
 		TestFalse(TEXT("missing key reports false"), BattleText::HasKey(TEXT("NonExistent_Key_For_Test")));
 
 		const TArray<const TCHAR*>& Keys = BattleText::AllKeys();
-		TestTrue(TEXT("has keys"), Keys.Num() >= 46);
+		TestTrue(TEXT("has at least 50 keys"), Keys.Num() >= 50);
 		for (const TCHAR* Key : Keys)
 		{
 			TestTrue(FString::Printf(TEXT("HasKey %s"), Key), BattleText::HasKey(Key));
@@ -36,6 +36,9 @@ void FBattleTextSpec::Define()
 
 		const FText DialHits = BattleText::Format(TEXT("Label_DialHits"), { FText::AsNumber(3), FText::AsNumber(5) });
 		TestTrue(TEXT("contains 3 and 5"), DialHits.ToString().Contains(TEXT("3")) && DialHits.ToString().Contains(TEXT("5")));
+
+		const FText PercentText = BattleText::Format(TEXT("Options_PercentValue"), { FText::AsNumber(85) });
+		TestEqual(TEXT("percent formatted"), PercentText.ToString(), FString(TEXT("85%")));
 	});
 }
 

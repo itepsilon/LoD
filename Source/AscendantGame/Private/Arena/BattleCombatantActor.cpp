@@ -9,8 +9,12 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
 #include "Misc/PackageName.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
 #include "UObject/ConstructorHelpers.h"
+#include "VFX/BattleVfxPlayer.h"
 
 namespace
 {
@@ -111,6 +115,7 @@ void ABattleCombatantActor::InitializeCombatant(int32 InCombatantIndex, EBattleS
 	HitFlashRemaining = 0.0f;
 	HitStopRemaining = 0.0f;
 
+	ClearAllAuraEffects();
 	BuildVisualGeometry(Visual);
 	RefreshMaterialParameters();
 }
@@ -530,4 +535,71 @@ void ABattleCombatantActor::Tick(float DeltaSeconds)
 
 	VisualRoot->SetRelativeLocationAndRotation(LocalOffset, LocalRotation);
 	VisualRoot->SetRelativeScale3D(LocalScale);
+}
+
+void ABattleCombatantActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ClearAllAuraEffects();
+	Super::EndPlay(EndPlayReason);
+}
+
+void ABattleCombatantActor::SetAuraEffect(EBattleVfxCue InAuraCue, UNiagaraSystem* InSystem, const FLinearColor& InTint)
+{
+	ClearAuraEffect(InAuraCue);
+	LogicalActiveAuras.Add(InAuraCue);
+
+	if (!FApp::CanEverRender() || !InSystem || !VisualRoot || !GetWorld())
+	{
+		return;
+	}
+
+	UNiagaraComponent* Comp = UNiagaraFunctionLibrary::SpawnSystemAttached(
+		InSystem,
+		VisualRoot,
+		NAME_None,
+		FVector(0.0, 0.0, 20.0),
+		FRotator::ZeroRotator,
+		EAttachLocation::KeepRelativeOffset,
+		/*bAutoDestroy=*/false,
+		/*bAutoActivate=*/true,
+		ENCPoolMethod::None,
+		/*bPreCullCheck=*/true);
+	if (Comp)
+	{
+		UBattleVfxPlayer::ApplyTintIfSupported(Comp, InTint);
+		ActiveAuraComponents.Add(InAuraCue, Comp);
+	}
+}
+
+void ABattleCombatantActor::ClearAuraEffect(EBattleVfxCue InAuraCue)
+{
+	LogicalActiveAuras.Remove(InAuraCue);
+	if (TObjectPtr<UNiagaraComponent>* Found = ActiveAuraComponents.Find(InAuraCue))
+	{
+		if (IsValid(*Found))
+		{
+			(*Found)->Deactivate();
+			(*Found)->DestroyComponent();
+		}
+		ActiveAuraComponents.Remove(InAuraCue);
+	}
+}
+
+void ABattleCombatantActor::ClearAllAuraEffects()
+{
+	LogicalActiveAuras.Reset();
+	for (TPair<EBattleVfxCue, TObjectPtr<UNiagaraComponent>>& Pair : ActiveAuraComponents)
+	{
+		if (IsValid(Pair.Value))
+		{
+			Pair.Value->DeactivateImmediate();
+			Pair.Value->DestroyComponent();
+		}
+	}
+	ActiveAuraComponents.Reset();
+}
+
+bool ABattleCombatantActor::HasLogicalAura(EBattleVfxCue InAuraCue) const
+{
+	return LogicalActiveAuras.Contains(InAuraCue);
 }

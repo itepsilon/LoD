@@ -9,7 +9,7 @@
 class UTextBlock;
 
 /**
- * Modal accessibility options dialog (Timing Assist, Auto-Strike, Latency Offset, Calibrate, Close).
+ * Modal options dialog (Timing Assist, Auto-Strike, Audio Beat Guide, Music Volume, SFX Volume, Latency Offset, Calibrate, Close).
  */
 UCLASS(meta=(DisableNativeTick))
 class ASCENDANTGAME_API UBattleOptionsWidget : public UUserWidget
@@ -26,7 +26,7 @@ protected:
 	virtual void NativeOnInitialized() override;
 
 private:
-	static constexpr int32 NumOptionRows = 5;
+	static constexpr int32 NumOptionRows = 8;
 
 	struct FOptionRowWidgets
 	{

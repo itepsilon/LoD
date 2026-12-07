@@ -17,6 +17,7 @@ public class AscendantGame : ModuleRules
 			"Slate",
 			"SlateCore",
 			"DeveloperSettings",
+			"Niagara",
 			"BattleCore"
 		});
 	}

@@ -1,0 +1,288 @@
+#include "VFX/BattleVfxCuePlanner.h"
+
+namespace
+{
+	constexpr FLinearColor GoldTint(1.0f, 0.85f, 0.30f);
+	constexpr FLinearColor VioletCounterTint(0.68f, 0.30f, 0.95f);
+	constexpr FLinearColor EmeraldHealTint(0.22f, 0.92f, 0.52f);
+	constexpr FLinearColor HeavyImpactTint(1.0f, 0.38f, 0.22f);
+	constexpr FLinearColor ShieldAuraTint(0.35f, 0.68f, 0.98f);
+	constexpr FLinearColor EnemyBuffTint(0.95f, 0.42f, 0.20f);
+}
+
+void FBattleVfxCuePlanner::Reset(int32 InNumCombatants)
+{
+	ActiveAuraMasks.Reset();
+	if (InNumCombatants > 0)
+	{
+		ActiveAuraMasks.SetNumZeroed(InNumCombatants);
+	}
+	bPendingCounterRetaliation = false;
+}
+
+uint8 FBattleVfxCuePlanner::AuraBit(EBattleVfxCue InAuraCue)
+{
+	switch (InAuraCue)
+	{
+	case EBattleVfxCue::AscensionAura:
+		return 1u << 0;
+	case EBattleVfxCue::EnemyBuffAura:
+		return 1u << 1;
+	case EBattleVfxCue::DefendAura:
+		return 1u << 2;
+	default:
+		return 0u;
+	}
+}
+
+FRotator FBattleVfxCuePlanner::OrientationFromTo(const FVector& From, const FVector& To)
+{
+	const FVector Delta = To - From;
+	return Delta.IsNearlyZero() ? FRotator::ZeroRotator : Delta.Rotation();
+}
+
+FBattleVfxCombatantAnchor FBattleVfxCuePlanner::SafeAnchor(
+	TConstArrayView<FBattleVfxCombatantAnchor> InAnchors,
+	int32 InIndex)
+{
+	return InAnchors.IsValidIndex(InIndex) ? InAnchors[InIndex] : FBattleVfxCombatantAnchor();
+}
+
+void FBattleVfxCuePlanner::EnsureCapacity(int32 InCombatantIndex)
+{
+	if (InCombatantIndex >= ActiveAuraMasks.Num())
+	{
+		ActiveAuraMasks.SetNumZeroed(InCombatantIndex + 1);
+	}
+}
+
+bool FBattleVfxCuePlanner::IsAuraActive(int32 InCombatantIndex, EBattleVfxCue InAuraCue) const
+{
+	const uint8 Bit = AuraBit(InAuraCue);
+	if (Bit == 0u || !ActiveAuraMasks.IsValidIndex(InCombatantIndex))
+	{
+		return false;
+	}
+	return (ActiveAuraMasks[InCombatantIndex] & Bit) != 0u;
+}
+
+void FBattleVfxCuePlanner::SetAuraState(
+	int32 InCombatantIndex,
+	EBattleVfxCue InAuraCue,
+	bool bInActive,
+	const FLinearColor& InTint,
+	TArray<FBattleAuraChange>& OutAuraChanges)
+{
+	const uint8 Bit = AuraBit(InAuraCue);
+	if (InCombatantIndex < 0 || Bit == 0u)
+	{
+		return;
+	}
+
+	EnsureCapacity(InCombatantIndex);
+	const bool bCurrentlyActive = (ActiveAuraMasks[InCombatantIndex] & Bit) != 0u;
+	if (bCurrentlyActive == bInActive)
+	{
+		return;
+	}
+
+	if (bInActive)
+	{
+		ActiveAuraMasks[InCombatantIndex] |= Bit;
+	}
+	else
+	{
+		ActiveAuraMasks[InCombatantIndex] &= static_cast<uint8>(~Bit);
+	}
+
+	FBattleAuraChange Change;
+	Change.CombatantIndex = InCombatantIndex;
+	Change.AuraCue = InAuraCue;
+	Change.bActive = bInActive;
+	Change.Tint = InTint;
+	OutAuraChanges.Add(Change);
+}
+
+void FBattleVfxCuePlanner::ClearAllAurasForCombatant(
+	int32 InCombatantIndex,
+	TArray<FBattleAuraChange>& OutAuraChanges)
+{
+	SetAuraState(InCombatantIndex, EBattleVfxCue::AscensionAura, false, FLinearColor::White, OutAuraChanges);
+	SetAuraState(InCombatantIndex, EBattleVfxCue::EnemyBuffAura, false, FLinearColor::White, OutAuraChanges);
+	SetAuraState(InCombatantIndex, EBattleVfxCue::DefendAura, false, FLinearColor::White, OutAuraChanges);
+}
+
+void FBattleVfxCuePlanner::PlanForEvent(
+	const FBattleEvent& InEvent,
+	const FBattleSimulation& InSim,
+	TConstArrayView<FBattleVfxCombatantAnchor> InAnchors,
+	TArray<FBattleVfxSpawnRequest>& OutBursts,
+	TArray<FBattleAuraChange>& OutAuraChanges)
+{
+	const FBattleVfxCombatantAnchor SourceAnchor = SafeAnchor(InAnchors, InEvent.Source);
+	const FBattleVfxCombatantAnchor TargetAnchor = SafeAnchor(InAnchors, InEvent.Target);
+
+	switch (InEvent.Type)
+	{
+	case EBattleEventType::BattleStarted:
+		Reset(InSim.NumCombatants());
+		break;
+
+	case EBattleEventType::TurnStarted:
+		SetAuraState(InEvent.Source, EBattleVfxCue::DefendAura, false, ShieldAuraTint, OutAuraChanges);
+		break;
+
+	case EBattleEventType::ChainStrikeBegan:
+	case EBattleEventType::ChainStrikeEnded:
+		bPendingCounterRetaliation = false;
+		break;
+
+	case EBattleEventType::CounterBeatScheduled:
+	{
+		FBattleVfxSpawnRequest Burst;
+		Burst.Cue = EBattleVfxCue::CounterFlash;
+		Burst.Location = SourceAnchor.FocusLocation;
+		Burst.Rotation = OrientationFromTo(SourceAnchor.FocusLocation, TargetAnchor.FocusLocation);
+		Burst.Scale = 1.2f;
+		Burst.Tint = VioletCounterTint;
+		OutBursts.Add(Burst);
+		break;
+	}
+
+	case EBattleEventType::BeatJudged:
+		if (InEvent.BeatResult == EBeatResult::Perfect || InEvent.BeatResult == EBeatResult::Good)
+		{
+			const bool bPerfect = (InEvent.BeatResult == EBeatResult::Perfect);
+			FBattleVfxSpawnRequest Burst;
+			Burst.Cue = bPerfect ? EBattleVfxCue::PerfectHit : EBattleVfxCue::GoodHit;
+			Burst.Location = TargetAnchor.FocusLocation;
+			Burst.Rotation = OrientationFromTo(SourceAnchor.FocusLocation, TargetAnchor.FocusLocation);
+			Burst.Scale = bPerfect ? 1.35f : 1.0f;
+			Burst.Tint = bPerfect
+				? FLinearColor::LerpUsingHSV(SourceAnchor.BaseTint, GoldTint, 0.55f)
+				: SourceAnchor.BaseTint;
+			Burst.TargetCombatant = InEvent.Target;
+			Burst.bAllowHitVfxOverride = true;
+			OutBursts.Add(Burst);
+		}
+		else if (InEvent.bFlag)
+		{
+			bPendingCounterRetaliation = true;
+		}
+		break;
+
+	case EBattleEventType::DialJudged:
+		if (InEvent.bFlag)
+		{
+			FBattleVfxSpawnRequest Burst;
+			Burst.Cue = EBattleVfxCue::GoodHit;
+			Burst.Location = TargetAnchor.FocusLocation;
+			Burst.Rotation = OrientationFromTo(SourceAnchor.FocusLocation, TargetAnchor.FocusLocation);
+			Burst.Scale = 1.0f;
+			Burst.Tint = FLinearColor::LerpUsingHSV(SourceAnchor.BaseTint, GoldTint, 0.35f);
+			Burst.TargetCombatant = InEvent.Target;
+			Burst.bAllowHitVfxOverride = true;
+			OutBursts.Add(Burst);
+		}
+		break;
+
+	case EBattleEventType::DamageDealt:
+	{
+		const bool bEnemyAttacker = (InEvent.Source >= 0
+			&& InEvent.Source < InSim.NumCombatants()
+			&& InSim.GetCombatant(InEvent.Source).Setup.Side == EBattleSide::Enemy);
+		if (bEnemyAttacker)
+		{
+			if (bPendingCounterRetaliation)
+			{
+				bPendingCounterRetaliation = false;
+				FBattleVfxSpawnRequest CounterBurst;
+				CounterBurst.Cue = EBattleVfxCue::CounterFlash;
+				CounterBurst.Location = TargetAnchor.FocusLocation;
+				CounterBurst.Rotation = OrientationFromTo(SourceAnchor.FocusLocation, TargetAnchor.FocusLocation);
+				CounterBurst.Scale = 1.2f;
+				CounterBurst.Tint = VioletCounterTint;
+				OutBursts.Add(CounterBurst);
+			}
+
+			bool bHeavy = false;
+			if (InEvent.Target >= 0 && InEvent.Target < InSim.NumCombatants())
+			{
+				const int32 VictimMaxHP = InSim.GetCombatant(InEvent.Target).Setup.Stats.MaxHP;
+				bHeavy = (VictimMaxHP > 0) && (InEvent.Amount * 5 >= VictimMaxHP);
+			}
+
+			FBattleVfxSpawnRequest HitBurst;
+			HitBurst.Cue = bHeavy ? EBattleVfxCue::HeavyHit : EBattleVfxCue::EnemyHit;
+			HitBurst.Location = TargetAnchor.FocusLocation;
+			HitBurst.Rotation = OrientationFromTo(SourceAnchor.FocusLocation, TargetAnchor.FocusLocation);
+			HitBurst.Scale = bHeavy ? 1.3f : 0.95f;
+			HitBurst.Tint = bHeavy ? HeavyImpactTint : SourceAnchor.BaseTint;
+			HitBurst.TargetCombatant = InEvent.Target;
+			HitBurst.bAllowHitVfxOverride = true;
+			OutBursts.Add(HitBurst);
+		}
+		break;
+	}
+
+	case EBattleEventType::Healed:
+	{
+		FBattleVfxSpawnRequest Burst;
+		Burst.Cue = EBattleVfxCue::HealShimmer;
+		Burst.Location = TargetAnchor.FocusLocation;
+		Burst.Rotation = FRotator::ZeroRotator;
+		Burst.Scale = 1.0f;
+		Burst.Tint = EmeraldHealTint;
+		OutBursts.Add(Burst);
+		break;
+	}
+
+	case EBattleEventType::Defended:
+		SetAuraState(InEvent.Source, EBattleVfxCue::DefendAura, true, ShieldAuraTint, OutAuraChanges);
+		break;
+
+	case EBattleEventType::Ascended:
+	{
+		FBattleVfxSpawnRequest Burst;
+		Burst.Cue = EBattleVfxCue::AscendExplosion;
+		Burst.Location = SourceAnchor.FocusLocation;
+		Burst.Rotation = FRotator::ZeroRotator;
+		Burst.Scale = 1.5f;
+		Burst.Tint = GoldTint;
+		OutBursts.Add(Burst);
+
+		const FLinearColor AscendAuraTint = FLinearColor::LerpUsingHSV(SourceAnchor.BaseTint, GoldTint, 0.6f);
+		SetAuraState(InEvent.Source, EBattleVfxCue::AscensionAura, true, AscendAuraTint, OutAuraChanges);
+		break;
+	}
+
+	case EBattleEventType::AscensionEnded:
+		SetAuraState(InEvent.Source, EBattleVfxCue::AscensionAura, false, GoldTint, OutAuraChanges);
+		break;
+
+	case EBattleEventType::EnemyBuffed:
+		SetAuraState(InEvent.Source, EBattleVfxCue::EnemyBuffAura, true, EnemyBuffTint, OutAuraChanges);
+		break;
+
+	case EBattleEventType::EnemyBuffEnded:
+		SetAuraState(InEvent.Source, EBattleVfxCue::EnemyBuffAura, false, EnemyBuffTint, OutAuraChanges);
+		break;
+
+	case EBattleEventType::CombatantDefeated:
+	{
+		FBattleVfxSpawnRequest Burst;
+		Burst.Cue = EBattleVfxCue::DefeatBurst;
+		Burst.Location = TargetAnchor.FocusLocation;
+		Burst.Rotation = FRotator::ZeroRotator;
+		Burst.Scale = 1.25f;
+		Burst.Tint = TargetAnchor.BaseTint;
+		OutBursts.Add(Burst);
+
+		ClearAllAurasForCombatant(InEvent.Target, OutAuraChanges);
+		break;
+	}
+
+	default:
+		break;
+	}
+}

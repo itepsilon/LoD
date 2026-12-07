@@ -50,3 +50,12 @@ Run through this checklist in the Unreal Editor (`L_BattleArena`, PIE or Standal
 ## 10. Performance Budget (M1 Max, 2560×1440)
 - [ ] Open the console (`~`) and run `stat fps` and `stat unit` during active play (including Ascension burst and multi-popup strikes).
 - [ ] Frame rate holds **60 fps** (`Frame` ≤ **16.6 ms**) with no hitches during command submission or strike transitions.
+
+## 11. Audio & Niagara VFX Feel
+- [ ] **Pre-Beat Anticipation & Counter Warning Clarity:** During Chain Strikes (with **Audio Beat Guide** ON), hear a clean rising anticipation whoosh before each normal beat and an unmistakable high dual-tone warning before **Mirror Wisp** Counter Beats, plus crisp dial zone-entry ticks during Ascended Strikes. Toggle **Audio Beat Guide** OFF in Options and confirm pre-beat/zone guide cues silence while hit impacts continue.
+- [ ] **+2 Semitone Combo Pitch Progression:** Land consecutive beats in a 3–5 beat Chain Strike (e.g., Rhen's `Ember Rush` / `Skyfall Edge` or Iselle's `Needle Dance`) and confirm each successive Perfect/Good impact steps up cleanly by **+2 semitones** with zero timing drift during hit-stop.
+- [ ] **Seamless 3-Stem Adaptive Music:** Confirm `SW_Music_Base` loops cleanly across its 16 s boundary with zero clicks/pops; entering a Chain Strike or Ascended Strike smoothly swells `SW_Music_Strike` in phase; triggering **Ascend** layers `SW_Music_Ascended` cleanly for all 3 Ascended turns; Victory/Defeat ducks the soundtrack behind the stinger.
+- [ ] **World-Space Niagara Bursts Unaffected by Hit-Stop:** Land Perfect, Good, Counter, Heavy, Heal, Ascension, and Defeat events and confirm world-space Niagara bursts emit smoothly at full speed even during combatant `CustomTimeDilation` hit-stop freezes.
+- [ ] **Persistent Combatant Auras:** Verify `DefendAura` attaches when choosing **Defend** and clears at the hero's next turn, `EnemyBuffAura` persists while an enemy buff is active, and `AscensionAura` stays attached across all 3 Ascended turns and clears cleanly upon `AscensionEnded` or defeat.
+- [ ] **Calibration Audio Ticks:** Open **Options → Calibrate Latency** and verify each of the 8 pulses fires a sharp, immediate `SW_CalibrationPulse` audio click locked to the ring convergence.
+- [ ] **Live Music & SFX Volume Sliders:** Adjust **Music Volume** and **SFX Volume** (`0%`–`100%`) in **Options** and verify audible levels update immediately (including `0%` full mute) and persist across battle restart.

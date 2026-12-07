@@ -6,6 +6,17 @@ UAscendantUserSettings* UAscendantUserSettings::Get()
 	return GEngine ? Cast<UAscendantUserSettings>(GEngine->GetGameUserSettings()) : nullptr;
 }
 
+void UAscendantUserSettings::SetToDefaults()
+{
+	Super::SetToDefaults();
+	InputLatencyOffsetMs = 0.0f;
+	bTimingAssist = false;
+	bAutoStrike = false;
+	MusicVolumePercent = DefaultMusicVolumePercent;
+	SfxVolumePercent = DefaultSfxVolumePercent;
+	bAudioBeatGuide = true;
+}
+
 float UAscendantUserSettings::GetInputLatencyOffsetMs() const
 {
 	return InputLatencyOffsetMs;
@@ -34,6 +45,46 @@ bool UAscendantUserSettings::IsAutoStrikeEnabled() const
 void UAscendantUserSettings::SetAutoStrikeEnabled(bool bInEnabled)
 {
 	bAutoStrike = bInEnabled;
+}
+
+int32 UAscendantUserSettings::GetMusicVolumePercent() const
+{
+	return SanitizeVolumePercent(MusicVolumePercent);
+}
+
+void UAscendantUserSettings::SetMusicVolumePercent(int32 InPercent)
+{
+	MusicVolumePercent = SanitizeVolumePercent(InPercent);
+}
+
+float UAscendantUserSettings::GetMusicVolumeNormalized() const
+{
+	return static_cast<float>(GetMusicVolumePercent()) / 100.0f;
+}
+
+int32 UAscendantUserSettings::GetSfxVolumePercent() const
+{
+	return SanitizeVolumePercent(SfxVolumePercent);
+}
+
+void UAscendantUserSettings::SetSfxVolumePercent(int32 InPercent)
+{
+	SfxVolumePercent = SanitizeVolumePercent(InPercent);
+}
+
+float UAscendantUserSettings::GetSfxVolumeNormalized() const
+{
+	return static_cast<float>(GetSfxVolumePercent()) / 100.0f;
+}
+
+bool UAscendantUserSettings::IsAudioBeatGuideEnabled() const
+{
+	return bAudioBeatGuide;
+}
+
+void UAscendantUserSettings::SetAudioBeatGuideEnabled(bool bInEnabled)
+{
+	bAudioBeatGuide = bInEnabled;
 }
 
 FBattleSettings UAscendantUserSettings::MakeBattleSettings(int32 InSeed) const
@@ -65,4 +116,9 @@ float UAscendantUserSettings::SanitizeLatencyOffsetMs(float InMilliseconds)
 	const float Clamped = FMath::Clamp(InMilliseconds, -MaxLatencyOffsetMs, MaxLatencyOffsetMs);
 	const float Rounded = FMath::RoundToFloat(Clamped);
 	return Rounded == 0.0f ? 0.0f : Rounded;
+}
+
+int32 UAscendantUserSettings::SanitizeVolumePercent(int32 InPercent)
+{
+	return FMath::Clamp(InPercent, 0, 100);
 }

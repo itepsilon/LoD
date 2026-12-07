@@ -4,9 +4,11 @@
 #include "Arena/BattleCameraRig.h"
 #include "Arena/BattleCombatantActor.h"
 #include "Arena/BattleFormation.h"
+#include "Audio/BattleAudioPlayer.h"
 #include "Data/BattleDefinitions.h"
 #include "Data/BattleSetupBuilder.h"
 #include "Settings/AscendantUserSettings.h"
+#include "VFX/BattleVfxPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -90,12 +92,26 @@ bool ABattleDirector::StartBattleInternal(bool bForceFreshSeed)
 	Flow.SetPacing(Pacing);
 
 	SpawnOrReuseStage();
+	if (!AudioPlayer)
+	{
+		AudioPlayer = NewObject<UBattleAudioPlayer>(this);
+	}
+	if (!VfxPlayer)
+	{
+		VfxPlayer = NewObject<UBattleVfxPlayer>(this);
+	}
+	VfxPlayer->Shutdown(CombatantActors);
+
 	SpawnCombatantActors();
+	AudioPlayer->InitializeForEncounter(World, Encounter);
+	VfxPlayer->InitializeForEncounter(World, Encounter);
 
 	TArray<FString> StartErrors;
 	const ECommandResult StartResult = Flow.Begin(Setup, &StartErrors);
 	if (StartResult != ECommandResult::Ok)
 	{
+		AudioPlayer->Shutdown();
+		VfxPlayer->Shutdown(CombatantActors);
 		for (const FString& Error : StartErrors)
 		{
 			UE_LOG(LogAscendant, Error, TEXT("ABattleDirector::StartBattle core error: %s"), *Error);
@@ -309,6 +325,14 @@ ABattleCameraRig* ABattleDirector::GetCameraRig() const
 	return CameraRig;
 }
 
+void ABattleDirector::RefreshAudioSettings()
+{
+	if (AudioPlayer)
+	{
+		AudioPlayer->RefreshFromUserSettings();
+	}
+}
+
 FText ABattleDirector::GetCombatantName(int32 CombatantIndex) const
 {
 	return CombatantNames.IsValidIndex(CombatantIndex) ? CombatantNames[CombatantIndex] : FText::GetEmpty();
@@ -338,7 +362,14 @@ void ABattleDirector::Tick(float DeltaSeconds)
 		}
 	}
 
-	Flow.Tick(static_cast<double>(DeltaSeconds), GetNow());
+	const double NowSeconds = GetNow();
+	Flow.Tick(static_cast<double>(DeltaSeconds), NowSeconds);
+
+	if (AudioPlayer)
+	{
+		AudioPlayer->TickStrikeAudio(Flow, NowSeconds);
+		AudioPlayer->TickMusic(DeltaSeconds, Flow.GetState(), Flow.GetSimulation());
+	}
 
 	if (bAutoPlay && Flow.GetState() == EBattleFlowState::AwaitingCommand)
 	{
@@ -348,6 +379,14 @@ void ABattleDirector::Tick(float DeltaSeconds)
 
 void ABattleDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (AudioPlayer)
+	{
+		AudioPlayer->Shutdown();
+	}
+	if (VfxPlayer)
+	{
+		VfxPlayer->Shutdown(CombatantActors);
+	}
 	Flow.OnEvent.RemoveAll(this);
 	Flow.OnStateChanged.RemoveAll(this);
 	bFlowBound = false;
@@ -582,6 +621,15 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 
 	default:
 		break;
+	}
+
+	if (AudioPlayer)
+	{
+		AudioPlayer->HandleBattleEvent(Event, GetSimulation());
+	}
+	if (VfxPlayer)
+	{
+		VfxPlayer->HandleBattleEvent(Event, GetSimulation(), CombatantActors);
 	}
 
 	OnPresentEvent.Broadcast(Event, bLive);
