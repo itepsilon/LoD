@@ -12,9 +12,13 @@ float FBattlePopupQueue::LifetimeForStyle(EBattlePopupStyle Style)
 		return 0.8f;
 	case EBattlePopupStyle::Mastery:
 		return 1.6f;
+	case EBattlePopupStyle::Weak:
+	case EBattlePopupStyle::Status:
+		return 1.15f;
 	case EBattlePopupStyle::Damage:
 	case EBattlePopupStyle::Heal:
 	case EBattlePopupStyle::PowerUp:
+	case EBattlePopupStyle::Resist:
 		return 1.0f;
 	}
 	return 1.0f;

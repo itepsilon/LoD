@@ -17,6 +17,7 @@ class ASCENDANTGAME_API UBattlePopupLayerWidget : public UUserWidget
 public:
 	virtual bool Initialize() override;
 	void AddPopup(const FText& Text, const FVector& WorldLocation, EBattlePopupStyle Style);
+	const FBattlePopupQueue& GetQueue() const { return Queue; }
 
 protected:
 	virtual void NativeOnInitialized() override;

@@ -283,6 +283,10 @@ void UBattleHUDWidget::BindDirector(ABattleDirector* InDirector)
 {
 	if (BoundDirector.Get() == InDirector)
 	{
+		if (LastKnownMP.IsEmpty())
+		{
+			SyncInitialMP();
+		}
 		RefreshAll();
 		UpdateStrikePrompts();
 		return;
@@ -299,6 +303,10 @@ void UBattleHUDWidget::BindDirector(ABattleDirector* InDirector)
 	PresentEventHandle = InDirector->OnPresentEvent.AddUObject(this, &UBattleHUDWidget::HandlePresentEvent);
 	FlowStateHandle = InDirector->OnFlowStateChanged.AddUObject(this, &UBattleHUDWidget::HandleFlowStateChanged);
 	CinematicStateHandle = InDirector->OnCinematicStateChanged.AddUObject(this, &UBattleHUDWidget::SetCinematicMode);
+	if (LastKnownMP.IsEmpty())
+	{
+		SyncInitialMP();
+	}
 	SetCinematicMode(InDirector->IsCinematicActive());
 	RefreshAll();
 	UpdateStrikePrompts();
@@ -327,12 +335,44 @@ void UBattleHUDWidget::UnbindDirector()
 	BoundDirector.Reset();
 	CurrentDialHits = 0;
 	CurrentDialMaxPresses = 0;
+	LastKnownMP.Reset();
 	SetCinematicMode(false);
+}
+
+void UBattleHUDWidget::SyncInitialMP()
+{
+	LastKnownMP.Reset();
+	const ABattleDirector* ActiveDirector = BoundDirector.Get();
+	if (!ActiveDirector)
+	{
+		return;
+	}
+
+	const FBattleSimulation& Sim = ActiveDirector->GetSimulation();
+	if (Sim.GetPhase() == EBattlePhase::NotStarted)
+	{
+		return;
+	}
+
+	const int32 NumCombatants = Sim.NumCombatants();
+	LastKnownMP.Reserve(NumCombatants);
+	for (int32 Index = 0; Index < NumCombatants; ++Index)
+	{
+		const FCombatantSetup& Setup = Sim.GetCombatant(Index).Setup;
+		const int32 InitialMP = (Setup.Side == EBattleSide::Party)
+			? (Setup.InitialMP != INDEX_NONE ? Setup.InitialMP : Setup.Stats.MaxMP)
+			: 0;
+		LastKnownMP.Add(InitialMP);
+	}
 }
 
 void UBattleHUDWidget::HandlePresentEvent(const FBattleEvent& Event, bool bLive)
 {
 	(void)bLive;
+	if (Event.Type == EBattleEventType::BattleStarted)
+	{
+		SyncInitialMP();
+	}
 	SpawnPopupForEvent(Event);
 	RefreshAll();
 	UpdateStrikePrompts();
@@ -489,11 +529,96 @@ void UBattleHUDWidget::SpawnPopupForEvent(const FBattleEvent& Event)
 	}
 
 	case EBattleEventType::DamageDealt:
-		PopupLayerWidget->AddPopup(
-			FText::AsNumber(Event.Amount),
-			CombatantFocusLocation(Event.Target, 0.0),
-			EBattlePopupStyle::Damage);
+	{
+		const FVector Loc = CombatantFocusLocation(Event.Target, 0.0);
+		switch (Event.Affinity)
+		{
+		case EAffinityResult::Weak:
+			PopupLayerWidget->AddPopup(
+				BattleText::Format(TEXT("Result_Weak"), { FText::AsNumber(Event.Amount) }),
+				Loc,
+				EBattlePopupStyle::Weak);
+			break;
+		case EAffinityResult::Resist:
+			PopupLayerWidget->AddPopup(
+				BattleText::Format(TEXT("Result_Resist"), { FText::AsNumber(Event.Amount) }),
+				Loc,
+				EBattlePopupStyle::Resist);
+			break;
+		case EAffinityResult::Neutral:
+		default:
+			PopupLayerWidget->AddPopup(
+				FText::AsNumber(Event.Amount),
+				Loc,
+				EBattlePopupStyle::Damage);
+			break;
+		}
 		break;
+	}
+
+	case EBattleEventType::SpellCast:
+	{
+		if (const ABattleDirector* ActiveDirector = BoundDirector.Get())
+		{
+			const FBattleSimulation& Sim = ActiveDirector->GetSimulation();
+			if (Event.Source >= 0 && Event.Source < Sim.NumCombatants())
+			{
+				const FCombatantState& Caster = Sim.GetCombatant(Event.Source);
+				if (Caster.Setup.Spells.IsValidIndex(Event.Index))
+				{
+					const FName SpellId = Caster.Setup.Spells[Event.Index].Id;
+					const FText SpellName = ActiveDirector->GetSpellDisplayName(SpellId);
+					if (!SpellName.IsEmpty())
+					{
+						PopupLayerWidget->AddPopup(
+							SpellName,
+							CombatantFocusLocation(Event.Source, 52.0),
+							EBattlePopupStyle::Status);
+					}
+				}
+			}
+		}
+		break;
+	}
+
+	case EBattleEventType::StatusApplied:
+	{
+		const FText StatusName = FBattleHudViewModel::StatusDisplayName(static_cast<EBattleStatus>(Event.Index));
+		if (!StatusName.IsEmpty())
+		{
+			PopupLayerWidget->AddPopup(
+				StatusName,
+				CombatantFocusLocation(Event.Target, 36.0),
+				EBattlePopupStyle::Status);
+		}
+		break;
+	}
+
+	case EBattleEventType::MPChanged:
+	{
+		if (Event.Source < 0)
+		{
+			break;
+		}
+		if (!LastKnownMP.IsValidIndex(Event.Source))
+		{
+			SyncInitialMP();
+		}
+		if (LastKnownMP.IsValidIndex(Event.Source))
+		{
+			const int32 PrevMP = LastKnownMP[Event.Source];
+			const int32 Delta = Event.Amount - PrevMP;
+			LastKnownMP[Event.Source] = Event.Amount;
+			if (Delta > 0)
+			{
+				PopupLayerWidget->AddPopup(
+					BattleText::Format(TEXT("Result_RestoreMP"), { FText::AsNumber(Delta) }),
+					CombatantFocusLocation(Event.Source, 24.0),
+					EBattlePopupStyle::Heal);
+			}
+		}
+		break;
+	}
 
 	case EBattleEventType::Healed:
 	{
@@ -562,6 +687,14 @@ void UBattleHUDWidget::ShowCommandMenu(const FBattleCommandMenuModel& Model)
 				return ActiveDirector->GetItemDisplayName(ItemId);
 			}
 			return FText::FromName(ItemId);
+		},
+		[this](FName SpellId)
+		{
+			if (const ABattleDirector* ActiveDirector = BoundDirector.Get())
+			{
+				return ActiveDirector->GetSpellDisplayName(SpellId);
+			}
+			return FText::FromName(SpellId);
 		});
 }
 

@@ -71,6 +71,9 @@ public:
 	UBattleCalibrationWidget* GetCalibrationWidget() const { return CalibrationWidget; }
 	UBattleResultsWidget* GetResultsWidget() const { return ResultsWidget; }
 	UBattleCampWidget* GetCampWidget() const { return CampWidget; }
+	UBattlePopupLayerWidget* GetPopupLayerWidget() const { return PopupLayerWidget.Get(); }
+	UBattleCombatantStatusWidget* GetPartyRowWidget(int32 Index) const { return PartyRows.IsValidIndex(Index) ? PartyRows[Index].Get() : nullptr; }
+	UBattleCombatantStatusWidget* GetEnemyRowWidget(int32 Index) const { return EnemyRows.IsValidIndex(Index) ? EnemyRows[Index].Get() : nullptr; }
 
 	UOverlay* GetPromptLayer() const { return PromptLayer; }
 	UOverlay* GetPopupLayer() const { return PopupLayer; }
@@ -90,6 +93,7 @@ private:
 	void HandlePresentEvent(const FBattleEvent& Event, bool bLive);
 	void HandleFlowStateChanged(EBattleFlowState NewState);
 	void UpdateStrikePrompts();
+	void SyncInitialMP();
 	void SpawnPopupForEvent(const FBattleEvent& Event);
 	FVector CombatantFocusLocation(int32 CombatantIndex, double ZOffset = 0.0) const;
 	FText ResolveCombatantName(int32 CombatantIndex) const;
@@ -100,6 +104,7 @@ private:
 	FDelegateHandle CinematicStateHandle;
 	int32 CurrentDialHits = 0;
 	int32 CurrentDialMaxPresses = 0;
+	TArray<int32> LastKnownMP;
 	bool bCinematicModeActive = false;
 	float ArrivalFadeDurationSeconds = 0.0f;
 	float ArrivalFadeRemainingSeconds = 0.0f;

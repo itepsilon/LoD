@@ -43,6 +43,9 @@ struct FFieldPartyStripRowWidgets
 	TObjectPtr<UTextBlock> SPText;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> MPText;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UHorizontalBox> HPBox;
 
 	UPROPERTY(Transient)
@@ -94,6 +97,7 @@ public:
 	bool IsToastVisible() const;
 	float GetTransitionOverlayAlpha() const { return TransitionOverlayAlpha; }
 	int32 GetPartyRowCount() const { return VisiblePartyRowCount; }
+	FText GetPartyMPText(int32 RowIndex) const;
 
 protected:
 	virtual void NativeOnInitialized() override;

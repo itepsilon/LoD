@@ -13,6 +13,27 @@
 #include "UI/BattleText.h"
 #include "UI/BattleUIStyle.h"
 
+namespace
+{
+	FLinearColor ColorForStatusChip(EBattleStatus InStatus)
+	{
+		switch (InStatus)
+		{
+		case EBattleStatus::Burn:
+			return BattleUIStyle::WeakColor();
+		case EBattleStatus::Barrier:
+			return BattleUIStyle::PartyColor();
+		case EBattleStatus::Sunder:
+			return BattleUIStyle::StatusColor();
+		case EBattleStatus::Haste:
+			return BattleUIStyle::GoodColor();
+		case EBattleStatus::None:
+		default:
+			return BattleUIStyle::StatusColor();
+		}
+	}
+}
+
 bool UBattleCombatantStatusWidget::Initialize()
 {
 	const bool bSuperOk = Super::Initialize();
@@ -78,6 +99,16 @@ void UBattleCombatantStatusWidget::NativeOnInitialized()
 		NameSlot->SetVerticalAlignment(VAlign_Center);
 	}
 
+	ElementBadge = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ElementBadge"));
+	ElementBadge->SetFont(BattleUIStyle::Font(BattleUIStyle::FontSizeSmall, true));
+	ElementBadge->SetColorAndOpacity(FSlateColor(BattleUIStyle::MutedTextColor()));
+	ElementBadge->SetVisibility(ESlateVisibility::Collapsed);
+	if (UHorizontalBoxSlot* ElemSlot = HeaderBox->AddChildToHorizontalBox(ElementBadge))
+	{
+		ElemSlot->SetVerticalAlignment(VAlign_Center);
+		ElemSlot->SetPadding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
+	}
+
 	AscendedBadge = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("AscendedBadge"));
 	AscendedBadge->SetFont(BattleUIStyle::Font(BattleUIStyle::FontSizeSmall, true));
 	AscendedBadge->SetColorAndOpacity(FSlateColor(BattleUIStyle::PerfectColor()));
@@ -141,6 +172,48 @@ void UBattleCombatantStatusWidget::NativeOnInitialized()
 		HPValSlot->SetVerticalAlignment(VAlign_Center);
 	}
 
+	// MP row (shown when MaxMP > 0)
+	MPRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("MPRow"));
+	MPRow->SetVisibility(ESlateVisibility::Collapsed);
+	if (UVerticalBoxSlot* MPSlot = Stack->AddChildToVerticalBox(MPRow))
+	{
+		MPSlot->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 0.0f));
+	}
+
+	UTextBlock* MPLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("MPLabel"));
+	MPLabel->SetFont(BattleUIStyle::Font(BattleUIStyle::FontSizeSmall, true));
+	MPLabel->SetColorAndOpacity(FSlateColor(BattleUIStyle::MutedTextColor()));
+	MPLabel->SetText(BattleText::Get(TEXT("Label_MP")));
+	MPLabel->SetMinDesiredWidth(28.0f);
+	if (UHorizontalBoxSlot* MPLabelSlot = MPRow->AddChildToHorizontalBox(MPLabel))
+	{
+		MPLabelSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	USizeBox* MPBarSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("MPBarSize"));
+	MPBarSize->SetWidthOverride(140.0f);
+	MPBarSize->SetHeightOverride(8.0f);
+	if (UHorizontalBoxSlot* MPBarSlot = MPRow->AddChildToHorizontalBox(MPBarSize))
+	{
+		MPBarSlot->SetVerticalAlignment(VAlign_Center);
+		MPBarSlot->SetPadding(FMargin(4.0f, 0.0f, 8.0f, 0.0f));
+	}
+
+	MPBar = WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("MPBar"));
+	MPBar->SetWidgetStyle(BattleUIStyle::FlatBarStyle(FLinearColor::White));
+	MPBar->SetFillColorAndOpacity(BattleUIStyle::MPColor());
+	MPBar->SetPercent(1.0f);
+	MPBarSize->SetContent(MPBar);
+
+	MPValueText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("MPValueText"));
+	MPValueText->SetFont(BattleUIStyle::Font(BattleUIStyle::FontSizeSmall, false));
+	MPValueText->SetColorAndOpacity(FSlateColor(BattleUIStyle::TextColor()));
+	MPValueText->SetMinDesiredWidth(44.0f);
+	if (UHorizontalBoxSlot* MPValSlot = MPRow->AddChildToHorizontalBox(MPValueText))
+	{
+		MPValSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
 	// Spirit row (Party only)
 	SpiritRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("SpiritRow"));
 	if (UVerticalBoxSlot* SPSlot = Stack->AddChildToVerticalBox(SpiritRow))
@@ -181,6 +254,30 @@ void UBattleCombatantStatusWidget::NativeOnInitialized()
 	{
 		SPValSlot->SetVerticalAlignment(VAlign_Center);
 	}
+
+	// Status chips row (4 pooled chips, collapsed when unused)
+	StatusChipsBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("StatusChipsBox"));
+	StatusChipsBox->SetVisibility(ESlateVisibility::Collapsed);
+	if (UVerticalBoxSlot* ChipsSlot = Stack->AddChildToVerticalBox(StatusChipsBox))
+	{
+		ChipsSlot->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+	}
+
+	StatusChips.Reserve(MaxStatusChips);
+	for (int32 ChipIdx = 0; ChipIdx < MaxStatusChips; ++ChipIdx)
+	{
+		const FName ChipName(*FString::Printf(TEXT("StatusChip_%d"), ChipIdx));
+		UTextBlock* Chip = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), ChipName);
+		Chip->SetFont(BattleUIStyle::Font(BattleUIStyle::FontSizeSmall, true));
+		Chip->SetColorAndOpacity(FSlateColor(BattleUIStyle::StatusColor()));
+		Chip->SetVisibility(ESlateVisibility::Collapsed);
+		if (UHorizontalBoxSlot* ChipSlot = StatusChipsBox->AddChildToHorizontalBox(Chip))
+		{
+			ChipSlot->SetVerticalAlignment(VAlign_Center);
+			ChipSlot->SetPadding(FMargin(ChipIdx == 0 ? 0.0f : 8.0f, 0.0f, 0.0f, 0.0f));
+		}
+		StatusChips.Add(Chip);
+	}
 }
 
 void UBattleCombatantStatusWidget::SetRow(const FBattleStatusRow& Row)
@@ -210,6 +307,21 @@ void UBattleCombatantStatusWidget::SetRow(const FBattleStatusRow& Row)
 	NameText->SetText(Row.Name);
 	NameText->SetColorAndOpacity(FSlateColor(Row.bAlive ? BattleUIStyle::TextColor() : BattleUIStyle::DisabledColor()));
 
+	if (ElementBadge)
+	{
+		if (Row.Element != EBattleElement::None)
+		{
+			ElementBadge->SetText(FBattleHudViewModel::ElementTag(Row.Element));
+			ElementBadge->SetColorAndOpacity(FSlateColor(Row.bAlive ? BattleUIStyle::ElementColor(Row.Element) : BattleUIStyle::DisabledColor()));
+			ElementBadge->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			ElementBadge->SetText(FText::GetEmpty());
+			ElementBadge->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+
 	AscendedBadge->SetVisibility(Row.bAscended ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	DefendingBadge->SetVisibility(Row.bDefending ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 
@@ -217,6 +329,25 @@ void UBattleCombatantStatusWidget::SetRow(const FBattleStatusRow& Row)
 	HPBar->SetFillColorAndOpacity(Row.bAlive ? SideAccent : BattleUIStyle::DisabledColor());
 	HPValueText->SetText(FText::AsNumber(Row.HP));
 	HPValueText->SetColorAndOpacity(FSlateColor(Row.bAlive ? BattleUIStyle::TextColor() : BattleUIStyle::DisabledColor()));
+
+	if (MPRow && MPBar && MPValueText)
+	{
+		if (Row.MaxMP > 0)
+		{
+			MPRow->SetVisibility(ESlateVisibility::HitTestInvisible);
+			MPBar->SetPercent(FBattleHudViewModel::Fraction(Row.MP, Row.MaxMP));
+			MPBar->SetFillColorAndOpacity(Row.bAlive ? BattleUIStyle::MPColor() : BattleUIStyle::DisabledColor());
+			MPValueText->SetText(FText::Format(
+				FTextFormat::FromString(TEXT("{0}/{1}")),
+				{ FText::AsNumber(Row.MP), FText::AsNumber(Row.MaxMP) }));
+			MPValueText->SetColorAndOpacity(FSlateColor(Row.bAlive ? BattleUIStyle::TextColor() : BattleUIStyle::DisabledColor()));
+		}
+		else
+		{
+			MPRow->SetVisibility(ESlateVisibility::Collapsed);
+			MPValueText->SetText(FText::GetEmpty());
+		}
+	}
 
 	if (bIsParty)
 	{
@@ -231,4 +362,68 @@ void UBattleCombatantStatusWidget::SetRow(const FBattleStatusRow& Row)
 	{
 		SpiritRow->SetVisibility(ESlateVisibility::Collapsed);
 	}
+
+	if (StatusChipsBox)
+	{
+		int32 VisibleChips = 0;
+		for (const FActiveStatus& Status : Row.ActiveStatuses)
+		{
+			if (VisibleChips >= StatusChips.Num())
+			{
+				break;
+			}
+			if (Status.Type == EBattleStatus::None || Status.TurnsRemaining <= 0)
+			{
+				continue;
+			}
+			if (UTextBlock* Chip = StatusChips[VisibleChips])
+			{
+				const FText Tag = FBattleHudViewModel::StatusTag(Status.Type);
+				Chip->SetText(FText::Format(
+					FTextFormat::FromString(TEXT("{0} {1}")),
+					{ Tag, FText::AsNumber(Status.TurnsRemaining) }));
+				Chip->SetColorAndOpacity(FSlateColor(Row.bAlive ? ColorForStatusChip(Status.Type) : BattleUIStyle::DisabledColor()));
+				Chip->SetVisibility(ESlateVisibility::HitTestInvisible);
+				++VisibleChips;
+			}
+		}
+
+		for (int32 ChipIdx = VisibleChips; ChipIdx < StatusChips.Num(); ++ChipIdx)
+		{
+			if (UTextBlock* Chip = StatusChips[ChipIdx])
+			{
+				Chip->SetText(FText::GetEmpty());
+				Chip->SetVisibility(ESlateVisibility::Collapsed);
+			}
+		}
+
+		StatusChipsBox->SetVisibility(VisibleChips > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+}
+
+FText UBattleCombatantStatusWidget::GetMPText() const
+{
+	return MPValueText ? MPValueText->GetText() : FText::GetEmpty();
+}
+
+FText UBattleCombatantStatusWidget::GetElementBadgeText() const
+{
+	return ElementBadge ? ElementBadge->GetText() : FText::GetEmpty();
+}
+
+int32 UBattleCombatantStatusWidget::GetVisibleStatusChipCount() const
+{
+	if (!StatusChipsBox || StatusChipsBox->GetVisibility() == ESlateVisibility::Collapsed)
+	{
+		return 0;
+	}
+	int32 Count = 0;
+	for (const TObjectPtr<UTextBlock>& Chip : StatusChips)
+	{
+		if (Chip && Chip->GetVisibility() != ESlateVisibility::Collapsed)
+		{
+			++Count;
+		}
+	}
+	return Count;
 }

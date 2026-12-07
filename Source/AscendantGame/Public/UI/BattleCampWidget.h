@@ -57,6 +57,10 @@ public:
 	virtual bool Initialize() override;
 	void ShowCamp(const FBattleCampModel& Model, const UAscendantCampaignSubsystem& Subsystem);
 
+	FText GetDetailText() const;
+	FText GetRowBadgeText(int32 RowIndex) const;
+	FText GetSubActionLabelText(int32 SubIndex) const;
+
 	FOnBattleMenuIndexClicked OnTabClicked;
 	FOnBattleMenuIndexClicked OnRowClicked;
 	FOnBattleMenuIndexClicked OnSubActionClicked;

@@ -27,6 +27,12 @@ namespace
 		case EBattlePopupStyle::Counter:
 		case EBattlePopupStyle::PowerUp:
 			return BattleUIStyle::CounterColor();
+		case EBattlePopupStyle::Weak:
+			return BattleUIStyle::WeakColor();
+		case EBattlePopupStyle::Resist:
+			return BattleUIStyle::ResistColor();
+		case EBattlePopupStyle::Status:
+			return BattleUIStyle::StatusColor();
 		}
 		return BattleUIStyle::TextColor();
 	}
@@ -43,6 +49,7 @@ namespace
 		{
 		case EBattlePopupStyle::Perfect:
 		case EBattlePopupStyle::Mastery:
+		case EBattlePopupStyle::Weak:
 			BattleUIStyle::DrawStar(OutDrawElements, LayerId, PaintGeo, IconCenter, 7.5f, Color, 2.2f);
 			break;
 		case EBattlePopupStyle::Good:
@@ -54,12 +61,14 @@ namespace
 			break;
 		case EBattlePopupStyle::Counter:
 		case EBattlePopupStyle::PowerUp:
+		case EBattlePopupStyle::Status:
 			BattleUIStyle::DrawDiamond(OutDrawElements, LayerId, PaintGeo, IconCenter, 7.0f, Color, 2.4f);
 			break;
 		case EBattlePopupStyle::Heal:
 			BattleUIStyle::DrawPlus(OutDrawElements, LayerId, PaintGeo, IconCenter, 6.5f, Color, 2.5f);
 			break;
 		case EBattlePopupStyle::Damage:
+		case EBattlePopupStyle::Resist:
 			BattleUIStyle::DrawSquare(OutDrawElements, LayerId, PaintGeo, IconCenter, 5.5f, Color, 2.0f);
 			break;
 		}

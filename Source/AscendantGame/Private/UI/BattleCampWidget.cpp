@@ -44,6 +44,21 @@ namespace
 		return FText::FromName(ChainId);
 	}
 
+	FText ResolveSpellDisplayName(const UCampaignDefinition* CampaignDef, int32 HeroIndex, FName SpellId)
+	{
+		if (CampaignDef)
+		{
+			if (const UBattleSpellDefinition* SpellDef = CampaignDef->FindSpellDefinition(HeroIndex, SpellId))
+			{
+				if (!SpellDef->DisplayName.IsEmpty())
+				{
+					return SpellDef->DisplayName;
+				}
+			}
+		}
+		return FText::FromName(SpellId);
+	}
+
 	FText ResolveItemDisplayName(const UCampaignDefinition* CampaignDef, FName ItemId)
 	{
 		if (CampaignDef)
@@ -481,9 +496,25 @@ void UBattleCampWidget::ShowCamp(const FBattleCampModel& Model, const UAscendant
 			RowData.Label = BattleText::Format(
 				TEXT("Camp_HeroRow"),
 				{ HeroName, FText::AsNumber(HeroState.Level), EquippedName });
-			RowData.Badge = FText::Format(
-				FTextFormat::FromString(TEXT("{0} / {1} {2}")),
-				{ FText::AsNumber(HeroState.CurrentHP), FText::AsNumber(ScaledStats.MaxHP), BattleText::Get(TEXT("Label_HP")) });
+			if (ScaledStats.MaxMP > 0)
+			{
+				RowData.Badge = FText::Format(
+					FTextFormat::FromString(TEXT("{0}/{1} {2}  |  {3}/{4} {5}")),
+					{
+						FText::AsNumber(HeroState.CurrentHP),
+						FText::AsNumber(ScaledStats.MaxHP),
+						BattleText::Get(TEXT("Label_HP")),
+						FText::AsNumber(HeroState.CurrentMP),
+						FText::AsNumber(ScaledStats.MaxMP),
+						BattleText::Get(TEXT("Label_MP"))
+					});
+			}
+			else
+			{
+				RowData.Badge = FText::Format(
+					FTextFormat::FromString(TEXT("{0} / {1} {2}")),
+					{ FText::AsNumber(HeroState.CurrentHP), FText::AsNumber(ScaledStats.MaxHP), BattleText::Get(TEXT("Label_HP")) });
+			}
 			RowData.bEnabled = true;
 		}
 
@@ -524,7 +555,28 @@ void UBattleCampWidget::ShowCamp(const FBattleCampModel& Model, const UAscendant
 					TEXT("Camp_ChainMastery"),
 					{ FocusChainName, FText::AsNumber(MasteryRank), FText::AsNumber(Completions) });
 
-			ComputedDetailText = FText::FromString(FString::Printf(TEXT("%s\n%s"), *StatsLine.ToString(), *MasteryLine.ToString()));
+			FString DetailString = FString::Printf(TEXT("%s\n%s"), *StatsLine.ToString(), *MasteryLine.ToString());
+			if (!SelSpec.Spells.IsEmpty())
+			{
+				TArray<FString> SpellParts;
+				SpellParts.Reserve(SelSpec.Spells.Num());
+				for (const FSpellUnlockEntry& SpellEntry : SelSpec.Spells)
+				{
+					const FText SpellName = ResolveSpellDisplayName(CampaignDef, SelectedRow, SpellEntry.SpellId);
+					if (FBattleProgression::IsSpellUnlocked(SelSpec, SelHero, SpellEntry.SpellId))
+					{
+						SpellParts.Add(SpellName.ToString());
+					}
+					else
+					{
+						const FText LockedTag = BattleText::Format(TEXT("Camp_SpellLocked"), { FText::AsNumber(SpellEntry.UnlockLevel) });
+						SpellParts.Add(FString::Printf(TEXT("%s (%s)"), *SpellName.ToString(), *LockedTag.ToString()));
+					}
+				}
+				const FText SpellsHeader = BattleText::Get(TEXT("Camp_SpellsHeader"));
+				DetailString += FString::Printf(TEXT("\n%s: %s"), *SpellsHeader.ToString(), *FString::Join(SpellParts, TEXT(", ")));
+			}
+			ComputedDetailText = FText::FromString(MoveTemp(DetailString));
 
 			for (const FChainUnlockEntry& ChainEntry : SelSpec.Chains)
 			{
@@ -567,7 +619,7 @@ void UBattleCampWidget::ShowCamp(const FBattleCampModel& Model, const UAscendant
 			{
 				bAnyUsable = FBattleProgression::CanUseCampItem(State, Heroes, Catalog, SlotIdx, INDEX_NONE);
 			}
-			else if (Spec && Spec->Effect == EBattleItemEffect::HealHP)
+			else if (Spec && (Spec->Effect == EBattleItemEffect::HealHP || Spec->Effect == EBattleItemEffect::RestoreMP))
 			{
 				for (int32 HeroIdx = 0; HeroIdx < State.Party.Num(); ++HeroIdx)
 				{
@@ -612,6 +664,21 @@ void UBattleCampWidget::ShowCamp(const FBattleCampModel& Model, const UAscendant
 						SubData.Label = BattleText::Format(
 							TEXT("Camp_ItemHealTarget"),
 							{ HeroName, FText::AsNumber(HeroState.CurrentHP), FText::AsNumber(Stats.MaxHP) });
+						SubData.bEnabled = FBattleProgression::CanUseCampItem(State, Heroes, Catalog, SlotIdx, HeroIdx);
+					}
+				}
+				else if (Spec && Spec->Effect == EBattleItemEffect::RestoreMP)
+				{
+					for (int32 HeroIdx = 0; HeroIdx < State.Party.Num() && HeroIdx < Heroes.Num(); ++HeroIdx)
+					{
+						const FHeroProgressState& HeroState = State.Party[HeroIdx];
+						const FCombatantStats Stats = FBattleProgression::ComputeScaledStats(Heroes[HeroIdx].BaseStats, HeroState.Level);
+						const FText HeroName = ResolveHeroDisplayName(CampaignDef, HeroIdx, HeroState.HeroId);
+
+						FDisplaySubData& SubData = DisplaySubs.AddDefaulted_GetRef();
+						SubData.Label = BattleText::Format(
+							TEXT("Camp_ItemRestoreMPTarget"),
+							{ HeroName, FText::AsNumber(HeroState.CurrentMP), FText::AsNumber(Stats.MaxMP) });
 						SubData.bEnabled = FBattleProgression::CanUseCampItem(State, Heroes, Catalog, SlotIdx, HeroIdx);
 					}
 				}
@@ -838,4 +905,23 @@ void UBattleCampWidget::ShowCamp(const FBattleCampModel& Model, const UAscendant
 			}
 		}
 	}
+}
+
+FText UBattleCampWidget::GetDetailText() const
+{
+	return DetailText ? DetailText->GetText() : FText::GetEmpty();
+}
+
+FText UBattleCampWidget::GetRowBadgeText(int32 RowIndex) const
+{
+	return (RowWidgets.IsValidIndex(RowIndex) && RowWidgets[RowIndex].DetailBadge)
+		? RowWidgets[RowIndex].DetailBadge->GetText()
+		: FText::GetEmpty();
+}
+
+FText UBattleCampWidget::GetSubActionLabelText(int32 SubIndex) const
+{
+	return (SubActionWidgets.IsValidIndex(SubIndex) && SubActionWidgets[SubIndex].Label)
+		? SubActionWidgets[SubIndex].Label->GetText()
+		: FText::GetEmpty();
 }
