@@ -139,7 +139,7 @@ FFieldSanctumPlacement FFieldSanctumLayout::BuildSanctumApproach()
 		}
 	};
 
-	// 5. Three Visible Milestone Guardians
+	// 5. Four Visible Milestone Guardians (3 patrolling + 1 stationary Inner Dais Apex Boss)
 	Out.Guardians = {
 		{
 			TEXT("Guardian_OuterSteps"),
@@ -173,6 +173,18 @@ FFieldSanctumPlacement FFieldSanctumLayout::BuildSanctumApproach()
 			165.0f,
 			820.0f,
 			210.0f
+		},
+		{
+			TEXT("Guardian_SanctumSovereign"),
+			TEXT("SanctumSovereign"),
+			3,
+			TEXT("/Game/Battle/Enemies/DA_Enemy_SanctumSovereign.DA_Enemy_SanctumSovereign"),
+			FVector(13150.0, 0.0, 480.0),
+			FVector(13150.0, 0.0, 480.0),
+			0.0f,
+			0.0f,
+			0.0f,
+			180.0f
 		}
 	};
 
@@ -229,6 +241,10 @@ FName FFieldSanctumLayout::FindGuardianIdForEncounterId(FName InEncounterId)
 	if (InEncounterId == TEXT("ShatteredDaisVanguard"))
 	{
 		return TEXT("Guardian_AstralVanguard");
+	}
+	if (InEncounterId == TEXT("SanctumSovereign"))
+	{
+		return TEXT("Guardian_SanctumSovereign");
 	}
 	return NAME_None;
 }

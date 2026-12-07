@@ -73,13 +73,30 @@ END_DEFINE_SPEC(FFieldSanctumLayoutSpec)
 
 void FFieldSanctumLayoutSpec::Define()
 {
-	It(TEXT("builds 3 terraces 3 reliquaries 3 guardians and resolves zones and roaming fallbacks cleanly"), [this]()
+	It(TEXT("builds 3 terraces 3 reliquaries 4 guardians and resolves zones and roaming fallbacks cleanly"), [this]()
 	{
 		const FFieldSanctumPlacement Placement = FFieldSanctumLayout::BuildSanctumApproach();
 
 		TestEqual(TEXT("Four defined zones (Forecourt plus 3 hostile terraces)"), Placement.Zones.Num(), 4);
 		TestEqual(TEXT("Three Supply Reliquaries"), Placement.Reliquaries.Num(), 3);
-		TestEqual(TEXT("Three Milestone Guardians"), Placement.Guardians.Num(), 3);
+		TestEqual(TEXT("Four Milestone Guardians including Apex Sovereign"), Placement.Guardians.Num(), 4);
+		if (Placement.Guardians.Num() >= 4)
+		{
+			const FFieldGuardianSpec& SovereignSpec = Placement.Guardians[3];
+			TestEqual(TEXT("Guardian 3 Id is Guardian_SanctumSovereign"), SovereignSpec.GuardianId, FName(TEXT("Guardian_SanctumSovereign")));
+			TestEqual(TEXT("Guardian 3 MatchingEncounterId is SanctumSovereign"), SovereignSpec.MatchingEncounterId, FName(TEXT("SanctumSovereign")));
+			TestEqual(TEXT("Guardian 3 EncounterIndex is 3"), SovereignSpec.EncounterIndex, 3);
+			TestTrue(TEXT("Guardian 3 PatrolStart at (13150, 0, 480)"), SovereignSpec.PatrolStart.Equals(FVector(13150.0, 0.0, 480.0), 0.1));
+			TestTrue(TEXT("Guardian 3 PatrolEnd at (13150, 0, 480)"), SovereignSpec.PatrolEnd.Equals(FVector(13150.0, 0.0, 480.0), 0.1));
+			TestNearlyEqual(TEXT("Guardian 3 PatrolSpeed is 0"), SovereignSpec.PatrolSpeed, 0.0f, 1e-4f);
+			TestNearlyEqual(TEXT("Guardian 3 SightRadius is 0"), SovereignSpec.SightRadius, 0.0f, 1e-4f);
+			TestNearlyEqual(TEXT("Guardian 3 EngageRadius is 0"), SovereignSpec.EngageRadius, 0.0f, 1e-4f);
+			TestNearlyEqual(TEXT("Guardian 3 IdleYawDegrees is 180"), SovereignSpec.IdleYawDegrees, 180.0f, 1e-4f);
+		}
+		TestEqual(
+			TEXT("FindGuardianIdForEncounterId maps SanctumSovereign"),
+			FFieldSanctumLayout::FindGuardianIdForEncounterId(TEXT("SanctumSovereign")),
+			FName(TEXT("Guardian_SanctumSovereign")));
 		TestTrue(TEXT("Has walkway tiles"), Placement.Walkways.Num() >= 10);
 		TestEqual(TEXT("Has two ceremonial staircases"), Placement.Staircases.Num(), 2);
 		TestTrue(TEXT("Has columns"), Placement.Columns.Num() >= 12);

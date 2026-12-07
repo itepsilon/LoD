@@ -489,7 +489,7 @@ void FBattleContentSpec::Define()
 		}
 	});
 
-	It(TEXT("loads DA_Campaign_Sanctum six consumables six spells nine Chain Strikes elemental affinities and three escalating encounters valid through Lv 10"), [this]()
+	It(TEXT("loads DA_Campaign_Sanctum six consumables six spells nine Chain Strikes elemental affinities and four escalating encounters valid through Lv 10"), [this]()
 	{
 		const UCampaignDefinition* Campaign = LoadObject<UCampaignDefinition>(
 			nullptr,
@@ -501,7 +501,7 @@ void FBattleContentSpec::Define()
 
 		TestEqual(TEXT("Campaign has 3 heroes"), Campaign->Heroes.Num(), 3);
 		TestEqual(TEXT("Campaign has 6 consumable items"), Campaign->Items.Num(), 6);
-		TestEqual(TEXT("Campaign has 3 escalating encounters"), Campaign->Encounters.Num(), 3);
+		TestEqual(TEXT("Campaign has 4 escalating encounters"), Campaign->Encounters.Num(), 4);
 
 		const UBattleItemDefinition* MoondewPhial = LoadObject<UBattleItemDefinition>(
 			nullptr,
@@ -776,7 +776,7 @@ void FBattleContentSpec::Define()
 		}
 	});
 
-	It(TEXT("loads all 13 Sanctum gear assets and validates geared Lv 1 to Lv 10 setups"), [this]()
+	It(TEXT("loads all 14 Sanctum gear assets and validates geared Lv 1 to Lv 10 setups"), [this]()
 	{
 		const UCampaignDefinition* Campaign = LoadObject<UCampaignDefinition>(
 			nullptr,
@@ -828,10 +828,11 @@ void FBattleContentSpec::Define()
 			{ TEXT("/Game/Battle/Gear/DA_Gear_AethergraceLance.DA_Gear_AethergraceLance"), TEXT("AethergraceLance"), EBattleGearSlotType::Weapon, TEXT("Iselle"), 0, 11, 0, 3, 20, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.0f, true, FLinearColor(0.26f, 0.96f, 0.84f, 1.0f) },
 			{ TEXT("/Game/Battle/Gear/DA_Gear_StarweaverCharm.DA_Gear_StarweaverCharm"), TEXT("StarweaverCharm"), EBattleGearSlotType::Relic, nullptr, 0, 0, 0, 0, 25, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.25f, false, FLinearColor::White },
 			{ TEXT("/Game/Battle/Gear/DA_Gear_MonolithWarhammer.DA_Gear_MonolithWarhammer"), TEXT("MonolithWarhammer"), EBattleGearSlotType::Weapon, TEXT("Brannoc"), 60, 18, 6, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.0f, true, FLinearColor(0.96f, 0.58f, 0.18f, 1.0f) },
-			{ TEXT("/Game/Battle/Gear/DA_Gear_AstralAegisPlate.DA_Gear_AstralAegisPlate"), TEXT("AstralAegisPlate"), EBattleGearSlotType::Armor, nullptr, 80, 0, 12, 0, 15, EBattleElementType::Astral, EBattleStatusType::None, 0.0f, 0.0f, false, FLinearColor::White }
+			{ TEXT("/Game/Battle/Gear/DA_Gear_AstralAegisPlate.DA_Gear_AstralAegisPlate"), TEXT("AstralAegisPlate"), EBattleGearSlotType::Armor, nullptr, 80, 0, 12, 0, 15, EBattleElementType::Astral, EBattleStatusType::None, 0.0f, 0.0f, false, FLinearColor::White },
+			{ TEXT("/Game/Battle/Gear/DA_Gear_AstralCrown.DA_Gear_AstralCrown"), TEXT("AstralCrown"), EBattleGearSlotType::Relic, nullptr, 50, 6, 6, 2, 20, EBattleElementType::None, EBattleStatusType::None, 0.25f, 0.25f, false, FLinearColor::White }
 		};
 
-		TestEqual(TEXT("Campaign GearCatalog has 13 assets"), Campaign->GearCatalog.Num(), 13);
+		TestEqual(TEXT("Campaign GearCatalog has 14 assets"), Campaign->GearCatalog.Num(), 14);
 
 		TMap<FName, const UBattleGearDefinition*> LoadedGearMap;
 		for (const FExpectedGearRow& Row : ExpectedGear)
@@ -906,8 +907,8 @@ void FBattleContentSpec::Define()
 			TestNull(TEXT("Brannoc StarterRelic is null"), Campaign->Heroes[2].StarterRelic.Get());
 		}
 
-		// Encounters 0/1/2 first-clear gear drops (2 each)
-		if (TestEqual(TEXT("Campaign has 3 encounters for first-clear gear"), Campaign->Encounters.Num(), 3))
+		// Encounters 0/1/2/3 first-clear gear drops (2 each for 0/1/2, 1 for 3 SanctumSovereign)
+		if (TestEqual(TEXT("Campaign has 4 encounters for first-clear gear"), Campaign->Encounters.Num(), 4))
 		{
 			if (TestEqual(TEXT("Enc 0 has 2 first-clear gear drops"), Campaign->Encounters[0].FirstClearGearDrops.Num(), 2))
 			{
@@ -924,6 +925,11 @@ void FBattleContentSpec::Define()
 				TestEqual(TEXT("Enc 2 drop 0 is MonolithWarhammer"), static_cast<const UBattleGearDefinition*>(Campaign->Encounters[2].FirstClearGearDrops[0].Get()), LoadedGearMap.FindRef(TEXT("MonolithWarhammer")));
 				TestEqual(TEXT("Enc 2 drop 1 is AstralAegisPlate"), static_cast<const UBattleGearDefinition*>(Campaign->Encounters[2].FirstClearGearDrops[1].Get()), LoadedGearMap.FindRef(TEXT("AstralAegisPlate")));
 			}
+			TestEqual(TEXT("Enc 3 EncounterId is SanctumSovereign"), Campaign->Encounters[3].EncounterId, FName(TEXT("SanctumSovereign")));
+			if (TestEqual(TEXT("Enc 3 has 1 first-clear gear drop"), Campaign->Encounters[3].FirstClearGearDrops.Num(), 1))
+			{
+				TestEqual(TEXT("Enc 3 drop 0 is AstralCrown"), static_cast<const UBattleGearDefinition*>(Campaign->Encounters[3].FirstClearGearDrops[0].Get()), LoadedGearMap.FindRef(TEXT("AstralCrown")));
+			}
 		}
 
 		TArray<FHeroCampaignSpec> HeroSpecs;
@@ -934,7 +940,7 @@ void FBattleContentSpec::Define()
 		TArray<FBattleArmorySlot> StartArmory;
 		Campaign->BuildCoreSpecs(HeroSpecs, ItemCatalog, StartInv, EncSpecs, GearCatalog, StartArmory);
 
-		if (!TestEqual(TEXT("GearCatalog has 13 entries"), GearCatalog.Num(), 13)
+		if (!TestEqual(TEXT("GearCatalog has 14 entries"), GearCatalog.Num(), 14)
 			|| !TestEqual(TEXT("HeroSpecs has 3 entries"), HeroSpecs.Num(), 3))
 		{
 			return;
@@ -1045,6 +1051,177 @@ void FBattleContentSpec::Define()
 					TestEqual(FString::Printf(TEXT("Brannoc geared Attack at Lv %d"), TestLv), BrannocSetup.Stats.Attack, BrannocScaled.Attack + 18);
 					TestEqual(FString::Printf(TEXT("Brannoc geared Defense at Lv %d"), TestLv), BrannocSetup.Stats.Defense, BrannocScaled.Defense + 12);
 					TestTrue(TEXT("Brannoc geared immune Sunder"), BrannocSetup.Passives.IsImmuneToStatus(EBattleStatus::Sunder));
+				}
+			}
+		}
+	});
+
+	It(TEXT("loads DA_Enemy_SanctumSovereign 3 phases DA_Encounter_SanctumSovereign and validates geared Lv 5 to Lv 10 finale"), [this]()
+	{
+		const UEnemyDefinition* Sovereign = LoadObject<UEnemyDefinition>(
+			nullptr,
+			TEXT("/Game/Battle/Enemies/DA_Enemy_SanctumSovereign.DA_Enemy_SanctumSovereign"));
+		if (!TestNotNull(TEXT("DA_Enemy_SanctumSovereign loaded"), Sovereign))
+		{
+			return;
+		}
+
+		TestEqual(TEXT("Sovereign EnemyId"), Sovereign->EnemyId, FName(TEXT("SanctumSovereign")));
+		TestEqual(TEXT("Sovereign DisplayName"), Sovereign->DisplayName.ToString(), FString(TEXT("Sanctum Sovereign")));
+		TestEqual(TEXT("Sovereign MaxHP"), Sovereign->MaxHP, 2400);
+		TestEqual(TEXT("Sovereign Attack"), Sovereign->Attack, 74);
+		TestEqual(TEXT("Sovereign Defense"), Sovereign->Defense, 26);
+		TestEqual(TEXT("Sovereign Speed"), Sovereign->Speed, 13);
+		TestEqual(TEXT("Sovereign XPReward"), Sovereign->XPReward, 900);
+		TestEqual(TEXT("Sovereign Element"), Sovereign->Element, EBattleElementType::Astral);
+		TestEqual(TEXT("Sovereign StrongAttackStatus"), Sovereign->StrongAttackStatus, EBattleStatusType::Sunder);
+		TestNearlyEqual(TEXT("Sovereign BasicWeight"), Sovereign->BasicWeight, 0.45f, 1e-4f);
+		TestNearlyEqual(TEXT("Sovereign StrongWeight"), Sovereign->StrongWeight, 0.35f, 1e-4f);
+		TestNearlyEqual(TEXT("Sovereign BuffWeight"), Sovereign->BuffWeight, 0.20f, 1e-4f);
+		TestNearlyEqual(TEXT("Sovereign CounterChance"), Sovereign->CounterChance, 0.25f, 1e-4f);
+		TestNearlyEqual(TEXT("Sovereign JudgmentDamageMultiplier"), Sovereign->JudgmentDamageMultiplier, 1.45f, 1e-4f);
+		TestEqual(TEXT("Sovereign JudgmentCooldownTurns"), Sovereign->JudgmentCooldownTurns, 2);
+		TestNotNull(TEXT("Sovereign resolves AnimSet"), Sovereign->Visual.ResolveAnimSet());
+		TestNotNull(TEXT("Sovereign resolves WeaponMesh"), Sovereign->Visual.ResolveWeaponMesh());
+
+		if (TestEqual(TEXT("Sovereign has 3 BossPhases"), Sovereign->BossPhases.Num(), 3))
+		{
+			// Phase 0: 1.00 Astral
+			TestNearlyEqual(TEXT("Phase 0 MaxHPPercentThreshold"), Sovereign->BossPhases[0].MaxHPPercentThreshold, 1.00f, 1e-4f);
+			TestEqual(TEXT("Phase 0 Element is Astral"), Sovereign->BossPhases[0].Element, EBattleElementType::Astral);
+			TestNearlyEqual(TEXT("Phase 0 JudgmentWeight"), Sovereign->BossPhases[0].JudgmentWeight, 0.00f, 1e-4f);
+			TestNearlyEqual(TEXT("Phase 0 CounterChance"), Sovereign->BossPhases[0].CounterChance, 0.25f, 1e-4f);
+			TestEqual(TEXT("Phase 0 StrongAttackStatus"), Sovereign->BossPhases[0].StrongAttackStatus, EBattleStatusType::Sunder);
+			TestEqual(TEXT("Phase 0 BonusAttack"), Sovereign->BossPhases[0].BonusAttack, 0);
+			TestEqual(TEXT("Phase 0 BonusSpeed"), Sovereign->BossPhases[0].BonusSpeed, 0);
+
+			// Phase 1: 0.65 Ember
+			TestNearlyEqual(TEXT("Phase 1 MaxHPPercentThreshold"), Sovereign->BossPhases[1].MaxHPPercentThreshold, 0.65f, 1e-4f);
+			TestEqual(TEXT("Phase 1 Element is Ember"), Sovereign->BossPhases[1].Element, EBattleElementType::Ember);
+			TestNearlyEqual(TEXT("Phase 1 JudgmentWeight"), Sovereign->BossPhases[1].JudgmentWeight, 0.30f, 1e-4f);
+			TestNearlyEqual(TEXT("Phase 1 CounterChance"), Sovereign->BossPhases[1].CounterChance, 0.35f, 1e-4f);
+			TestEqual(TEXT("Phase 1 StrongAttackStatus"), Sovereign->BossPhases[1].StrongAttackStatus, EBattleStatusType::Burn);
+			TestEqual(TEXT("Phase 1 BonusAttack"), Sovereign->BossPhases[1].BonusAttack, 6);
+			TestEqual(TEXT("Phase 1 BonusSpeed"), Sovereign->BossPhases[1].BonusSpeed, 2);
+
+			// Phase 2: 0.30 Eclipse
+			TestNearlyEqual(TEXT("Phase 2 MaxHPPercentThreshold"), Sovereign->BossPhases[2].MaxHPPercentThreshold, 0.30f, 1e-4f);
+			TestEqual(TEXT("Phase 2 Element is Eclipse"), Sovereign->BossPhases[2].Element, EBattleElementType::Eclipse);
+			TestNearlyEqual(TEXT("Phase 2 JudgmentWeight"), Sovereign->BossPhases[2].JudgmentWeight, 0.40f, 1e-4f);
+			TestNearlyEqual(TEXT("Phase 2 CounterChance"), Sovereign->BossPhases[2].CounterChance, 0.45f, 1e-4f);
+			TestEqual(TEXT("Phase 2 StrongAttackStatus"), Sovereign->BossPhases[2].StrongAttackStatus, EBattleStatusType::Sunder);
+			TestEqual(TEXT("Phase 2 BonusAttack"), Sovereign->BossPhases[2].BonusAttack, 12);
+			TestEqual(TEXT("Phase 2 BonusSpeed"), Sovereign->BossPhases[2].BonusSpeed, 4);
+		}
+
+#if WITH_EDITOR
+		{
+			FDataValidationContext SovereignValidation;
+			TestEqual(
+				TEXT("DA_Enemy_SanctumSovereign passes IsDataValid"),
+				Sovereign->IsDataValid(SovereignValidation),
+				EDataValidationResult::Valid);
+		}
+#endif
+
+		const UBattleEncounterDefinition* SovereignEnc = LoadObject<UBattleEncounterDefinition>(
+			nullptr,
+			TEXT("/Game/Battle/Encounters/DA_Encounter_SanctumSovereign.DA_Encounter_SanctumSovereign"));
+		const UCampaignDefinition* Campaign = LoadObject<UCampaignDefinition>(
+			nullptr,
+			TEXT("/Game/Battle/Campaign/DA_Campaign_Sanctum.DA_Campaign_Sanctum"));
+		if (!TestNotNull(TEXT("DA_Encounter_SanctumSovereign loaded"), SovereignEnc)
+			|| !TestNotNull(TEXT("DA_Campaign_Sanctum loaded"), Campaign))
+		{
+			return;
+		}
+
+		TestEqual(TEXT("Sovereign encounter has 3 heroes"), SovereignEnc->Party.Num(), 3);
+		if (TestEqual(TEXT("Sovereign encounter has 1 boss enemy"), SovereignEnc->Enemies.Num(), 1))
+		{
+			TestEqual(
+				TEXT("Sovereign encounter enemy 0 is DA_Enemy_SanctumSovereign"),
+				static_cast<const UEnemyDefinition*>(SovereignEnc->Enemies[0].Get()),
+				Sovereign);
+		}
+		if (Campaign->Encounters.Num() >= 4)
+		{
+			TestEqual(
+				TEXT("Campaign encounter 3 links DA_Encounter_SanctumSovereign"),
+				static_cast<const UBattleEncounterDefinition*>(Campaign->Encounters[3].Encounter.Get()),
+				SovereignEnc);
+			TestEqual(TEXT("Campaign encounter 3 RecommendedLevel is 5"), Campaign->Encounters[3].RecommendedLevel, 5);
+		}
+
+#if WITH_EDITOR
+		{
+			FDataValidationContext EncValidation;
+			TestEqual(
+				TEXT("DA_Encounter_SanctumSovereign passes IsDataValid"),
+				SovereignEnc->IsDataValid(EncValidation),
+				EDataValidationResult::Valid);
+		}
+#endif
+
+		TArray<FHeroCampaignSpec> HeroSpecs;
+		TArray<FBattleItemSpec> ItemCatalog;
+		TArray<FBattleInventorySlot> StartInv;
+		TArray<FEncounterCampaignSpec> EncSpecs;
+		TArray<FBattleGearSpec> GearCatalog;
+		TArray<FBattleArmorySlot> StartArmory;
+		Campaign->BuildCoreSpecs(HeroSpecs, ItemCatalog, StartInv, EncSpecs, GearCatalog, StartArmory);
+
+		const int32 FinaleLevels[] = { 5, 10 };
+		for (int32 TestLv : FinaleLevels)
+		{
+			FCampaignState FinaleState = FBattleProgression::MakeInitialState(HeroSpecs, StartInv, GearCatalog, StartArmory);
+			FBattleProgression::AddGearToArmory(FinaleState.Armory, TEXT("AstralCrown"), 1);
+			TestTrue(
+				FString::Printf(TEXT("Equip AstralCrown on Rhen at Lv %d"), TestLv),
+				FBattleProgression::EquipGear(FinaleState, HeroSpecs, GearCatalog, 0, EBattleGearSlot::Relic, TEXT("AstralCrown")));
+
+			for (int32 H = 0; H < FinaleState.Party.Num(); ++H)
+			{
+				FinaleState.Party[H].Level = TestLv;
+				FinaleState.Party[H].XP = FBattleProgression::XPForLevel(TestLv);
+				const FCombatantStats EffStats = FBattleProgression::ComputeEffectiveStats(
+					HeroSpecs[H].BaseStats, TestLv, FinaleState.Party[H].EquippedGear, GearCatalog);
+				FinaleState.Party[H].CurrentHP = EffStats.MaxHP;
+				FinaleState.Party[H].CurrentMP = EffStats.MaxMP;
+			}
+
+			for (bool bAssist : { false, true })
+			{
+				FBattleSettings Settings;
+				Settings.Seed = 77;
+				Settings.bTimingAssist = bAssist;
+				FBattleSetup Setup;
+				TArray<FString> Errors;
+				TestTrue(
+					FString::Printf(TEXT("Sovereign finale valid at Lv %d Assist %d"), TestLv, bAssist ? 1 : 0),
+					FBattleSetupBuilder::BuildForCampaign(*SovereignEnc, *Campaign, FinaleState, Settings, Setup, Errors));
+				TestEqual(
+					FString::Printf(TEXT("Sovereign finale Lv %d Assist %d zero errors"), TestLv, bAssist ? 1 : 0),
+					Errors.Num(),
+					0);
+
+				if (Setup.Combatants.Num() == 4)
+				{
+					const FCombatantSetup& RhenSetup = Setup.Combatants[0];
+					const FCombatantStats RhenScaled = FBattleProgression::ComputeScaledStats(HeroSpecs[0].BaseStats, TestLv);
+					TestEqual(FString::Printf(TEXT("Rhen with AstralCrown MaxHP Lv %d"), TestLv), RhenSetup.Stats.MaxHP, RhenScaled.MaxHP + 50);
+					TestEqual(FString::Printf(TEXT("Rhen with AstralCrown Attack Lv %d"), TestLv), RhenSetup.Stats.Attack, RhenScaled.Attack + 6);
+					TestEqual(FString::Printf(TEXT("Rhen with AstralCrown Defense Lv %d"), TestLv), RhenSetup.Stats.Defense, RhenScaled.Defense + 6);
+					TestEqual(FString::Printf(TEXT("Rhen with AstralCrown Speed Lv %d"), TestLv), RhenSetup.Stats.Speed, RhenScaled.Speed + 2);
+					TestEqual(FString::Printf(TEXT("Rhen with AstralCrown MaxMP Lv %d"), TestLv), RhenSetup.Stats.MaxMP, RhenScaled.MaxMP + 20);
+					TestNearlyEqual(TEXT("Rhen with AstralCrown SpiritGainMultiplier"), RhenSetup.Passives.SpiritGainMultiplier, 1.25f, 1e-4f);
+					TestNearlyEqual(TEXT("Rhen with AstralCrown SpellPowerMultiplier"), RhenSetup.Passives.SpellPowerMultiplier, 1.25f, 1e-4f);
+
+					const FCombatantSetup& BossSetup = Setup.Combatants[3];
+					TestTrue(TEXT("Built Sovereign combatant IsBoss"), BossSetup.IsBoss());
+					TestEqual(TEXT("Built Sovereign combatant has 3 phases"), BossSetup.BossPhases.Num(), 3);
+					TestNearlyEqual(TEXT("Built Sovereign Judgment DamageMultiplier"), BossSetup.BossJudgment.DamageMultiplier, 1.45f, 1e-4f);
+					TestEqual(TEXT("Built Sovereign Judgment CooldownTurns"), BossSetup.BossJudgment.CooldownTurns, 2);
 				}
 			}
 		}
