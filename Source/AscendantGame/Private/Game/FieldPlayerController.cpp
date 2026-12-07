@@ -367,13 +367,25 @@ void AFieldPlayerController::SyncFieldHudAndHeroState()
 			if (const UCampaignDefinition* CampaignDef = Sub->GetCampaignDefinition())
 			{
 				FLinearColor DesiredTint(0.86f, 0.88f, 0.94f, 1.0f);
+				FName LeaderHeroId(TEXT("Rhen"));
 				if (!CampaignDef->Heroes.IsEmpty() && CampaignDef->Heroes[0].Hero)
 				{
 					DesiredTint = CampaignDef->Heroes[0].Hero->Visual.WeaponTint;
+					if (!CampaignDef->Heroes[0].Hero->CombatantId.IsNone())
+					{
+						LeaderHeroId = CampaignDef->Heroes[0].Hero->CombatantId;
+					}
 				}
-				if (!Sub->GetState().Party.IsEmpty())
+				const TArray<FHeroProgressState>& Party = Sub->GetState().Party;
+				const FHeroProgressState* LeaderState = Party.FindByPredicate(
+					[LeaderHeroId](const FHeroProgressState& HeroState) { return HeroState.HeroId == LeaderHeroId; });
+				if (!LeaderState && !Party.IsEmpty())
 				{
-					if (const UBattleGearDefinition* WeaponDef = CampaignDef->FindGearDefinition(Sub->GetState().Party[0].EquippedGear.WeaponId))
+					LeaderState = &Party[0];
+				}
+				if (LeaderState)
+				{
+					if (const UBattleGearDefinition* WeaponDef = CampaignDef->FindGearDefinition(LeaderState->EquippedGear.WeaponId))
 					{
 						if (WeaponDef->bOverrideWeaponTint)
 						{

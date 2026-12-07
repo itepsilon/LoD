@@ -9,6 +9,8 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Components/WrapBox.h"
+#include "Components/WrapBoxSlot.h"
 #include "Data/BattleCampaignDefinitions.h"
 #include "Data/BattleDefinitions.h"
 #include "UI/BattleHudViewModel.h"
@@ -287,8 +289,9 @@ void UBattleCampWidget::NativeOnInitialized()
 		DetailSlot->SetPadding(FMargin(4.0f, 4.0f, 4.0f, 8.0f));
 	}
 
-	// Sub-action buttons (chains / ally targets / Save & Load)
-	SubActionsBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("SubActionsBox"));
+	// Sub-action buttons (chains / gear candidates / ally targets / Save & Load)
+	SubActionsBox = WidgetTree->ConstructWidget<UWrapBox>(UWrapBox::StaticClass(), TEXT("SubActionsBox"));
+	SubActionsBox->SetInnerSlotPadding(FVector2D(6.0f, 4.0f));
 	if (UVerticalBoxSlot* SubSlot = OuterBox->AddChildToVerticalBox(SubActionsBox))
 	{
 		SubSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 10.0f));
@@ -396,9 +399,8 @@ void UBattleCampWidget::EnsureSubActionPoolSize(int32 NeededCount)
 		Sub.Button->OnIndexClicked.AddUObject(this, &UBattleCampWidget::HandleSubButtonClicked);
 		Sub.Button->SetStyle(BattleUIStyle::RowButtonStyle(false, true));
 		Sub.Button->SetVisibility(ESlateVisibility::Collapsed);
-		if (UHorizontalBoxSlot* SubSlot = SubActionsBox->AddChildToHorizontalBox(Sub.Button))
+		if (UWrapBoxSlot* SubSlot = SubActionsBox->AddChildToWrapBox(Sub.Button))
 		{
-			SubSlot->SetPadding(FMargin(SubIndex == 0 ? 0.0f : 6.0f, 0.0f, 0.0f, 0.0f));
 			SubSlot->SetVerticalAlignment(VAlign_Center);
 		}
 
@@ -1148,5 +1150,13 @@ FText UBattleCampWidget::GetSubActionLabelText(int32 SubIndex) const
 {
 	return (SubActionWidgets.IsValidIndex(SubIndex) && SubActionWidgets[SubIndex].Label)
 		? SubActionWidgets[SubIndex].Label->GetText()
+		: FText::GetEmpty();
+}
+
+FText UBattleCampWidget::GetSubActionBadgeText(int32 SubIndex) const
+{
+	return (SubActionWidgets.IsValidIndex(SubIndex) && SubActionWidgets[SubIndex].DetailBadge
+			&& SubActionWidgets[SubIndex].DetailBadge->GetVisibility() != ESlateVisibility::Collapsed)
+		? SubActionWidgets[SubIndex].DetailBadge->GetText()
 		: FText::GetEmpty();
 }

@@ -452,6 +452,94 @@ void FBattleProgressionSpec::Define()
 			TestEqual(TEXT("Rhen full MP scaled to 85"), State.Party[0].CurrentMP, 85);
 			TestTrue(TEXT("Rhen unequips CinderwardTalisman"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Relic, NAME_None));
 			TestEqual(TEXT("Rhen MP clamped down to 60"), State.Party[0].CurrentMP, 60);
+
+			// Non-full HP/MP behavior: equipping +MaxHP/+MaxMP leaves partial HP/MP unchanged; unequipping clamps only when exceeding new max
+			FCampaignState PartialState = FBattleProgression::MakeInitialState(Heroes, {}, Gear, {});
+			FBattleProgression::AddGearToArmory(PartialState.Armory, TEXT("SunforgedBroadblade"), 1);
+			FBattleProgression::AddGearToArmory(PartialState.Armory, TEXT("StonewardHauberk"), 1);
+			FBattleProgression::AddGearToArmory(PartialState.Armory, TEXT("CinderwardTalisman"), 1);
+			PartialState.Party[0].CurrentHP = 200;
+			PartialState.Party[0].CurrentMP = 30;
+			TestTrue(TEXT("Equip +40 HP weapon with partial HP"), FBattleProgression::EquipGear(PartialState, Heroes, Gear, 0, EBattleGearSlot::Weapon, TEXT("SunforgedBroadblade")));
+			TestTrue(TEXT("Equip +25 MP relic with partial MP"), FBattleProgression::EquipGear(PartialState, Heroes, Gear, 0, EBattleGearSlot::Relic, TEXT("CinderwardTalisman")));
+			TestEqual(TEXT("Partial HP stays 200 after equipping +MaxHP weapon"), PartialState.Party[0].CurrentHP, 200);
+			TestEqual(TEXT("Partial MP stays 30 after equipping +MaxMP relic"), PartialState.Party[0].CurrentMP, 30);
+
+			// Unequipping while below base max leaves HP/MP untouched
+			TestTrue(TEXT("Unequip +25 MP relic while MP below base max"), FBattleProgression::EquipGear(PartialState, Heroes, Gear, 0, EBattleGearSlot::Relic, NAME_None));
+			TestEqual(TEXT("Below-max MP stays 30 after unequip"), PartialState.Party[0].CurrentMP, 30);
+			TestTrue(TEXT("Swap back to base weapon while HP below base max"), FBattleProgression::EquipGear(PartialState, Heroes, Gear, 0, EBattleGearSlot::Weapon, TEXT("IronBroadblade")));
+			TestEqual(TEXT("Below-max HP stays 200 after swap"), PartialState.Party[0].CurrentHP, 200);
+
+			// Re-equip bonus gear, set above base max (but below geared max), then unequip -> clamps to new max
+			TestTrue(TEXT("Re-equip SunforgedBroadblade"), FBattleProgression::EquipGear(PartialState, Heroes, Gear, 0, EBattleGearSlot::Weapon, TEXT("SunforgedBroadblade")));
+			TestTrue(TEXT("Re-equip CinderwardTalisman"), FBattleProgression::EquipGear(PartialState, Heroes, Gear, 0, EBattleGearSlot::Relic, TEXT("CinderwardTalisman")));
+			PartialState.Party[0].CurrentHP = 450; // base 420, geared 460
+			PartialState.Party[0].CurrentMP = 75;  // base 60, geared 85
+			TestTrue(TEXT("Swap to IronBroadblade clamps 450 HP to 420"), FBattleProgression::EquipGear(PartialState, Heroes, Gear, 0, EBattleGearSlot::Weapon, TEXT("IronBroadblade")));
+			TestEqual(TEXT("Over-max HP clamped to 420"), PartialState.Party[0].CurrentHP, 420);
+			TestTrue(TEXT("Unequip CinderwardTalisman clamps 75 MP to 60"), FBattleProgression::EquipGear(PartialState, Heroes, Gear, 0, EBattleGearSlot::Relic, NAME_None));
+			TestEqual(TEXT("Over-max MP clamped to 60"), PartialState.Party[0].CurrentMP, 60);
+		});
+
+		It(TEXT("respects geared MaxHP and MaxMP in Camp items RestAtCamp and ApplyBattleVictory level-up deltas"), [this, MakeGearCatalog, MakeTwoHeroes]()
+		{
+			const TArray<FBattleGearSpec> Gear = MakeGearCatalog();
+			const TArray<FHeroCampaignSpec> Heroes = MakeTwoHeroes();
+			const TArray<FBattleItemSpec> ItemCatalog = {
+				{ TEXT("SunleafTonic"), EBattleItemEffect::HealHP, 180 },
+				{ TEXT("MoondewPhial"), EBattleItemEffect::RestoreMP, 40 }
+			};
+
+			FCampaignState State = FBattleProgression::MakeInitialState(
+				Heroes,
+				{ { TEXT("SunleafTonic"), 2 }, { TEXT("MoondewPhial"), 2 } },
+				Gear,
+				{ { TEXT("SunforgedBroadblade"), 1 }, { TEXT("StonewardHauberk"), 1 }, { TEXT("CinderwardTalisman"), 1 } });
+			TestTrue(TEXT("Equip SunforgedBroadblade"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Weapon, TEXT("SunforgedBroadblade")));
+			TestTrue(TEXT("Equip StonewardHauberk"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Armor, TEXT("StonewardHauberk")));
+			TestTrue(TEXT("Equip CinderwardTalisman"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Relic, TEXT("CinderwardTalisman")));
+			// Geared Lv 1 Rhen MaxHP = 510, MaxMP = 85
+
+			// At baseline full (420 HP / 60 MP), Camp items are usable because geared max is 510 / 85
+			State.Party[0].CurrentHP = 420;
+			State.Party[0].CurrentMP = 60;
+			TestTrue(TEXT("CanUseCampItem HealHP allowed at 420 of 510 geared MaxHP"), FBattleProgression::CanUseCampItem(State, Heroes, ItemCatalog, 0, 0, Gear));
+			TestTrue(TEXT("CanUseCampItem RestoreMP allowed at 60 of 85 geared MaxMP"), FBattleProgression::CanUseCampItem(State, Heroes, ItemCatalog, 1, 0, Gear));
+
+			TestTrue(TEXT("UseCampItem HealHP caps at geared 510 MaxHP"), FBattleProgression::UseCampItem(State, Heroes, ItemCatalog, 0, 0, Gear));
+			TestEqual(TEXT("Rhen HP healed to geared 510"), State.Party[0].CurrentHP, 510);
+			TestFalse(TEXT("CanUseCampItem HealHP rejected at full geared 510"), FBattleProgression::CanUseCampItem(State, Heroes, ItemCatalog, 0, 0, Gear));
+
+			TestTrue(TEXT("UseCampItem RestoreMP caps at geared 85 MaxMP"), FBattleProgression::UseCampItem(State, Heroes, ItemCatalog, 1, 0, Gear));
+			TestEqual(TEXT("Rhen MP restored to geared 85"), State.Party[0].CurrentMP, 85);
+			TestFalse(TEXT("CanUseCampItem RestoreMP rejected at full geared 85"), FBattleProgression::CanUseCampItem(State, Heroes, ItemCatalog, 1, 0, Gear));
+
+			// RestAtCamp restores to geared MaxHP and MaxMP
+			State.Party[0].CurrentHP = 150;
+			State.Party[0].CurrentMP = 10;
+			FBattleProgression::RestAtCamp(State, Heroes, Gear);
+			TestEqual(TEXT("RestAtCamp restores geared 510 MaxHP"), State.Party[0].CurrentHP, 510);
+			TestEqual(TEXT("RestAtCamp restores geared 85 MaxMP"), State.Party[0].CurrentMP, 85);
+
+			// ApplyBattleVictory reports geared OldStats and NewStats across level-up (Lv 1 -> Lv 2)
+			FBattleSimulation DummySim;
+			FVictorySummary Summary;
+			FBattleProgression::ApplyBattleVictory(
+				State, Heroes, DummySim, 200, {}, TEXT("OuterSteps"), Summary, Gear, {});
+			if (TestTrue(TEXT("Victory summary includes hero 0 delta"), !Summary.HeroDeltas.IsEmpty()))
+			{
+				const FHeroVictoryDelta& RhenDelta = Summary.HeroDeltas[0];
+				const FCombatantStats ExpectedLv1 = FBattleProgression::ComputeEffectiveStats(Heroes[0].BaseStats, 1, State.Party[0].EquippedGear, Gear);
+				const FCombatantStats ExpectedLv2 = FBattleProgression::ComputeEffectiveStats(Heroes[0].BaseStats, 2, State.Party[0].EquippedGear, Gear);
+				TestEqual(TEXT("Rhen leveled from 1 to 2"), RhenDelta.NewLevel, 2);
+				TestEqual(TEXT("OldStats MaxHP reflects geared Lv 1"), RhenDelta.OldStats.MaxHP, ExpectedLv1.MaxHP);
+				TestEqual(TEXT("OldStats MaxMP reflects geared Lv 1"), RhenDelta.OldStats.MaxMP, ExpectedLv1.MaxMP);
+				TestEqual(TEXT("NewStats MaxHP reflects geared Lv 2"), RhenDelta.NewStats.MaxHP, ExpectedLv2.MaxHP);
+				TestEqual(TEXT("NewStats MaxMP reflects geared Lv 2"), RhenDelta.NewStats.MaxMP, ExpectedLv2.MaxMP);
+				TestEqual(TEXT("NewStats Attack reflects geared Lv 2"), RhenDelta.NewStats.Attack, ExpectedLv2.Attack);
+				TestEqual(TEXT("NewStats Defense reflects geared Lv 2"), RhenDelta.NewStats.Defense, ExpectedLv2.Defense);
+			}
 		});
 
 		It(TEXT("grants FirstClearGearDrops once on first victory and sanitizes corrupt loadouts"), [this, MakeGearCatalog, MakeTwoHeroes]()

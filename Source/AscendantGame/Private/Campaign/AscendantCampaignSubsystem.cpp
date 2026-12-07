@@ -685,7 +685,7 @@ void UAscendantCampaignSubsystem::MigrateLegacyGearIfNeeded(
 	const UAscendantSaveGame& InSaveGame,
 	FCampaignState& InOutState) const
 {
-	if (InSaveGame.SaveVersion >= 4 || !ActiveCampaignDef)
+	if (InSaveGame.SaveVersion >= 4 || !ActiveCampaignDef || GearCatalog.IsEmpty())
 	{
 		return;
 	}

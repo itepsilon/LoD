@@ -884,8 +884,8 @@ void FBattleContentSpec::Define()
 		{
 			TestEqual(
 				TEXT("StartingArmory[0] is VanguardCrest"),
-				Campaign->StartingArmory[0].Gear.Get(),
-				const_cast<UBattleGearDefinition*>(LoadedGearMap.FindRef(TEXT("VanguardCrest"))));
+				static_cast<const UBattleGearDefinition*>(Campaign->StartingArmory[0].Gear.Get()),
+				LoadedGearMap.FindRef(TEXT("VanguardCrest")));
 			TestEqual(TEXT("StartingArmory[0] quantity is 1"), Campaign->StartingArmory[0].Quantity, 1);
 		}
 
@@ -893,16 +893,16 @@ void FBattleContentSpec::Define()
 		if (TestEqual(TEXT("Campaign has 3 heroes for starter gear"), Campaign->Heroes.Num(), 3))
 		{
 			const UBattleGearDefinition* Wayfarer = LoadedGearMap.FindRef(TEXT("WayfarerBrigandine"));
-			TestEqual(TEXT("Rhen StarterWeapon is IronBroadblade"), Campaign->Heroes[0].StarterWeapon.Get(), const_cast<UBattleGearDefinition*>(LoadedGearMap.FindRef(TEXT("IronBroadblade"))));
-			TestEqual(TEXT("Rhen StarterArmor is WayfarerBrigandine"), Campaign->Heroes[0].StarterArmor.Get(), const_cast<UBattleGearDefinition*>(Wayfarer));
+			TestEqual(TEXT("Rhen StarterWeapon is IronBroadblade"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[0].StarterWeapon.Get()), LoadedGearMap.FindRef(TEXT("IronBroadblade")));
+			TestEqual(TEXT("Rhen StarterArmor is WayfarerBrigandine"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[0].StarterArmor.Get()), Wayfarer);
 			TestNull(TEXT("Rhen StarterRelic is null"), Campaign->Heroes[0].StarterRelic.Get());
 
-			TestEqual(TEXT("Iselle StarterWeapon is ZephyrFoil"), Campaign->Heroes[1].StarterWeapon.Get(), const_cast<UBattleGearDefinition*>(LoadedGearMap.FindRef(TEXT("ZephyrFoil"))));
-			TestEqual(TEXT("Iselle StarterArmor is WayfarerBrigandine"), Campaign->Heroes[1].StarterArmor.Get(), const_cast<UBattleGearDefinition*>(Wayfarer));
+			TestEqual(TEXT("Iselle StarterWeapon is ZephyrFoil"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[1].StarterWeapon.Get()), LoadedGearMap.FindRef(TEXT("ZephyrFoil")));
+			TestEqual(TEXT("Iselle StarterArmor is WayfarerBrigandine"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[1].StarterArmor.Get()), Wayfarer);
 			TestNull(TEXT("Iselle StarterRelic is null"), Campaign->Heroes[1].StarterRelic.Get());
 
-			TestEqual(TEXT("Brannoc StarterWeapon is QuarryMaul"), Campaign->Heroes[2].StarterWeapon.Get(), const_cast<UBattleGearDefinition*>(LoadedGearMap.FindRef(TEXT("QuarryMaul"))));
-			TestEqual(TEXT("Brannoc StarterArmor is WayfarerBrigandine"), Campaign->Heroes[2].StarterArmor.Get(), const_cast<UBattleGearDefinition*>(Wayfarer));
+			TestEqual(TEXT("Brannoc StarterWeapon is QuarryMaul"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[2].StarterWeapon.Get()), LoadedGearMap.FindRef(TEXT("QuarryMaul")));
+			TestEqual(TEXT("Brannoc StarterArmor is WayfarerBrigandine"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[2].StarterArmor.Get()), Wayfarer);
 			TestNull(TEXT("Brannoc StarterRelic is null"), Campaign->Heroes[2].StarterRelic.Get());
 		}
 
@@ -911,18 +911,18 @@ void FBattleContentSpec::Define()
 		{
 			if (TestEqual(TEXT("Enc 0 has 2 first-clear gear drops"), Campaign->Encounters[0].FirstClearGearDrops.Num(), 2))
 			{
-				TestEqual(TEXT("Enc 0 drop 0 is CinderwardTalisman"), Campaign->Encounters[0].FirstClearGearDrops[0].Get(), const_cast<UBattleGearDefinition*>(LoadedGearMap.FindRef(TEXT("CinderwardTalisman"))));
-				TestEqual(TEXT("Enc 0 drop 1 is IronwillAnklet"), Campaign->Encounters[0].FirstClearGearDrops[1].Get(), const_cast<UBattleGearDefinition*>(LoadedGearMap.FindRef(TEXT("IronwillAnklet"))));
+				TestEqual(TEXT("Enc 0 drop 0 is CinderwardTalisman"), static_cast<const UBattleGearDefinition*>(Campaign->Encounters[0].FirstClearGearDrops[0].Get()), LoadedGearMap.FindRef(TEXT("CinderwardTalisman")));
+				TestEqual(TEXT("Enc 0 drop 1 is IronwillAnklet"), static_cast<const UBattleGearDefinition*>(Campaign->Encounters[0].FirstClearGearDrops[1].Get()), LoadedGearMap.FindRef(TEXT("IronwillAnklet")));
 			}
 			if (TestEqual(TEXT("Enc 1 has 2 first-clear gear drops"), Campaign->Encounters[1].FirstClearGearDrops.Num(), 2))
 			{
-				TestEqual(TEXT("Enc 1 drop 0 is SunforgedBroadblade"), Campaign->Encounters[1].FirstClearGearDrops[0].Get(), const_cast<UBattleGearDefinition*>(LoadedGearMap.FindRef(TEXT("SunforgedBroadblade"))));
-				TestEqual(TEXT("Enc 1 drop 1 is AethergraceLance"), Campaign->Encounters[1].FirstClearGearDrops[1].Get(), const_cast<UBattleGearDefinition*>(LoadedGearMap.FindRef(TEXT("AethergraceLance"))));
+				TestEqual(TEXT("Enc 1 drop 0 is SunforgedBroadblade"), static_cast<const UBattleGearDefinition*>(Campaign->Encounters[1].FirstClearGearDrops[0].Get()), LoadedGearMap.FindRef(TEXT("SunforgedBroadblade")));
+				TestEqual(TEXT("Enc 1 drop 1 is AethergraceLance"), static_cast<const UBattleGearDefinition*>(Campaign->Encounters[1].FirstClearGearDrops[1].Get()), LoadedGearMap.FindRef(TEXT("AethergraceLance")));
 			}
 			if (TestEqual(TEXT("Enc 2 has 2 first-clear gear drops"), Campaign->Encounters[2].FirstClearGearDrops.Num(), 2))
 			{
-				TestEqual(TEXT("Enc 2 drop 0 is MonolithWarhammer"), Campaign->Encounters[2].FirstClearGearDrops[0].Get(), const_cast<UBattleGearDefinition*>(LoadedGearMap.FindRef(TEXT("MonolithWarhammer"))));
-				TestEqual(TEXT("Enc 2 drop 1 is AstralAegisPlate"), Campaign->Encounters[2].FirstClearGearDrops[1].Get(), const_cast<UBattleGearDefinition*>(LoadedGearMap.FindRef(TEXT("AstralAegisPlate"))));
+				TestEqual(TEXT("Enc 2 drop 0 is MonolithWarhammer"), static_cast<const UBattleGearDefinition*>(Campaign->Encounters[2].FirstClearGearDrops[0].Get()), LoadedGearMap.FindRef(TEXT("MonolithWarhammer")));
+				TestEqual(TEXT("Enc 2 drop 1 is AstralAegisPlate"), static_cast<const UBattleGearDefinition*>(Campaign->Encounters[2].FirstClearGearDrops[1].Get()), LoadedGearMap.FindRef(TEXT("AstralAegisPlate")));
 			}
 		}
 
@@ -934,7 +934,8 @@ void FBattleContentSpec::Define()
 		TArray<FBattleArmorySlot> StartArmory;
 		Campaign->BuildCoreSpecs(HeroSpecs, ItemCatalog, StartInv, EncSpecs, GearCatalog, StartArmory);
 
-		if (GearCatalog.Num() != 13 || HeroSpecs.Num() != 3)
+		if (!TestEqual(TEXT("GearCatalog has 13 entries"), GearCatalog.Num(), 13)
+			|| !TestEqual(TEXT("HeroSpecs has 3 entries"), HeroSpecs.Num(), 3))
 		{
 			return;
 		}
@@ -996,7 +997,7 @@ void FBattleContentSpec::Define()
 			for (int32 EncIdx = 0; EncIdx < Campaign->Encounters.Num(); ++EncIdx)
 			{
 				const UBattleEncounterDefinition* Enc = Campaign->Encounters[EncIdx].Encounter;
-				if (!Enc)
+				if (!TestNotNull(TEXT("Encounter pointer valid"), Enc))
 				{
 					continue;
 				}

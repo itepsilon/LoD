@@ -3,6 +3,7 @@
 #include "BattleSimulation.h"
 #include "BattleTestFixtures.h"
 #include "BattleTestFlags.h"
+#include <limits>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -87,6 +88,26 @@ void FBattleGearAndPassivesSpec::Define()
 			TestFalse(TEXT("SpellPowerMultiplier below 1 rejected"), FBattleSetupValidator::Validate(Setup, Errors));
 
 			Setup = MakeDuelSetup(1, 100);
+			Setup.Combatants[0].Passives.SpiritGainMultiplier = std::numeric_limits<float>::quiet_NaN();
+			Errors.Reset();
+			TestFalse(TEXT("NaN SpiritGainMultiplier rejected"), FBattleSetupValidator::Validate(Setup, Errors));
+
+			Setup = MakeDuelSetup(1, 100);
+			Setup.Combatants[0].Passives.SpiritGainMultiplier = std::numeric_limits<float>::infinity();
+			Errors.Reset();
+			TestFalse(TEXT("Infinite SpiritGainMultiplier rejected"), FBattleSetupValidator::Validate(Setup, Errors));
+
+			Setup = MakeDuelSetup(1, 100);
+			Setup.Combatants[0].Passives.SpellPowerMultiplier = std::numeric_limits<float>::quiet_NaN();
+			Errors.Reset();
+			TestFalse(TEXT("NaN SpellPowerMultiplier rejected"), FBattleSetupValidator::Validate(Setup, Errors));
+
+			Setup = MakeDuelSetup(1, 100);
+			Setup.Combatants[0].Passives.SpellPowerMultiplier = std::numeric_limits<float>::infinity();
+			Errors.Reset();
+			TestFalse(TEXT("Infinite SpellPowerMultiplier rejected"), FBattleSetupValidator::Validate(Setup, Errors));
+
+			Setup = MakeDuelSetup(1, 100);
 			Setup.Combatants[0].Passives.SpiritGainMultiplier = 1.25f;
 			Setup.Combatants[0].Passives.SpellPowerMultiplier = 1.25f;
 			Errors.Reset();
@@ -98,7 +119,7 @@ void FBattleGearAndPassivesSpec::Define()
 	{
 		It(TEXT("reduces incoming warded elemental damage by 35 percent and stacks with Barrier"), [this]()
 		{
-			auto RunEnemyStrongHit = [](bool bWardStone, bool bApplyBarrier, EBattleElement EnemyElement, bool* bOutHadBarrier = nullptr) -> int32
+			auto RunEnemyStrongHit = [this](bool bWardStone, bool bApplyBarrier, EBattleElement EnemyElement, bool* bOutHadBarrier = nullptr) -> int32
 			{
 				FBattleSetup Setup = MakeDuelSetup(1, 500);
 				Setup.Settings.Seed = 77;
@@ -135,13 +156,13 @@ void FBattleGearAndPassivesSpec::Define()
 				Setup.Combatants[1].Behavior.BuffWeight = 0.0f;
 
 				FBattleSimulation Sim;
-				Sim.Start(Setup);
+				TestEqual(TEXT("Ward duel Sim Start Ok"), Sim.Start(Setup), ECommandResult::Ok);
 				TArray<FBattleEvent> Events = Sim.ConsumeEvents();
 				if (bApplyBarrier)
 				{
-					Sim.Ascend();
+					TestEqual(TEXT("Ward duel Ascend Ok"), Sim.Ascend(), ECommandResult::Ok);
 					Events.Append(Sim.ConsumeEvents());
-					Sim.CastSpell(0, 0);
+					TestEqual(TEXT("Ward duel CastSpell Barrier Ok"), Sim.CastSpell(0, 0), ECommandResult::Ok);
 					Events.Append(Sim.ConsumeEvents());
 					if (bOutHadBarrier)
 					{
@@ -250,7 +271,7 @@ void FBattleGearAndPassivesSpec::Define()
 
 		It(TEXT("scales Chain Strike Spirit gain with Spirit Surge"), [this]()
 		{
-			auto MeasureChainSpirit = [](float SpiritMultiplier) -> int32
+			auto MeasureChainSpirit = [this](float SpiritMultiplier) -> int32
 			{
 				FBattleSetup Setup = MakeDuelSetup(1, 900);
 				Setup.Settings.Seed = 11;
@@ -261,9 +282,9 @@ void FBattleGearAndPassivesSpec::Define()
 				Setup.Combatants[1].Stats.Speed = 5;
 
 				FBattleSimulation Sim;
-				Sim.Start(Setup);
+				TestEqual(TEXT("SpiritSurge Sim Start Ok"), Sim.Start(Setup), ECommandResult::Ok);
 				Sim.ConsumeEvents();
-				Sim.Attack(1);
+				TestEqual(TEXT("SpiritSurge Attack Ok"), Sim.Attack(1), ECommandResult::Ok);
 				Sim.AdvanceTime(5.0);
 				return Sim.GetCombatant(0).Spirit;
 			};
@@ -276,7 +297,7 @@ void FBattleGearAndPassivesSpec::Define()
 
 		It(TEXT("scales Ascended Spell damage and heal amount with Spell Focus"), [this]()
 		{
-			auto RunSpellDamage = [](float SpellMultiplier) -> int32
+			auto RunSpellDamage = [this](float SpellMultiplier) -> int32
 			{
 				FBattleSetup Setup = MakeDuelSetup(1, 900);
 				Setup.Settings.Seed = 41;
@@ -298,11 +319,11 @@ void FBattleGearAndPassivesSpec::Define()
 				Setup.Combatants[1].Stats.Speed = 5;
 
 				FBattleSimulation Sim;
-				Sim.Start(Setup);
+				TestEqual(TEXT("SpellDamage Sim Start Ok"), Sim.Start(Setup), ECommandResult::Ok);
 				Sim.ConsumeEvents();
-				Sim.Ascend();
+				TestEqual(TEXT("SpellDamage Ascend Ok"), Sim.Ascend(), ECommandResult::Ok);
 				Sim.ConsumeEvents();
-				Sim.CastSpell(0, 1);
+				TestEqual(TEXT("SpellDamage CastSpell Ok"), Sim.CastSpell(0, 1), ECommandResult::Ok);
 				for (const FBattleEvent& Ev : Sim.ConsumeEvents())
 				{
 					if (Ev.Type == EBattleEventType::DamageDealt && Ev.Source == 0 && Ev.Target == 1)
@@ -313,7 +334,7 @@ void FBattleGearAndPassivesSpec::Define()
 				return 0;
 			};
 
-			auto RunSpellHeal = [](float SpellMultiplier) -> int32
+			auto RunSpellHeal = [this](float SpellMultiplier) -> int32
 			{
 				FBattleSetup Setup = MakeDuelSetup(1, 900);
 				Setup.Settings.Seed = 41;
@@ -335,11 +356,11 @@ void FBattleGearAndPassivesSpec::Define()
 				Setup.Combatants[1].Stats.Speed = 5;
 
 				FBattleSimulation Sim;
-				Sim.Start(Setup);
+				TestEqual(TEXT("SpellHeal Sim Start Ok"), Sim.Start(Setup), ECommandResult::Ok);
 				Sim.ConsumeEvents();
-				Sim.Ascend();
+				TestEqual(TEXT("SpellHeal Ascend Ok"), Sim.Ascend(), ECommandResult::Ok);
 				Sim.ConsumeEvents();
-				Sim.CastSpell(0, 0);
+				TestEqual(TEXT("SpellHeal CastSpell Ok"), Sim.CastSpell(0, 0), ECommandResult::Ok);
 				for (const FBattleEvent& Ev : Sim.ConsumeEvents())
 				{
 					if (Ev.Type == EBattleEventType::Healed && Ev.Source == 0 && Ev.Target == 0)

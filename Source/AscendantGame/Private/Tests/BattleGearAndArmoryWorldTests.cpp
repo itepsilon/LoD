@@ -17,6 +17,7 @@
 #include "UI/BattleCampModel.h"
 #include "UI/BattleCampWidget.h"
 #include "UI/BattleHUDWidget.h"
+#include "UI/BattlePopupLayerWidget.h"
 #include "UI/BattleResultsWidget.h"
 #include "UI/FieldHUDWidget.h"
 #include "UObject/Package.h"
@@ -269,6 +270,14 @@ void FBattleGearAndArmoryWorldSpec::Define()
 		Director->Pacing = FBattleEventPacing::Instant();
 		Director->SetTimeSource([&FakeNow]() { return FakeNow; });
 
+		ABattlePlayerController* BattlePC = TestWorld.World->SpawnActor<ABattlePlayerController>();
+		if (!TestNotNull(TEXT("BattlePC valid"), BattlePC)
+			|| !TestNotNull(TEXT("BattleHUD valid"), BattlePC->GetHUDWidget())
+			|| !TestNotNull(TEXT("PopupLayer valid"), BattlePC->GetHUDWidget()->GetPopupLayerWidget()))
+		{
+			return;
+		}
+
 		bool bSawStatusResisted = false;
 		Director->OnPresentEvent.AddLambda([&bSawStatusResisted](const FBattleEvent& Ev, bool)
 		{
@@ -279,24 +288,41 @@ void FBattleGearAndArmoryWorldSpec::Define()
 		});
 
 		TestTrue(TEXT("Battle started"), Director->StartBattle());
-		ABattlePlayerController* BattlePC = TestWorld.World->SpawnActor<ABattlePlayerController>();
-		if (!TestNotNull(TEXT("BattlePC valid"), BattlePC) || !TestNotNull(TEXT("BattleHUD valid"), BattlePC->GetHUDWidget()))
-		{
-			return;
-		}
 
-		if (ABattleCombatantActor* RhenActor = Director->GetCombatantActor(0))
+		ABattleCombatantActor* RhenActor = Director->GetCombatantActor(0);
+		if (TestNotNull(TEXT("Rhen battle actor valid"), RhenActor))
 		{
 			TestTrue(TEXT("Battle Rhen weapon tint is Sunforged gold"), RhenActor->GetWeaponTint().Equals(SunBlade->WeaponTint, 0.02f));
 		}
 
+		auto QueueContainsBurnImmune = [&BattlePC]() -> bool
+		{
+			if (const UBattlePopupLayerWidget* PopupLayer = BattlePC->GetHUDWidget() ? BattlePC->GetHUDWidget()->GetPopupLayerWidget() : nullptr)
+			{
+				for (const FBattlePopup& Popup : PopupLayer->GetQueue().GetPopups())
+				{
+					if (Popup.Text.ToString() == TEXT("BURN IMMUNE!") && Popup.Style == EBattlePopupStyle::Resist)
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+
 		// Tick until party command turn (enemy acts first at Speed 40 with Burn StrongAttack)
+		bool bSawBurnImmunePopup = QueueContainsBurnImmune();
 		for (int32 Step = 0; Step < 25 && Director->GetFlowState() != EBattleFlowState::AwaitingCommand; ++Step)
 		{
 			FakeNow += 0.05;
 			TestWorld.Tick(0.033f);
+			if (bSawStatusResisted && !bSawBurnImmunePopup)
+			{
+				bSawBurnImmunePopup = QueueContainsBurnImmune();
+			}
 		}
 		TestTrue(TEXT("Observed StatusResisted for Burn"), bSawStatusResisted);
+		TestTrue(TEXT("HUD popup queue contains BURN IMMUNE with Resist style"), bSawBurnImmunePopup || QueueContainsBurnImmune());
 		TestFalse(TEXT("Rhen did not receive Burn"), Director->GetSimulation().GetCombatant(0).HasStatus(EBattleStatus::Burn));
 
 		// Defeat enemy and verify Victory_GearDrop line for Starweaver Charm

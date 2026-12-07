@@ -200,12 +200,43 @@ void FAscendantSaveV4AndGearSpec::Define()
 			TestEqual(TEXT("Migrated v3 retroactively granted Colonnade StonewardHauberk"), FBattleProgression::GetOwnedGearCount(Sub->GetState().Armory, TEXT("StonewardHauberk")), 1);
 			TestEqual(TEXT("Migrated v3 retroactively granted Overlook StarweaverCharm"), FBattleProgression::GetOwnedGearCount(Sub->GetState().Armory, TEXT("StarweaverCharm")), 1);
 
-			// Synthetic v1 -> v4 migration fills MP and grants cleared encounter gear
+			// Synthetic v2 -> v4 migration fills MP to 60 and retroactively grants cleared encounter + opened reliquary gear
+			LegacyV3->SaveVersion = 2;
+			TestTrue(TEXT("Saved synthetic v2"), UGameplayStatics::SaveGameToSlot(LegacyV3, Prefix + TEXT("1"), 0));
+			TestTrue(TEXT("Loaded and migrated v2 to v4"), Sub->LoadFromSlot(1));
+			TestEqual(TEXT("Migrated v2 fills MaxMP 60"), Sub->GetState().Party[0].CurrentMP, 60);
+			TestEqual(TEXT("Migrated v2 owns VanguardCrest"), FBattleProgression::GetOwnedGearCount(Sub->GetState().Armory, TEXT("VanguardCrest")), 1);
+			TestEqual(TEXT("Migrated v2 retroactively granted OuterSteps CinderwardTalisman"), FBattleProgression::GetOwnedGearCount(Sub->GetState().Armory, TEXT("CinderwardTalisman")), 1);
+			TestEqual(TEXT("Migrated v2 retroactively granted Colonnade StonewardHauberk"), FBattleProgression::GetOwnedGearCount(Sub->GetState().Armory, TEXT("StonewardHauberk")), 1);
+			TestEqual(TEXT("Migrated v2 retroactively granted Overlook StarweaverCharm"), FBattleProgression::GetOwnedGearCount(Sub->GetState().Armory, TEXT("StarweaverCharm")), 1);
+
+			// Synthetic v1 -> v4 migration fills MP, grants cleared encounter gear, and ignores OpenedReliquaries
 			LegacyV3->SaveVersion = 1;
 			TestTrue(TEXT("Saved synthetic v1"), UGameplayStatics::SaveGameToSlot(LegacyV3, Prefix + TEXT("1"), 0));
 			TestTrue(TEXT("Loaded and migrated v1 to v4"), Sub->LoadFromSlot(1));
 			TestEqual(TEXT("Migrated v1 fills MaxMP 60"), Sub->GetState().Party[0].CurrentMP, 60);
 			TestEqual(TEXT("Migrated v1 granted CinderwardTalisman"), FBattleProgression::GetOwnedGearCount(Sub->GetState().Armory, TEXT("CinderwardTalisman")), 1);
+			TestEqual(TEXT("Migrated v1 does not grant Colonnade StonewardHauberk"), FBattleProgression::GetOwnedGearCount(Sub->GetState().Armory, TEXT("StonewardHauberk")), 0);
+			TestEqual(TEXT("Migrated v1 does not grant Overlook StarweaverCharm"), FBattleProgression::GetOwnedGearCount(Sub->GetState().Armory, TEXT("StarweaverCharm")), 0);
+
+			// GrantFieldReliquaryLoot rolls back both items and gear when Pouch is at MaxPouchItems
+			Sub->StartNewCampaign();
+			Sub->GetMutableStateForTesting().Inventory = { FBattleInventorySlot{ TEXT("SunleafTonic"), BattleRules::MaxPouchItems } };
+			int32 RollbackNeededSlots = 0;
+			TestFalse(
+				TEXT("Reliquary with mixed items and gear rejected when Pouch is full"),
+				Sub->GrantFieldReliquaryLoot(
+					TEXT("Reliquary_Overlook"),
+					{ FBattleInventorySlot{ TEXT("SunleafTonic"), 1 } },
+					RollbackNeededSlots,
+					{ TEXT("StarweaverCharm") }));
+			TestEqual(TEXT("NeededSlots reports 1 missing pouch slot"), RollbackNeededSlots, 1);
+			TestEqual(TEXT("Pouch count unchanged after rollback"), FBattleProgression::TotalPouchCount(Sub->GetState().Inventory), BattleRules::MaxPouchItems);
+			TestEqual(TEXT("StarweaverCharm not granted after rollback"), FBattleProgression::GetOwnedGearCount(Sub->GetState().Armory, TEXT("StarweaverCharm")), 0);
+			TestFalse(TEXT("Reliquary_Overlook remains unopened after rollback"), Sub->HasOpenedReliquary(TEXT("Reliquary_Overlook")));
+
+			// Reloading v1 into slot 1 so subsequent v5 rejection assertion checks unchanged CurrentMP = 60
+			TestTrue(TEXT("Restored v1 state before v5 rejection check"), Sub->LoadFromSlot(1));
 
 			// Reject v0 and v5 without mutating live state
 			LegacyV3->SaveVersion = 5;
@@ -218,6 +249,20 @@ void FAscendantSaveV4AndGearSpec::Define()
 			TestTrue(TEXT("Saved synthetic v0"), UGameplayStatics::SaveGameToSlot(LegacyV3, Prefix + TEXT("2"), 0));
 			TestFalse(TEXT("Version 0 rejected by GetSlotSummary"), Sub->GetSlotSummary(2).bOccupied);
 			TestFalse(TEXT("Version 0 rejected by LoadFromSlot"), Sub->LoadFromSlot(2));
+
+			// Gearless campaign migrating v2/v3 save never injects uncataloged Sanctum gear IDs into Armory
+			UBattleEncounterDefinition* GearlessEnc = AscendantTestFixtures::MakeTransientEncounter(1, 1, 61);
+			GearlessEnc->Party[0]->CombatantId = TEXT("Rhen");
+			GearlessEnc->Party[0]->MaxHP = 420;
+			GearlessEnc->Party[0]->MaxMP = 60;
+			UCampaignDefinition* GearlessCampaign = NewObject<UCampaignDefinition>(GetTransientPackage());
+			GearlessCampaign->AddHeroEntry(GearlessEnc->Party[0], { GearlessEnc->Party[0]->ChainStrikes[0] }, { 1 });
+			GearlessCampaign->AddEncounterEntry(TEXT("OuterSteps"), FText::FromString(TEXT("Outer Steps")), 1, GearlessEnc, {}, {});
+			Sub->InitializeWithDefinition(GearlessCampaign);
+			LegacyV3->SaveVersion = 2;
+			TestTrue(TEXT("Saved v2 for gearless campaign check"), UGameplayStatics::SaveGameToSlot(LegacyV3, Prefix + TEXT("1"), 0));
+			TestTrue(TEXT("Gearless campaign loads v2 cleanly"), Sub->LoadFromSlot(1));
+			TestEqual(TEXT("Gearless campaign Armory stays empty after v2 migration"), Sub->GetState().Armory.Num(), 0);
 
 			// Layout reliquary specs check
 			const FFieldSanctumPlacement Placement = FFieldSanctumLayout::BuildSanctumApproach();
