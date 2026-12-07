@@ -42,6 +42,9 @@ namespace
 			SavedHero.CurrentMP = HeroState.CurrentMP;
 			SavedHero.CurrentSpirit = HeroState.CurrentSpirit;
 			SavedHero.EquippedChainId = HeroState.EquippedChainId;
+			SavedHero.EquippedWeaponId = HeroState.EquippedGear.WeaponId;
+			SavedHero.EquippedArmorId = HeroState.EquippedGear.ArmorId;
+			SavedHero.EquippedRelicId = HeroState.EquippedGear.RelicId;
 			SavedHero.ChainMastery.Reserve(HeroState.ChainCompletions.Num());
 			for (const TPair<FName, int32>& Pair : HeroState.ChainCompletions)
 			{
@@ -57,6 +60,14 @@ namespace
 			FAscendantSavedItemSlot& SavedSlot = OutSaveGame.Inventory.AddDefaulted_GetRef();
 			SavedSlot.ItemId = InvSlot.ItemId;
 			SavedSlot.Quantity = InvSlot.Quantity;
+		}
+
+		OutSaveGame.Armory.Reset(InState.Armory.Num());
+		for (const FBattleArmorySlot& GearSlot : InState.Armory)
+		{
+			FAscendantSavedGearSlot& SavedGear = OutSaveGame.Armory.AddDefaulted_GetRef();
+			SavedGear.GearId = GearSlot.GearId;
+			SavedGear.Quantity = GearSlot.Quantity;
 		}
 
 		const bool bValidTransform = InFieldState.bHasSavedFieldTransform
@@ -86,6 +97,12 @@ namespace
 			HeroState.CurrentMP = (InSaveGame.SaveVersion < 3) ? -1 : SavedHero.CurrentMP;
 			HeroState.CurrentSpirit = SavedHero.CurrentSpirit;
 			HeroState.EquippedChainId = SavedHero.EquippedChainId;
+			if (InSaveGame.SaveVersion >= 4)
+			{
+				HeroState.EquippedGear.WeaponId = SavedHero.EquippedWeaponId;
+				HeroState.EquippedGear.ArmorId = SavedHero.EquippedArmorId;
+				HeroState.EquippedGear.RelicId = SavedHero.EquippedRelicId;
+			}
 			for (const FAscendantSavedChainMastery& Mastery : SavedHero.ChainMastery)
 			{
 				if (!Mastery.ChainId.IsNone() && Mastery.Completions > 0)
@@ -99,6 +116,15 @@ namespace
 		for (const FAscendantSavedItemSlot& SavedSlot : InSaveGame.Inventory)
 		{
 			OutState.Inventory.Add(FBattleInventorySlot{ SavedSlot.ItemId, SavedSlot.Quantity });
+		}
+
+		if (InSaveGame.SaveVersion >= 4)
+		{
+			OutState.Armory.Reserve(InSaveGame.Armory.Num());
+			for (const FAscendantSavedGearSlot& SavedGear : InSaveGame.Armory)
+			{
+				OutState.Armory.Add(FBattleArmorySlot{ SavedGear.GearId, SavedGear.Quantity });
+			}
 		}
 		return OutState;
 	}
@@ -175,7 +201,7 @@ void UAscendantCampaignSubsystem::StartNewCampaign()
 	RebuildCoreSpecs();
 	if (ActiveCampaignDef)
 	{
-		State = FBattleProgression::MakeInitialState(HeroSpecs, StartingInventory);
+		State = FBattleProgression::MakeInitialState(HeroSpecs, StartingInventory, GearCatalog, StartingArmory);
 	}
 	else
 	{
@@ -217,20 +243,29 @@ bool UAscendantCampaignSubsystem::EquipHeroChainStrike(int32 InHeroIndex, FName 
 	return FBattleProgression::EquipChainStrike(State, HeroSpecs, InHeroIndex, InChainId);
 }
 
+bool UAscendantCampaignSubsystem::EquipHeroGear(int32 InHeroIndex, EBattleGearSlot InSlot, FName InGearId)
+{
+	if (!ActiveCampaignDef)
+	{
+		return false;
+	}
+	return FBattleProgression::EquipGear(State, HeroSpecs, GearCatalog, InHeroIndex, InSlot, InGearId);
+}
+
 bool UAscendantCampaignSubsystem::UseCampItem(int32 InSlotIndex, int32 InTargetHeroIndex)
 {
 	if (!ActiveCampaignDef)
 	{
 		return false;
 	}
-	return FBattleProgression::UseCampItem(State, HeroSpecs, ItemCatalog, InSlotIndex, InTargetHeroIndex);
+	return FBattleProgression::UseCampItem(State, HeroSpecs, ItemCatalog, InSlotIndex, InTargetHeroIndex, GearCatalog);
 }
 
 void UAscendantCampaignSubsystem::RestAtCamp()
 {
 	if (ActiveCampaignDef)
 	{
-		FBattleProgression::RestAtCamp(State, HeroSpecs);
+		FBattleProgression::RestAtCamp(State, HeroSpecs, GearCatalog);
 		FieldState.ThreatMeter = 0.0f;
 	}
 }
@@ -254,7 +289,8 @@ bool UAscendantCampaignSubsystem::HasOpenedReliquary(FName InReliquaryId) const
 bool UAscendantCampaignSubsystem::GrantFieldReliquaryLoot(
 	FName InReliquaryId,
 	const TArray<FBattleInventorySlot>& InItems,
-	int32& OutNeededSlots)
+	int32& OutNeededSlots,
+	const TArray<FName>& InGearIds)
 {
 	OutNeededSlots = 0;
 	if (!ActiveCampaignDef || InReliquaryId.IsNone() || HasOpenedReliquary(InReliquaryId))
@@ -274,6 +310,18 @@ bool UAscendantCampaignSubsystem::GrantFieldReliquaryLoot(
 		return false;
 	};
 
+	auto IsCatalogGear = [this](FName InGearId) -> bool
+	{
+		for (const FBattleGearSpec& Spec : GearCatalog)
+		{
+			if (Spec.Id == InGearId)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
 	TArray<FBattleInventorySlot> ValidItems;
 	int64 TotalIncoming = 0;
 	for (const FBattleInventorySlot& ItemSlot : InItems)
@@ -285,13 +333,22 @@ bool UAscendantCampaignSubsystem::GrantFieldReliquaryLoot(
 		}
 	}
 
-	if (TotalIncoming <= 0)
+	TArray<FName> ValidGearIds;
+	for (const FName GearId : InGearIds)
+	{
+		if (!GearId.IsNone() && IsCatalogGear(GearId))
+		{
+			ValidGearIds.Add(GearId);
+		}
+	}
+
+	if (TotalIncoming <= 0 && ValidGearIds.IsEmpty())
 	{
 		return false;
 	}
 
 	const int64 CurrentCount = FBattleProgression::TotalPouchCount(State.Inventory);
-	if (CurrentCount + TotalIncoming > BattleRules::MaxPouchItems)
+	if (TotalIncoming > 0 && CurrentCount + TotalIncoming > BattleRules::MaxPouchItems)
 	{
 		OutNeededSlots = static_cast<int32>(FMath::Min<int64>(TotalIncoming, TNumericLimits<int32>::Max()));
 		return false;
@@ -300,6 +357,10 @@ bool UAscendantCampaignSubsystem::GrantFieldReliquaryLoot(
 	for (const FBattleInventorySlot& ItemSlot : ValidItems)
 	{
 		FBattleProgression::AddItemsToPouch(State.Inventory, ItemSlot.ItemId, ItemSlot.Quantity);
+	}
+	for (const FName GearId : ValidGearIds)
+	{
+		FBattleProgression::AddGearToArmory(State.Armory, GearId, 1);
 	}
 	FieldState.OpenedReliquaries.Add(InReliquaryId);
 	return true;
@@ -481,10 +542,12 @@ void UAscendantCampaignSubsystem::RecordBattleVictory(
 
 	FName ClearedEncounterId = NAME_None;
 	TArray<FEncounterDropSpec> Drops;
+	TArray<FName> FirstClearGearDrops;
 	if (EncounterSpecs.IsValidIndex(State.ActiveEncounterIndex))
 	{
 		ClearedEncounterId = EncounterSpecs[State.ActiveEncounterIndex].EncounterId;
 		Drops = EncounterSpecs[State.ActiveEncounterIndex].GuaranteedDrops;
+		FirstClearGearDrops = EncounterSpecs[State.ActiveEncounterIndex].FirstClearGearDrops;
 	}
 
 	FBattleProgression::ApplyBattleVictory(
@@ -494,7 +557,9 @@ void UAscendantCampaignSubsystem::RecordBattleVictory(
 		InEarnedXP,
 		Drops,
 		ClearedEncounterId,
-		OutSummary);
+		OutSummary,
+		GearCatalog,
+		FirstClearGearDrops);
 }
 
 bool UAscendantCampaignSubsystem::SaveToSlot(int32 InSlotIndex)
@@ -532,7 +597,8 @@ bool UAscendantCampaignSubsystem::LoadFromSlot(int32 InSlotIndex)
 	}
 
 	FCampaignState CandidateState = ConvertSaveGameToState(*Loaded);
-	FBattleProgression::SanitizeLoadedState(CandidateState, HeroSpecs, ItemCatalog, EncounterSpecs);
+	MigrateLegacyGearIfNeeded(*Loaded, CandidateState);
+	FBattleProgression::SanitizeLoadedState(CandidateState, HeroSpecs, ItemCatalog, EncounterSpecs, GearCatalog);
 	FFieldWorldState CandidateFieldState = ConvertSaveGameToFieldState(*Loaded, CandidateState);
 	State = MoveTemp(CandidateState);
 	FieldState = MoveTemp(CandidateFieldState);
@@ -576,7 +642,8 @@ FAscendantSaveSlotSummary UAscendantCampaignSubsystem::GetSlotSummary(int32 InSl
 	FCampaignState CandidateState = ConvertSaveGameToState(*Loaded);
 	if (ActiveCampaignDef)
 	{
-		FBattleProgression::SanitizeLoadedState(CandidateState, HeroSpecs, ItemCatalog, EncounterSpecs);
+		MigrateLegacyGearIfNeeded(*Loaded, CandidateState);
+		FBattleProgression::SanitizeLoadedState(CandidateState, HeroSpecs, ItemCatalog, EncounterSpecs, GearCatalog);
 		if (ActiveCampaignDef->Encounters.IsValidIndex(CandidateState.ActiveEncounterIndex))
 		{
 			Summary.ActiveEncounterName = ActiveCampaignDef->Encounters[CandidateState.ActiveEncounterIndex].DisplayName;
@@ -595,7 +662,13 @@ void UAscendantCampaignSubsystem::RebuildCoreSpecs()
 {
 	if (ActiveCampaignDef)
 	{
-		ActiveCampaignDef->BuildCoreSpecs(HeroSpecs, ItemCatalog, StartingInventory, EncounterSpecs);
+		ActiveCampaignDef->BuildCoreSpecs(
+			HeroSpecs,
+			ItemCatalog,
+			StartingInventory,
+			EncounterSpecs,
+			GearCatalog,
+			StartingArmory);
 	}
 	else
 	{
@@ -603,6 +676,55 @@ void UAscendantCampaignSubsystem::RebuildCoreSpecs()
 		ItemCatalog.Reset();
 		StartingInventory.Reset();
 		EncounterSpecs.Reset();
+		GearCatalog.Reset();
+		StartingArmory.Reset();
+	}
+}
+
+void UAscendantCampaignSubsystem::MigrateLegacyGearIfNeeded(
+	const UAscendantSaveGame& InSaveGame,
+	FCampaignState& InOutState) const
+{
+	if (InSaveGame.SaveVersion >= 4 || !ActiveCampaignDef || GearCatalog.IsEmpty())
+	{
+		return;
+	}
+
+	for (const FBattleArmorySlot& Slot : StartingArmory)
+	{
+		FBattleProgression::AddGearToArmory(InOutState.Armory, Slot.GearId, Slot.Quantity);
+	}
+	for (FHeroProgressState& HeroState : InOutState.Party)
+	{
+		if (const FHeroCampaignSpec* Spec = HeroSpecs.FindByPredicate(
+			[&HeroState](const FHeroCampaignSpec& S) { return S.HeroId == HeroState.HeroId; }))
+		{
+			HeroState.EquippedGear = Spec->StarterGear;
+		}
+	}
+	for (const FEncounterCampaignSpec& Enc : EncounterSpecs)
+	{
+		if (InOutState.ClearedEncounters.Contains(Enc.EncounterId))
+		{
+			for (const FName GearId : Enc.FirstClearGearDrops)
+			{
+				FBattleProgression::AddGearToArmory(InOutState.Armory, GearId, 1);
+			}
+		}
+	}
+	if (InSaveGame.SaveVersion >= 2 && !InSaveGame.OpenedReliquaries.IsEmpty())
+	{
+		const FFieldSanctumPlacement Placement = FFieldSanctumLayout::BuildSanctumApproach();
+		for (const FFieldReliquarySpec& Rel : Placement.Reliquaries)
+		{
+			if (InSaveGame.OpenedReliquaries.Contains(Rel.ReliquaryId))
+			{
+				for (const FName GearId : Rel.GearItems)
+				{
+					FBattleProgression::AddGearToArmory(InOutState.Armory, GearId, 1);
+				}
+			}
+		}
 	}
 }
 

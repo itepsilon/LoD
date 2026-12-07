@@ -23,6 +23,59 @@ namespace
 		}
 		return InSpec.Chains.IsEmpty() ? NAME_None : InSpec.Chains[0].ChainId;
 	}
+
+	const FBattleGearSpec* FindGearSpec(const TArray<FBattleGearSpec>& InGearCatalog, FName InGearId)
+	{
+		if (InGearId.IsNone())
+		{
+			return nullptr;
+		}
+		return InGearCatalog.FindByPredicate([InGearId](const FBattleGearSpec& Spec) { return Spec.Id == InGearId; });
+	}
+
+	bool IsGearValidForHeroSlot(
+		const FBattleGearSpec* InGearSpec,
+		FName InHeroId,
+		EBattleGearSlot InSlot)
+	{
+		if (!InGearSpec || InGearSpec->Slot != InSlot)
+		{
+			return false;
+		}
+		return InGearSpec->RestrictedHeroId.IsNone() || InGearSpec->RestrictedHeroId == InHeroId;
+	}
+
+	void EnsureStarterGearStock(
+		TArray<FBattleArmorySlot>& InOutArmory,
+		const TArray<FHeroCampaignSpec>& InSpecs,
+		const TArray<FBattleGearSpec>& InGearCatalog)
+	{
+		if (InGearCatalog.IsEmpty())
+		{
+			return;
+		}
+		TMap<FName, int32> RequiredCounts;
+		for (const FHeroCampaignSpec& Spec : InSpecs)
+		{
+			const EBattleGearSlot Slots[3] = { EBattleGearSlot::Weapon, EBattleGearSlot::Armor, EBattleGearSlot::Relic };
+			for (const EBattleGearSlot GearSlot : Slots)
+			{
+				const FName GearId = Spec.StarterGear.GetSlot(GearSlot);
+				if (IsGearValidForHeroSlot(FindGearSpec(InGearCatalog, GearId), Spec.HeroId, GearSlot))
+				{
+					RequiredCounts.FindOrAdd(GearId) += 1;
+				}
+			}
+		}
+		for (const TPair<FName, int32>& Pair : RequiredCounts)
+		{
+			const int32 Owned = FBattleProgression::GetOwnedGearCount(InOutArmory, Pair.Key);
+			if (Owned < Pair.Value)
+			{
+				FBattleProgression::AddGearToArmory(InOutArmory, Pair.Key, Pair.Value - Owned);
+			}
+		}
+	}
 }
 
 int32 FBattleProgression::XPForLevel(int32 InLevel)
@@ -66,6 +119,72 @@ FCombatantStats FBattleProgression::ComputeScaledStats(const FCombatantStats& In
 	return Out;
 }
 
+FCombatantStats FBattleProgression::ComputeEffectiveStats(
+	const FCombatantStats& InBaseStats,
+	int32 InLevel,
+	const FHeroGearLoadout& InLoadout,
+	const TArray<FBattleGearSpec>& InGearCatalog)
+{
+	FCombatantStats Out = ComputeScaledStats(InBaseStats, InLevel);
+	if (InGearCatalog.IsEmpty())
+	{
+		return Out;
+	}
+
+	const FName EquippedIds[3] = { InLoadout.WeaponId, InLoadout.ArmorId, InLoadout.RelicId };
+	for (const FName GearId : EquippedIds)
+	{
+		if (const FBattleGearSpec* Spec = FindGearSpec(InGearCatalog, GearId))
+		{
+			Out.MaxHP += Spec->StatBonus.MaxHP;
+			Out.Attack += Spec->StatBonus.Attack;
+			Out.Defense += Spec->StatBonus.Defense;
+			Out.Speed += Spec->StatBonus.Speed;
+			Out.MaxMP += Spec->StatBonus.MaxMP;
+		}
+	}
+
+	Out.MaxHP = FMath::Max(1, Out.MaxHP);
+	Out.Attack = FMath::Max(0, Out.Attack);
+	Out.Defense = FMath::Max(0, Out.Defense);
+	Out.Speed = FMath::Max(1, Out.Speed);
+	Out.MaxMP = FMath::Max(0, Out.MaxMP);
+	return Out;
+}
+
+FCombatantPassives FBattleProgression::ComputeEffectivePassives(
+	const FHeroGearLoadout& InLoadout,
+	const TArray<FBattleGearSpec>& InGearCatalog)
+{
+	FCombatantPassives Out;
+	if (InGearCatalog.IsEmpty())
+	{
+		return Out;
+	}
+
+	const FName EquippedIds[3] = { InLoadout.WeaponId, InLoadout.ArmorId, InLoadout.RelicId };
+	for (const FName GearId : EquippedIds)
+	{
+		if (const FBattleGearSpec* Spec = FindGearSpec(InGearCatalog, GearId))
+		{
+			Out.AddElementWard(Spec->WardElement);
+			Out.AddStatusImmunity(Spec->ImmuneStatus);
+			if (FMath::IsFinite(Spec->SpiritGainBonus) && Spec->SpiritGainBonus > 0.0f)
+			{
+				Out.SpiritGainMultiplier += Spec->SpiritGainBonus;
+			}
+			if (FMath::IsFinite(Spec->SpellPowerBonus) && Spec->SpellPowerBonus > 0.0f)
+			{
+				Out.SpellPowerMultiplier += Spec->SpellPowerBonus;
+			}
+		}
+	}
+
+	Out.SpiritGainMultiplier = FMath::Max(1.0f, Out.SpiritGainMultiplier);
+	Out.SpellPowerMultiplier = FMath::Max(1.0f, Out.SpellPowerMultiplier);
+	return Out;
+}
+
 int32 FBattleProgression::GetMasteryRank(int32 InCompletions)
 {
 	return FBattleMastery::LevelForCompletions(FMath::Max(0, InCompletions));
@@ -84,19 +203,178 @@ int32 FBattleProgression::NextMasteryThreshold(int32 InCompletions)
 	return 0;
 }
 
+void FBattleProgression::AddGearToArmory(
+	TArray<FBattleArmorySlot>& InOutArmory,
+	FName InGearId,
+	int32 InQuantity)
+{
+	if (InGearId.IsNone() || InQuantity <= 0)
+	{
+		return;
+	}
+	for (FBattleArmorySlot& Slot : InOutArmory)
+	{
+		if (Slot.GearId == InGearId)
+		{
+			Slot.Quantity += InQuantity;
+			return;
+		}
+	}
+	InOutArmory.Add(FBattleArmorySlot{ InGearId, InQuantity });
+}
+
+int32 FBattleProgression::GetOwnedGearCount(
+	const TArray<FBattleArmorySlot>& InArmory,
+	FName InGearId)
+{
+	if (InGearId.IsNone())
+	{
+		return 0;
+	}
+	int32 Total = 0;
+	for (const FBattleArmorySlot& Slot : InArmory)
+	{
+		if (Slot.GearId == InGearId && Slot.Quantity > 0)
+		{
+			Total += Slot.Quantity;
+		}
+	}
+	return Total;
+}
+
+int32 FBattleProgression::GetEquippedGearCount(
+	const FCampaignState& InState,
+	FName InGearId,
+	int32 ExcludeHeroIndex)
+{
+	if (InGearId.IsNone())
+	{
+		return 0;
+	}
+	int32 Count = 0;
+	for (int32 HeroIdx = 0; HeroIdx < InState.Party.Num(); ++HeroIdx)
+	{
+		if (HeroIdx == ExcludeHeroIndex)
+		{
+			continue;
+		}
+		const FHeroGearLoadout& Loadout = InState.Party[HeroIdx].EquippedGear;
+		if (Loadout.WeaponId == InGearId)
+		{
+			++Count;
+		}
+		if (Loadout.ArmorId == InGearId)
+		{
+			++Count;
+		}
+		if (Loadout.RelicId == InGearId)
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
+int32 FBattleProgression::GetAvailableGearCount(
+	const FCampaignState& InState,
+	FName InGearId,
+	int32 ForHeroIndex)
+{
+	const int32 Owned = GetOwnedGearCount(InState.Armory, InGearId);
+	const int32 EquippedByOthers = GetEquippedGearCount(InState, InGearId, ForHeroIndex);
+	return FMath::Max(0, Owned - EquippedByOthers);
+}
+
+bool FBattleProgression::CanEquipGear(
+	const FCampaignState& InState,
+	const TArray<FHeroCampaignSpec>& InSpecs,
+	const TArray<FBattleGearSpec>& InGearCatalog,
+	int32 InHeroIndex,
+	EBattleGearSlot InSlot,
+	FName InGearId)
+{
+	if (!InState.Party.IsValidIndex(InHeroIndex) || !InSpecs.IsValidIndex(InHeroIndex))
+	{
+		return false;
+	}
+	if (InGearId.IsNone())
+	{
+		return InSlot == EBattleGearSlot::Relic;
+	}
+	const FBattleGearSpec* Spec = FindGearSpec(InGearCatalog, InGearId);
+	if (!IsGearValidForHeroSlot(Spec, InSpecs[InHeroIndex].HeroId, InSlot))
+	{
+		return false;
+	}
+	return GetAvailableGearCount(InState, InGearId, InHeroIndex) > 0;
+}
+
+bool FBattleProgression::EquipGear(
+	FCampaignState& InOutState,
+	const TArray<FHeroCampaignSpec>& InSpecs,
+	const TArray<FBattleGearSpec>& InGearCatalog,
+	int32 InHeroIndex,
+	EBattleGearSlot InSlot,
+	FName InGearId)
+{
+	if (!CanEquipGear(InOutState, InSpecs, InGearCatalog, InHeroIndex, InSlot, InGearId))
+	{
+		return false;
+	}
+	FHeroProgressState& HeroState = InOutState.Party[InHeroIndex];
+	const FHeroCampaignSpec& HeroSpec = InSpecs[InHeroIndex];
+	if (HeroState.EquippedGear.GetSlot(InSlot) == InGearId)
+	{
+		return true;
+	}
+
+	const FCombatantStats OldStats = ComputeEffectiveStats(HeroSpec.BaseStats, HeroState.Level, HeroState.EquippedGear, InGearCatalog);
+	const bool bWasFullHP = (HeroState.CurrentHP >= OldStats.MaxHP);
+	const bool bWasFullMP = (HeroState.CurrentMP >= OldStats.MaxMP);
+
+	HeroState.EquippedGear.SetSlot(InSlot, InGearId);
+
+	const FCombatantStats NewStats = ComputeEffectiveStats(HeroSpec.BaseStats, HeroState.Level, HeroState.EquippedGear, InGearCatalog);
+	HeroState.CurrentHP = bWasFullHP ? NewStats.MaxHP : FMath::Clamp(HeroState.CurrentHP, 1, NewStats.MaxHP);
+	HeroState.CurrentMP = bWasFullMP ? NewStats.MaxMP : FMath::Clamp(HeroState.CurrentMP, 0, NewStats.MaxMP);
+	return true;
+}
+
 FCampaignState FBattleProgression::MakeInitialState(
 	const TArray<FHeroCampaignSpec>& InHeroes,
-	const TArray<FBattleInventorySlot>& InStartingInventory)
+	const TArray<FBattleInventorySlot>& InStartingInventory,
+	const TArray<FBattleGearSpec>& InGearCatalog,
+	const TArray<FBattleArmorySlot>& InStartingArmory)
 {
 	FCampaignState State;
+	for (const FBattleArmorySlot& ArmorySlot : InStartingArmory)
+	{
+		if (!ArmorySlot.GearId.IsNone()
+			&& ArmorySlot.Quantity > 0
+			&& (InGearCatalog.IsEmpty() || FindGearSpec(InGearCatalog, ArmorySlot.GearId) != nullptr))
+		{
+			AddGearToArmory(State.Armory, ArmorySlot.GearId, ArmorySlot.Quantity);
+		}
+	}
+	EnsureStarterGearStock(State.Armory, InHeroes, InGearCatalog);
+
 	State.Party.Reserve(InHeroes.Num());
+	const EBattleGearSlot GearSlots[3] = { EBattleGearSlot::Weapon, EBattleGearSlot::Armor, EBattleGearSlot::Relic };
 	for (const FHeroCampaignSpec& HeroSpec : InHeroes)
 	{
 		FHeroProgressState& Hero = State.Party.AddDefaulted_GetRef();
 		Hero.HeroId = HeroSpec.HeroId;
 		Hero.Level = 1;
 		Hero.XP = 0;
-		const FCombatantStats Lv1Stats = ComputeScaledStats(HeroSpec.BaseStats, 1);
+		for (const EBattleGearSlot GearSlot : GearSlots)
+		{
+			const FName StarterId = HeroSpec.StarterGear.GetSlot(GearSlot);
+			if (IsGearValidForHeroSlot(FindGearSpec(InGearCatalog, StarterId), HeroSpec.HeroId, GearSlot))
+			{
+				Hero.EquippedGear.SetSlot(GearSlot, StarterId);
+			}
+		}
+		const FCombatantStats Lv1Stats = ComputeEffectiveStats(HeroSpec.BaseStats, 1, Hero.EquippedGear, InGearCatalog);
 		Hero.CurrentHP = Lv1Stats.MaxHP;
 		Hero.CurrentMP = Lv1Stats.MaxMP;
 		Hero.CurrentSpirit = 0;
@@ -224,7 +502,9 @@ void FBattleProgression::ApplyBattleVictory(
 	int32 InEarnedXP,
 	const TArray<FEncounterDropSpec>& InDrops,
 	FName InClearedEncounterId,
-	FVictorySummary& OutSummary)
+	FVictorySummary& OutSummary,
+	const TArray<FBattleGearSpec>& InGearCatalog,
+	const TArray<FName>& InFirstClearGearDrops)
 {
 	OutSummary = FVictorySummary();
 	const int32 SafeXP = FMath::Max(0, InEarnedXP);
@@ -246,7 +526,7 @@ void FBattleProgression::ApplyBattleVictory(
 		FHeroVictoryDelta& Delta = OutSummary.HeroDeltas.AddDefaulted_GetRef();
 		Delta.HeroId = HeroState.HeroId;
 		Delta.OldLevel = HeroState.Level;
-		Delta.OldStats = ComputeScaledStats(HeroSpec.BaseStats, HeroState.Level);
+		Delta.OldStats = ComputeEffectiveStats(HeroSpec.BaseStats, HeroState.Level, HeroState.EquippedGear, InGearCatalog);
 		Delta.UsedChainId = HeroState.EquippedChainId;
 
 		// Match combatant in finished simulation by HeroId
@@ -298,7 +578,7 @@ void FBattleProgression::ApplyBattleVictory(
 		HeroState.XP += SafeXP;
 		HeroState.Level = LevelForXP(HeroState.XP);
 		Delta.NewLevel = HeroState.Level;
-		Delta.NewStats = ComputeScaledStats(HeroSpec.BaseStats, HeroState.Level);
+		Delta.NewStats = ComputeEffectiveStats(HeroSpec.BaseStats, HeroState.Level, HeroState.EquippedGear, InGearCatalog);
 
 		if (Delta.NewLevel > Delta.OldLevel)
 		{
@@ -342,6 +622,18 @@ void FBattleProgression::ApplyBattleVictory(
 		}
 		OutSummary.OverflowItemCount += (Drop.Quantity - Granted);
 	}
+
+	if (OutSummary.bFirstClearOfEncounter)
+	{
+		for (const FName GearId : InFirstClearGearDrops)
+		{
+			if (!GearId.IsNone() && (InGearCatalog.IsEmpty() || FindGearSpec(InGearCatalog, GearId) != nullptr))
+			{
+				AddGearToArmory(InOutState.Armory, GearId, 1);
+				OutSummary.GrantedGearIds.Add(GearId);
+			}
+		}
+	}
 }
 
 bool FBattleProgression::CanUseCampItem(
@@ -349,7 +641,8 @@ bool FBattleProgression::CanUseCampItem(
 	const TArray<FHeroCampaignSpec>& InSpecs,
 	const TArray<FBattleItemSpec>& InCatalog,
 	int32 InSlotIndex,
-	int32 InTargetHeroIndex)
+	int32 InTargetHeroIndex,
+	const TArray<FBattleGearSpec>& InGearCatalog)
 {
 	if (!InState.Inventory.IsValidIndex(InSlotIndex) || InState.Inventory[InSlotIndex].Quantity <= 0)
 	{
@@ -366,14 +659,22 @@ bool FBattleProgression::CanUseCampItem(
 		{
 			return false;
 		}
-		const FCombatantStats Stats = ComputeScaledStats(InSpecs[InTargetHeroIndex].BaseStats, InState.Party[InTargetHeroIndex].Level);
+		const FCombatantStats Stats = ComputeEffectiveStats(
+			InSpecs[InTargetHeroIndex].BaseStats,
+			InState.Party[InTargetHeroIndex].Level,
+			InState.Party[InTargetHeroIndex].EquippedGear,
+			InGearCatalog);
 		return InState.Party[InTargetHeroIndex].CurrentHP < Stats.MaxHP;
 	}
 	if (Spec->Effect == EBattleItemEffect::PartyHealHP)
 	{
 		for (int32 Idx = 0; Idx < InState.Party.Num() && Idx < InSpecs.Num(); ++Idx)
 		{
-			const FCombatantStats Stats = ComputeScaledStats(InSpecs[Idx].BaseStats, InState.Party[Idx].Level);
+			const FCombatantStats Stats = ComputeEffectiveStats(
+				InSpecs[Idx].BaseStats,
+				InState.Party[Idx].Level,
+				InState.Party[Idx].EquippedGear,
+				InGearCatalog);
 			if (InState.Party[Idx].CurrentHP < Stats.MaxHP)
 			{
 				return true;
@@ -386,7 +687,11 @@ bool FBattleProgression::CanUseCampItem(
 		{
 			return false;
 		}
-		const FCombatantStats Stats = ComputeScaledStats(InSpecs[InTargetHeroIndex].BaseStats, InState.Party[InTargetHeroIndex].Level);
+		const FCombatantStats Stats = ComputeEffectiveStats(
+			InSpecs[InTargetHeroIndex].BaseStats,
+			InState.Party[InTargetHeroIndex].Level,
+			InState.Party[InTargetHeroIndex].EquippedGear,
+			InGearCatalog);
 		return Stats.MaxMP > 0 && InState.Party[InTargetHeroIndex].CurrentMP < Stats.MaxMP;
 	}
 	return false;
@@ -397,9 +702,10 @@ bool FBattleProgression::UseCampItem(
 	const TArray<FHeroCampaignSpec>& InSpecs,
 	const TArray<FBattleItemSpec>& InCatalog,
 	int32 InSlotIndex,
-	int32 InTargetHeroIndex)
+	int32 InTargetHeroIndex,
+	const TArray<FBattleGearSpec>& InGearCatalog)
 {
-	if (!CanUseCampItem(InOutState, InSpecs, InCatalog, InSlotIndex, InTargetHeroIndex))
+	if (!CanUseCampItem(InOutState, InSpecs, InCatalog, InSlotIndex, InTargetHeroIndex, InGearCatalog))
 	{
 		return false;
 	}
@@ -412,20 +718,32 @@ bool FBattleProgression::UseCampItem(
 
 	if (Spec.Effect == EBattleItemEffect::HealHP)
 	{
-		const FCombatantStats Stats = ComputeScaledStats(InSpecs[InTargetHeroIndex].BaseStats, InOutState.Party[InTargetHeroIndex].Level);
+		const FCombatantStats Stats = ComputeEffectiveStats(
+			InSpecs[InTargetHeroIndex].BaseStats,
+			InOutState.Party[InTargetHeroIndex].Level,
+			InOutState.Party[InTargetHeroIndex].EquippedGear,
+			InGearCatalog);
 		InOutState.Party[InTargetHeroIndex].CurrentHP = FMath::Min(Stats.MaxHP, InOutState.Party[InTargetHeroIndex].CurrentHP + Spec.Potency);
 	}
 	else if (Spec.Effect == EBattleItemEffect::PartyHealHP)
 	{
 		for (int32 Idx = 0; Idx < InOutState.Party.Num() && Idx < InSpecs.Num(); ++Idx)
 		{
-			const FCombatantStats Stats = ComputeScaledStats(InSpecs[Idx].BaseStats, InOutState.Party[Idx].Level);
+			const FCombatantStats Stats = ComputeEffectiveStats(
+				InSpecs[Idx].BaseStats,
+				InOutState.Party[Idx].Level,
+				InOutState.Party[Idx].EquippedGear,
+				InGearCatalog);
 			InOutState.Party[Idx].CurrentHP = FMath::Min(Stats.MaxHP, InOutState.Party[Idx].CurrentHP + Spec.Potency);
 		}
 	}
 	else if (Spec.Effect == EBattleItemEffect::RestoreMP)
 	{
-		const FCombatantStats Stats = ComputeScaledStats(InSpecs[InTargetHeroIndex].BaseStats, InOutState.Party[InTargetHeroIndex].Level);
+		const FCombatantStats Stats = ComputeEffectiveStats(
+			InSpecs[InTargetHeroIndex].BaseStats,
+			InOutState.Party[InTargetHeroIndex].Level,
+			InOutState.Party[InTargetHeroIndex].EquippedGear,
+			InGearCatalog);
 		InOutState.Party[InTargetHeroIndex].CurrentMP = FMath::Clamp(
 			InOutState.Party[InTargetHeroIndex].CurrentMP + Spec.Potency,
 			0,
@@ -436,11 +754,16 @@ bool FBattleProgression::UseCampItem(
 
 void FBattleProgression::RestAtCamp(
 	FCampaignState& InOutState,
-	const TArray<FHeroCampaignSpec>& InSpecs)
+	const TArray<FHeroCampaignSpec>& InSpecs,
+	const TArray<FBattleGearSpec>& InGearCatalog)
 {
 	for (int32 Idx = 0; Idx < InOutState.Party.Num() && Idx < InSpecs.Num(); ++Idx)
 	{
-		const FCombatantStats Stats = ComputeScaledStats(InSpecs[Idx].BaseStats, InOutState.Party[Idx].Level);
+		const FCombatantStats Stats = ComputeEffectiveStats(
+			InSpecs[Idx].BaseStats,
+			InOutState.Party[Idx].Level,
+			InOutState.Party[Idx].EquippedGear,
+			InGearCatalog);
 		InOutState.Party[Idx].CurrentHP = Stats.MaxHP;
 		InOutState.Party[Idx].CurrentMP = Stats.MaxMP;
 	}
@@ -450,8 +773,24 @@ void FBattleProgression::SanitizeLoadedState(
 	FCampaignState& InOutState,
 	const TArray<FHeroCampaignSpec>& InSpecs,
 	const TArray<FBattleItemSpec>& InCatalog,
-	const TArray<FEncounterCampaignSpec>& InEncounters)
+	const TArray<FEncounterCampaignSpec>& InEncounters,
+	const TArray<FBattleGearSpec>& InGearCatalog)
 {
+	TArray<FBattleArmorySlot> SanitizedArmory;
+	for (const FBattleArmorySlot& ArmorySlot : InOutState.Armory)
+	{
+		if (!ArmorySlot.GearId.IsNone()
+			&& ArmorySlot.Quantity > 0
+			&& (InGearCatalog.IsEmpty() || FindGearSpec(InGearCatalog, ArmorySlot.GearId) != nullptr))
+		{
+			AddGearToArmory(SanitizedArmory, ArmorySlot.GearId, ArmorySlot.Quantity);
+		}
+	}
+	EnsureStarterGearStock(SanitizedArmory, InSpecs, InGearCatalog);
+	InOutState.Armory = MoveTemp(SanitizedArmory);
+
+	TMap<FName, int32> EquippedUsage;
+	const EBattleGearSlot GearSlots[3] = { EBattleGearSlot::Weapon, EBattleGearSlot::Armor, EBattleGearSlot::Relic };
 	TArray<FHeroProgressState> SanitizedParty;
 	SanitizedParty.Reserve(InSpecs.Num());
 	for (const FHeroCampaignSpec& Spec : InSpecs)
@@ -460,15 +799,43 @@ void FBattleProgression::SanitizeLoadedState(
 			[&Spec](const FHeroProgressState& H) { return H.HeroId == Spec.HeroId; });
 		FHeroProgressState Hero;
 		Hero.HeroId = Spec.HeroId;
+		for (const EBattleGearSlot GearSlot : GearSlots)
+		{
+			FName AssignedGearId = NAME_None;
+			if (Existing)
+			{
+				const FName SavedGearId = Existing->EquippedGear.GetSlot(GearSlot);
+				if (IsGearValidForHeroSlot(FindGearSpec(InGearCatalog, SavedGearId), Spec.HeroId, GearSlot)
+					&& EquippedUsage.FindRef(SavedGearId) < GetOwnedGearCount(InOutState.Armory, SavedGearId))
+				{
+					AssignedGearId = SavedGearId;
+				}
+			}
+			if (AssignedGearId.IsNone() && (GearSlot != EBattleGearSlot::Relic || !Existing))
+			{
+				const FName StarterGearId = Spec.StarterGear.GetSlot(GearSlot);
+				if (IsGearValidForHeroSlot(FindGearSpec(InGearCatalog, StarterGearId), Spec.HeroId, GearSlot)
+					&& EquippedUsage.FindRef(StarterGearId) < GetOwnedGearCount(InOutState.Armory, StarterGearId))
+				{
+					AssignedGearId = StarterGearId;
+				}
+			}
+			Hero.EquippedGear.SetSlot(GearSlot, AssignedGearId);
+			if (!AssignedGearId.IsNone())
+			{
+				EquippedUsage.FindOrAdd(AssignedGearId) += 1;
+			}
+		}
+
 		if (Existing)
 		{
 			Hero.XP = FMath::Max(0, Existing->XP);
 			Hero.Level = LevelForXP(Hero.XP);
-			const FCombatantStats Scaled = ComputeScaledStats(Spec.BaseStats, Hero.Level);
-			Hero.CurrentHP = FMath::Clamp(Existing->CurrentHP, 1, Scaled.MaxHP);
+			const FCombatantStats Effective = ComputeEffectiveStats(Spec.BaseStats, Hero.Level, Hero.EquippedGear, InGearCatalog);
+			Hero.CurrentHP = FMath::Clamp(Existing->CurrentHP, 1, Effective.MaxHP);
 			Hero.CurrentMP = (Existing->CurrentMP < 0)
-				? Scaled.MaxMP
-				: FMath::Clamp(Existing->CurrentMP, 0, Scaled.MaxMP);
+				? Effective.MaxMP
+				: FMath::Clamp(Existing->CurrentMP, 0, Effective.MaxMP);
 			Hero.CurrentSpirit = FMath::Clamp(Existing->CurrentSpirit, 0, BattleRules::MaxSpirit);
 			Hero.EquippedChainId = IsChainUnlocked(Spec, Hero, Existing->EquippedChainId)
 				? Existing->EquippedChainId
@@ -485,9 +852,9 @@ void FBattleProgression::SanitizeLoadedState(
 		{
 			Hero.Level = 1;
 			Hero.XP = 0;
-			const FCombatantStats Lv1Stats = ComputeScaledStats(Spec.BaseStats, 1);
-			Hero.CurrentHP = Lv1Stats.MaxHP;
-			Hero.CurrentMP = Lv1Stats.MaxMP;
+			const FCombatantStats Effective = ComputeEffectiveStats(Spec.BaseStats, 1, Hero.EquippedGear, InGearCatalog);
+			Hero.CurrentHP = Effective.MaxHP;
+			Hero.CurrentMP = Effective.MaxMP;
 			Hero.CurrentSpirit = 0;
 			Hero.EquippedChainId = FirstUnlockedChainId(Spec, 1);
 		}

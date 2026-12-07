@@ -192,6 +192,7 @@ void AFieldHeroCharacter::InitializeHeroVisuals()
 		LoadedAnimSet = LoadedHeroDef->Visual.ResolveAnimSet();
 		LoadedWeaponMesh = LoadedHeroDef->Visual.ResolveWeaponMesh();
 	}
+	CurrentWeaponTint = WeaponTint;
 
 	if (!LoadedAnimSet)
 	{
@@ -340,6 +341,19 @@ void AFieldHeroCharacter::SetThreatVisual(EFieldThreatTier InTier, float InNorma
 	ThreatVisualTier = InTier;
 	NormalizedThreat = FMath::Clamp(InNormalizedThreat, 0.0f, 1.0f);
 	UpdateThreatSigilVisual(0.0f);
+}
+
+void AFieldHeroCharacter::SetWeaponTint(const FLinearColor& InTint)
+{
+	InitializeHeroVisuals();
+	CurrentWeaponTint = InTint;
+	for (UMaterialInstanceDynamic* Mid : WeaponMaterials)
+	{
+		if (Mid)
+		{
+			FieldActorHelpers::SetDynamicMaterialParams(Mid, CurrentWeaponTint, FLinearColor::Black, 0.0f);
+		}
+	}
 }
 
 void AFieldHeroCharacter::SetBattleTransitionAlpha(float InAlpha)

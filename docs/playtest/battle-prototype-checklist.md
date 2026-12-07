@@ -110,3 +110,24 @@ Run through this checklist in the Unreal Editor (`L_BattleArena`, PIE or Standal
 - [ ] **Strike Mouse-Click & `Enter` Key UX:**
   - [ ] Confirm Chain Strike rings and the Ascended Strike dial display `Strike! [Space / Click]`.
   - [ ] Confirm `SpaceBar`, `Enter`, Gamepad `Cross` / `A`, and **Left-Click** all register timed Strike hits cleanly during `Striking`, while Left-Clicking Battle commands, Spell/Item menus, Options, or Camp modals never fires unintended Strikes outside `Striking`.
+
+## 17. Equipment, Relics & Armory (Slice 5A)
+- [ ] **Starter Loadout & Lv 1 Baseline Parity:** Start a fresh campaign and open **Camp & Party → Armory** (`Tab` / `M` / `Triangle` on `L_SanctumApproach`, or from Victory):
+  - [ ] Confirm **Rhen** starts with `Iron Broadblade` + `Wayfarer Brigandine` (`420 HP`, `60 MP`), **Iselle** starts with `Zephyr Foil` + `Wayfarer Brigandine` (`330 HP`, `80 MP`), **Brannoc** starts with `Quarry Maul` + `Wayfarer Brigandine` (`520 HP`, `55 MP`), and `1× Vanguard Crest` (`+2 SPD`, `+25% Spirit Gain`) is available in the Armory.
+- [ ] **5-Tab Camp Armory UI & Shared-Pool Rules:**
+  - [ ] Navigate all 5 Camp tabs (`Party & Chains`, `Armory`, `Pouch & Rest`, `Encounters`, `Save / Load`) using keyboard, gamepad, and mouse clicks.
+  - [ ] On **Armory**, cycle candidates for any hero's Weapon, Armor, and Relic slots and confirm live stat delta previews (`HP / MP / ATK / DEF / SPD`) and passive summaries update before confirming.
+  - [ ] Equip `Vanguard Crest` on one hero and verify it is no longer available to double-equip on another hero until unequipped (`None` on the Relic slot) or swapped; verify hero-restricted weapons (`Iron Broadblade` / `Sunforged Broadblade` for Rhen, `Zephyr Foil` / `Aethergrace Lance` for Iselle, `Quarry Maul` / `Monolith Warhammer` for Brannoc) only appear for their owner.
+- [ ] **First-Clear Gear Drops & Field Reliquary Gear Pickups:**
+  - [ ] Clear **Outer Steps** for the first time and verify the Victory summary reports first-clear drops `Cinderward Talisman` and `Ironwill Anklet`; clear **Outer Steps** a second time and verify those first-clear gear drops are not duplicated.
+  - [ ] Clear **Colonnade Wardens** for `Sunforged Broadblade` + `Aethergrace Lance` and **Shattered Dais Vanguard** for `Monolith Warhammer` + `Astral Aegis Plate`.
+  - [ ] Open `Reliquary_Colonnade` (`Stoneward Hauberk`) and `Reliquary_Overlook` (`Starweaver Charm`) on `L_SanctumApproach` and verify field toast notifications announce the new Armory gear alongside consumables.
+- [ ] **Live 3D Weapon Tinting (Field & Battle):**
+  - [ ] Equip `Sunforged Broadblade` on **Rhen** in Field Camp and confirm Rhen's 3D Broadblade mesh shifts immediately to its solar-gold tint upon closing Camp; enter `L_BattleArena` with `Sunforged Broadblade`, `Aethergrace Lance` (crystalline-teal), and `Monolith Warhammer` (ancient-bronze) equipped and confirm all three heroes display their upgraded weapon tints in combat.
+- [ ] **All 4 Combat Passives in Action:**
+  - [ ] **Elemental Ward (`0.65×`):** Equip `Cinderward Talisman` (`Ember` ward), `Stoneward Hauberk` (`Stone` ward), or `Astral Aegis Plate` (`Astral` ward) and confirm matching elemental enemy Strong Attacks deal reduced (`0.65×`) damage.
+  - [ ] **Status Immunity (`BURN IMMUNE!` / `SUNDER IMMUNE!`):** Equip `Cinderward Talisman` (`Burn` immunity) against `Ashen Halberdier` / `Eclipse Wisp` or `Ironwill Anklet` (`Sunder` immunity) against `Obsidian Juggernaut` / `Astral Archon`, and confirm incoming status infliction is blocked with a `BURN IMMUNE!` / `SUNDER IMMUNE!` (`{0} IMMUNE!`) popup, SFX, and VFX feedback.
+  - [ ] **Spirit Gain Bonus:** Equip `Vanguard Crest` (`+25%`) or `Sunforged Broadblade` (`+10%`) and confirm Chain Strike beats award boosted Spirit toward Ascension.
+  - [ ] **Spell Power Bonus:** Equip `Starweaver Charm` (`+25% Spell Power`, `+25 MP`) and confirm Ascended Spell damage and heals scale up by `1.25×`.
+- [ ] **SaveGame v4 Persistence & Legacy Migration:**
+  - [ ] Equip upgraded weapons, armor, and relics, save to Slots 1–3, start a **New Campaign** (or swap loadouts), reload the slot, and confirm Armory counts, equipped hero loadouts, effective stats, and live 3D weapon tint restore accurately across Field ↔ Battle transitions.

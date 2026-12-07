@@ -5,6 +5,7 @@
 #include "BattleProgression.h"
 #include "AscendantCampaignSubsystem.generated.h"
 
+class UAscendantSaveGame;
 class UCampaignDefinition;
 class UBattleEncounterDefinition;
 class FBattleSimulation;
@@ -121,7 +122,8 @@ public:
 	bool GrantFieldReliquaryLoot(
 		FName InReliquaryId,
 		const TArray<FBattleInventorySlot>& InItems,
-		int32& OutNeededSlots);
+		int32& OutNeededSlots,
+		const TArray<FName>& InGearIds = {});
 
 	UFUNCTION(BlueprintPure, Category="Campaign|Field")
 	bool IsGuardianDefeated(FName InGuardianId) const;
@@ -162,6 +164,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="Campaign")
 	bool EquipHeroChainStrike(int32 InHeroIndex, FName InChainId);
+
+	bool EquipHeroGear(int32 InHeroIndex, EBattleGearSlot InSlot, FName InGearId);
 
 	UFUNCTION(BlueprintCallable, Category="Campaign")
 	bool UseCampItem(int32 InSlotIndex, int32 InTargetHeroIndex);
@@ -204,10 +208,13 @@ private:
 	TArray<FBattleItemSpec> ItemCatalog;
 	TArray<FBattleInventorySlot> StartingInventory;
 	TArray<FEncounterCampaignSpec> EncounterSpecs;
+	TArray<FBattleGearSpec> GearCatalog;
+	TArray<FBattleArmorySlot> StartingArmory;
 
 	FString SlotPrefix = TEXT("AscendantSaveSlot_");
 
 	void RebuildCoreSpecs();
+	void MigrateLegacyGearIfNeeded(const UAscendantSaveGame& InSaveGame, FCampaignState& InOutState) const;
 	bool IsValidSlotIndex(int32 InSlotIndex) const;
 	FString MakeSlotName(int32 InSlotIndex) const;
 };

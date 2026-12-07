@@ -256,6 +256,9 @@ void ABattleDirector::SpawnCombatantActors()
 	SpawnParams.Owner = this;
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
+	const UAscendantCampaignSubsystem* CampaignSub = bUseCampaignState ? GetCampaignSubsystem() : nullptr;
+	const UCampaignDefinition* CampaignDef = CampaignSub ? CampaignSub->GetCampaignDefinition() : nullptr;
+
 	const int32 NumParty = Encounter->Party.Num();
 	for (int32 PartyIdx = 0; PartyIdx < NumParty; ++PartyIdx)
 	{
@@ -267,14 +270,29 @@ void ABattleDirector::SpawnCombatantActors()
 		const int32 CombatantIdx = CombatantActors.Num();
 		const FTransform SlotHome = Arena->GetSlotTransform(EBattleSide::Party, PartyIdx, NumParty);
 		ABattleCombatantActor* Actor = World->SpawnActor<ABattleCombatantActor>(ABattleCombatantActor::StaticClass(), SlotHome, SpawnParams);
+		FCombatantVisualSpec EffectiveVisual = HeroDef->Visual;
+		const FName HeroId = HeroDef->CombatantId.IsNone() ? HeroDef->GetFName() : HeroDef->CombatantId;
+		if (CampaignSub && CampaignDef)
+		{
+			if (const FHeroProgressState* HeroState = CampaignSub->GetState().Party.FindByPredicate(
+				[HeroId](const FHeroProgressState& Entry) { return Entry.HeroId == HeroId; }))
+			{
+				if (const UBattleGearDefinition* WeaponDef = CampaignDef->FindGearDefinition(HeroState->EquippedGear.WeaponId))
+				{
+					if (WeaponDef->bOverrideWeaponTint)
+					{
+						EffectiveVisual.WeaponTint = WeaponDef->WeaponTint;
+					}
+				}
+			}
+		}
 		if (Actor)
 		{
-			Actor->InitializeCombatant(CombatantIdx, EBattleSide::Party, HeroDef->Visual, SlotHome);
+			Actor->InitializeCombatant(CombatantIdx, EBattleSide::Party, EffectiveVisual, SlotHome);
 		}
 		CombatantActors.Add(Actor);
 
-		const FName FallbackId = HeroDef->CombatantId.IsNone() ? HeroDef->GetFName() : HeroDef->CombatantId;
-		CombatantNames.Add(HeroDef->DisplayName.IsEmpty() ? FText::FromName(FallbackId) : HeroDef->DisplayName);
+		CombatantNames.Add(HeroDef->DisplayName.IsEmpty() ? FText::FromName(HeroId) : HeroDef->DisplayName);
 	}
 
 	const int32 NumEnemies = Encounter->Enemies.Num();

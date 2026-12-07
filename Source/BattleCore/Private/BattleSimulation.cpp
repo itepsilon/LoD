@@ -641,7 +641,7 @@ ECommandResult FBattleSimulation::CastSpell(int32 InSpellIndex, int32 InTargetIn
 			const int32 Damage = ComputeDamage(
 				Active,
 				TargetIdx,
-				Spell.DamageMultiplier,
+				Spell.DamageMultiplier * Hero.Setup.Passives.SpellPowerMultiplier,
 				BattleRules::GoodQualityMultiplier,
 				Spell.Element,
 				&Affinity);
@@ -650,7 +650,10 @@ ECommandResult FBattleSimulation::CastSpell(int32 InSpellIndex, int32 InTargetIn
 		if (Spell.HealAmount > 0 && Combatants[TargetIdx].IsAlive())
 		{
 			FCombatantState& Recipient = Combatants[TargetIdx];
-			const int32 Restored = FMath::Min(Spell.HealAmount, Recipient.Setup.Stats.MaxHP - Recipient.HP);
+			const int32 ScaledHeal = FMath::Max(
+				1,
+				FMath::RoundToInt(static_cast<float>(Spell.HealAmount) * Hero.Setup.Passives.SpellPowerMultiplier));
+			const int32 Restored = FMath::Min(ScaledHeal, Recipient.Setup.Stats.MaxHP - Recipient.HP);
 			Recipient.HP += Restored;
 			if (Restored > 0)
 			{
@@ -783,6 +786,10 @@ void FBattleSimulation::ApplyDamage(
 	{
 		FinalAmount = FMath::Max(1, FMath::RoundToInt(static_cast<float>(FinalAmount) * BattleRules::BarrierDamageMultiplier));
 	}
+	if (Element != EBattleElement::None && Victim.Setup.Passives.HasElementWard(Element))
+	{
+		FinalAmount = FMath::Max(1, FMath::RoundToInt(static_cast<float>(FinalAmount) * BattleRules::ElementWardDamageMultiplier));
+	}
 	Victim.HP = FMath::Max(0, Victim.HP - FinalAmount);
 	FBattleEvent& DamageEvent = Emit(EBattleEventType::DamageDealt, Source, Target, FinalAmount);
 	DamageEvent.Element = Element;
@@ -816,6 +823,12 @@ void FBattleSimulation::ApplyStatus(int32 SourceIndex, int32 TargetIndex, EBattl
 	FCombatantState& Target = Combatants[TargetIndex];
 	if (!Target.IsAlive())
 	{
+		return;
+	}
+	if (Target.Setup.Passives.IsImmuneToStatus(InStatus))
+	{
+		FBattleEvent& Resisted = Emit(EBattleEventType::StatusResisted, SourceIndex, TargetIndex, 0);
+		Resisted.Index = static_cast<int32>(InStatus);
 		return;
 	}
 
@@ -1062,7 +1075,11 @@ void FBattleSimulation::ProcessChainJudgements(const TArray<FBeatJudgement>& Jud
 		{
 			ApplyDamage(Active, StrikeTarget, ComputeDamage(Active, StrikeTarget, MoveMultiplier, QualityMultiplier));
 		}
-		AddSpirit(Active, FBattleMastery::SpiritForBeat(Beat.SpiritGain, Judgement.Result, Level));
+		const int32 BaseSpirit = FBattleMastery::SpiritForBeat(Beat.SpiritGain, Judgement.Result, Level);
+		const int32 FinalSpirit = (BaseSpirit > 0)
+			? FMath::Max(1, FMath::RoundToInt(static_cast<float>(BaseSpirit) * Attacker.Setup.Passives.SpiritGainMultiplier))
+			: 0;
+		AddSpirit(Active, FinalSpirit);
 	}
 }
 

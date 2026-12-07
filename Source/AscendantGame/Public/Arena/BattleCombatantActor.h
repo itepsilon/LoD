@@ -77,6 +77,7 @@ public:
 	bool IsShieldMeshVisible() const;
 
 	FLinearColor GetBaseTint() const { return BaseTint; }
+	FLinearColor GetWeaponTint() const { return WeaponTint; }
 	void SetAuraEffect(EBattleVfxCue InAuraCue, UNiagaraSystem* InSystem, const FLinearColor& InTint);
 	void ClearAuraEffect(EBattleVfxCue InAuraCue);
 	void ClearAllAuraEffects();

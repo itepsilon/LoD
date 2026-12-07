@@ -26,6 +26,7 @@
  *  StatusApplied        Source = applier, Target = recipient, Amount = turns granted, Index = (int32)EBattleStatus
  *  StatusTicked         Source = combatant, Target = combatant, Amount = tick amount, Index = (int32)EBattleStatus, Element, Affinity
  *  StatusExpired        Source = combatant, Target = combatant, Index = (int32)EBattleStatus
+ *  StatusResisted       Source = applier, Target = immune target, Amount = 0, Index = (int32)EBattleStatus
  *  Defended             Source = hero
  *  ItemUsed             Source = user, Target = target combatant (or INDEX_NONE for PartyHealHP), Index = item catalog index
  *  Revived              Source = user, Target = revived combatant, Amount = HP restored
@@ -58,6 +59,7 @@ enum class EBattleEventType : uint8
 	StatusApplied,
 	StatusTicked,
 	StatusExpired,
+	StatusResisted,
 	Defended,
 	ItemUsed,
 	Revived,

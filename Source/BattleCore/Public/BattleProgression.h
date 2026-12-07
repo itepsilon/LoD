@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "BattleTypes.h"
+#include "BattleGear.h"
 #include "BattleSimulation.h"
 
 struct FChainUnlockEntry
@@ -22,6 +23,7 @@ struct FHeroCampaignSpec
 	FCombatantStats BaseStats;
 	TArray<FChainUnlockEntry> Chains;
 	TArray<FSpellUnlockEntry> Spells;
+	FHeroGearLoadout StarterGear;
 };
 
 struct FEncounterDropSpec
@@ -35,6 +37,7 @@ struct FEncounterCampaignSpec
 	FName EncounterId;
 	int32 RecommendedLevel = 1;
 	TArray<FEncounterDropSpec> GuaranteedDrops;
+	TArray<FName> FirstClearGearDrops;
 };
 
 struct FHeroProgressState
@@ -47,6 +50,7 @@ struct FHeroProgressState
 	int32 CurrentSpirit = 0;
 	FName EquippedChainId;
 	TMap<FName, int32> ChainCompletions;
+	FHeroGearLoadout EquippedGear;
 };
 
 struct FCampaignState
@@ -55,6 +59,7 @@ struct FCampaignState
 	TArray<FBattleInventorySlot> Inventory;
 	TSet<FName> ClearedEncounters;
 	int32 ActiveEncounterIndex = 0;
+	TArray<FBattleArmorySlot> Armory;
 };
 
 struct FHeroVictoryDelta
@@ -85,6 +90,7 @@ struct FVictorySummary
 	TArray<FGrantedItemDrop> GrantedDrops;
 	int32 OverflowItemCount = 0;
 	bool bFirstClearOfEncounter = false;
+	TArray<FName> GrantedGearIds;
 };
 
 class BATTLECORE_API FBattleProgression
@@ -93,12 +99,52 @@ public:
 	static int32 XPForLevel(int32 InLevel);
 	static int32 LevelForXP(int32 InXP);
 	static FCombatantStats ComputeScaledStats(const FCombatantStats& InBaseStats, int32 InLevel);
+	static FCombatantStats ComputeEffectiveStats(
+		const FCombatantStats& InBaseStats,
+		int32 InLevel,
+		const FHeroGearLoadout& InLoadout,
+		const TArray<FBattleGearSpec>& InGearCatalog);
+	static FCombatantPassives ComputeEffectivePassives(
+		const FHeroGearLoadout& InLoadout,
+		const TArray<FBattleGearSpec>& InGearCatalog);
 	static int32 GetMasteryRank(int32 InCompletions);
 	static int32 NextMasteryThreshold(int32 InCompletions);
 
+	static void AddGearToArmory(
+		TArray<FBattleArmorySlot>& InOutArmory,
+		FName InGearId,
+		int32 InQuantity = 1);
+	static int32 GetOwnedGearCount(
+		const TArray<FBattleArmorySlot>& InArmory,
+		FName InGearId);
+	static int32 GetEquippedGearCount(
+		const FCampaignState& InState,
+		FName InGearId,
+		int32 ExcludeHeroIndex = INDEX_NONE);
+	static int32 GetAvailableGearCount(
+		const FCampaignState& InState,
+		FName InGearId,
+		int32 ForHeroIndex = INDEX_NONE);
+	static bool CanEquipGear(
+		const FCampaignState& InState,
+		const TArray<FHeroCampaignSpec>& InSpecs,
+		const TArray<FBattleGearSpec>& InGearCatalog,
+		int32 InHeroIndex,
+		EBattleGearSlot InSlot,
+		FName InGearId);
+	static bool EquipGear(
+		FCampaignState& InOutState,
+		const TArray<FHeroCampaignSpec>& InSpecs,
+		const TArray<FBattleGearSpec>& InGearCatalog,
+		int32 InHeroIndex,
+		EBattleGearSlot InSlot,
+		FName InGearId);
+
 	static FCampaignState MakeInitialState(
 		const TArray<FHeroCampaignSpec>& InHeroes,
-		const TArray<FBattleInventorySlot>& InStartingInventory);
+		const TArray<FBattleInventorySlot>& InStartingInventory,
+		const TArray<FBattleGearSpec>& InGearCatalog = {},
+		const TArray<FBattleArmorySlot>& InStartingArmory = {});
 
 	static int32 TotalPouchCount(const TArray<FBattleInventorySlot>& InInventory);
 	static int32 AddItemsToPouch(
@@ -132,27 +178,33 @@ public:
 		int32 InEarnedXP,
 		const TArray<FEncounterDropSpec>& InDrops,
 		FName InClearedEncounterId,
-		FVictorySummary& OutSummary);
+		FVictorySummary& OutSummary,
+		const TArray<FBattleGearSpec>& InGearCatalog = {},
+		const TArray<FName>& InFirstClearGearDrops = {});
 
 	static bool CanUseCampItem(
 		const FCampaignState& InState,
 		const TArray<FHeroCampaignSpec>& InSpecs,
 		const TArray<FBattleItemSpec>& InCatalog,
 		int32 InSlotIndex,
-		int32 InTargetHeroIndex);
+		int32 InTargetHeroIndex,
+		const TArray<FBattleGearSpec>& InGearCatalog = {});
 	static bool UseCampItem(
 		FCampaignState& InOutState,
 		const TArray<FHeroCampaignSpec>& InSpecs,
 		const TArray<FBattleItemSpec>& InCatalog,
 		int32 InSlotIndex,
-		int32 InTargetHeroIndex);
+		int32 InTargetHeroIndex,
+		const TArray<FBattleGearSpec>& InGearCatalog = {});
 	static void RestAtCamp(
 		FCampaignState& InOutState,
-		const TArray<FHeroCampaignSpec>& InSpecs);
+		const TArray<FHeroCampaignSpec>& InSpecs,
+		const TArray<FBattleGearSpec>& InGearCatalog = {});
 
 	static void SanitizeLoadedState(
 		FCampaignState& InOutState,
 		const TArray<FHeroCampaignSpec>& InSpecs,
 		const TArray<FBattleItemSpec>& InCatalog,
-		const TArray<FEncounterCampaignSpec>& InEncounters);
+		const TArray<FEncounterCampaignSpec>& InEncounters,
+		const TArray<FBattleGearSpec>& InGearCatalog = {});
 };

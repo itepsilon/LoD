@@ -527,6 +527,28 @@ void FBattleAudioCuePlannerSpec::Define()
 		Planner.PlanForEvent(SelfBurnDamage, Sim, Requests);
 		TestEqual(TEXT("Self-inflicted enemy DamageDealt emits no sound"), Requests.Num(), 0);
 	});
+
+	It(TEXT("plans Defend chime at 1x18 pitch for StatusResisted"), [this]()
+	{
+		FBattleSimulation Sim;
+		Sim.Start(MakeOneVsOne(42));
+		(void)Sim.ConsumeEvents();
+
+		FBattleAudioCuePlanner Planner;
+		FBattleEvent Evt;
+		Evt.Type = EBattleEventType::StatusResisted;
+		Evt.Source = 1;
+		Evt.Target = 0;
+		Evt.Index = static_cast<int32>(EBattleStatus::Burn);
+		TArray<FBattleSoundRequest> Requests;
+		Planner.PlanForEvent(Evt, Sim, Requests);
+		if (TestEqual(TEXT("StatusResisted emits one cue"), Requests.Num(), 1))
+		{
+			TestEqual(TEXT("StatusResisted uses Defend cue"), Requests[0].Cue, EBattleSoundCue::Defend);
+			TestNearlyEqual(TEXT("StatusResisted volume 0x85"), Requests[0].VolumeMultiplier, 0.85f, 1e-4f);
+			TestNearlyEqual(TEXT("StatusResisted pitch 1x18"), Requests[0].PitchMultiplier, 1.18f, 1e-4f);
+		}
+	});
 }
 
 #endif

@@ -37,6 +37,9 @@ public:
 	void SetThreatVisual(EFieldThreatTier InTier, float InNormalizedThreat);
 	EFieldThreatTier GetThreatVisualTier() const { return ThreatVisualTier; }
 
+	void SetWeaponTint(const FLinearColor& InTint);
+	FLinearColor GetCurrentWeaponTint() const { return CurrentWeaponTint; }
+
 	void SetBattleTransitionAlpha(float InAlpha);
 
 	bool IsUsingSkeletalAnim() const { return bUsingSkeletalAnim; }
@@ -138,4 +141,5 @@ private:
 	float ActiveAnimTimeSeconds = 0.0f;
 	float PreviousAnimTimeSeconds = 0.0f;
 	float AnimBlendAlpha = 1.0f;
+	FLinearColor CurrentWeaponTint = FLinearColor(0.86f, 0.88f, 0.94f, 1.0f);
 };

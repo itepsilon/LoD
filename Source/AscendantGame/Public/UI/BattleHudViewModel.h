@@ -37,6 +37,8 @@ struct ASCENDANTGAME_API FBattleHudViewModel
 	static float Fraction(int32 Value, int32 Max);
 	static FText CommandLabel(EBattleCommand Command, bool bAscended);
 	static FText ElementTag(EBattleElement Element);
+	static FText ElementDisplayName(EBattleElement Element);
 	static FText StatusTag(EBattleStatus Status);
 	static FText StatusDisplayName(EBattleStatus Status);
+	static FText StatusPlainName(EBattleStatus Status);
 };

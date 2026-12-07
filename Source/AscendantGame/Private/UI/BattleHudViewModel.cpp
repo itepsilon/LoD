@@ -104,6 +104,20 @@ FText FBattleHudViewModel::ElementTag(EBattleElement Element)
 	}
 }
 
+FText FBattleHudViewModel::ElementDisplayName(EBattleElement Element)
+{
+	switch (Element)
+	{
+	case EBattleElement::Ember:   return BattleText::Get(TEXT("Elem_Ember"));
+	case EBattleElement::Gale:    return BattleText::Get(TEXT("Elem_Gale"));
+	case EBattleElement::Stone:   return BattleText::Get(TEXT("Elem_Stone"));
+	case EBattleElement::Astral:  return BattleText::Get(TEXT("Elem_Astral"));
+	case EBattleElement::Eclipse: return BattleText::Get(TEXT("Elem_Eclipse"));
+	case EBattleElement::None:
+	default:                      return FText::GetEmpty();
+	}
+}
+
 FText FBattleHudViewModel::StatusTag(EBattleStatus Status)
 {
 	switch (Status)
@@ -138,4 +152,14 @@ FText FBattleHudViewModel::StatusDisplayName(EBattleStatus Status)
 	default:
 		return FText::GetEmpty();
 	}
+}
+
+FText FBattleHudViewModel::StatusPlainName(EBattleStatus Status)
+{
+	FString Raw = StatusDisplayName(Status).ToString();
+	while (Raw.EndsWith(TEXT("!")))
+	{
+		Raw.LeftChopInline(1);
+	}
+	return FText::FromString(MoveTemp(Raw));
 }

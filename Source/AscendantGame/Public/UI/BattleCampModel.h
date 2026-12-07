@@ -6,6 +6,7 @@
 enum class EBattleCampTab : uint8
 {
 	PartyChains,
+	Armory,
 	PouchRest,
 	Encounters,
 	SaveLoad
@@ -15,6 +16,7 @@ enum class EBattleCampActionType : uint8
 {
 	None,
 	EquipChain,
+	EquipGear,
 	UseCampItem,
 	RestAtCamp,
 	LaunchEncounter,
@@ -33,13 +35,19 @@ struct FBattleCampAction
 };
 
 /**
- * Pure presentation/navigation model for the 4-tab Camp modal (Party & Chains, Pouch & Rest, Encounters, Save & Load).
+ * Pure presentation/navigation model for the 5-tab Camp modal (Party & Chains, Armory, Pouch & Rest, Encounters, Save & Load).
  */
 class ASCENDANTGAME_API FBattleCampModel
 {
 public:
-	static constexpr int32 NumTabs = 4;
+	static constexpr int32 NumTabs = 5;
 	static constexpr int32 NumSaveSlots = 3;
+
+	static TArray<FName> BuildArmorySubOptions(
+		int32 InRowIndex,
+		const FCampaignState& InState,
+		const TArray<FHeroCampaignSpec>& InHeroes,
+		const TArray<FBattleGearSpec>& InGearCatalog);
 
 	void Open(EBattleCampTab InInitialTab = EBattleCampTab::PartyChains);
 	void SwitchTab(int32 Delta);
@@ -50,39 +58,45 @@ public:
 		const FCampaignState& InState,
 		const TArray<FHeroCampaignSpec>& InHeroes,
 		const TArray<FBattleItemSpec>& InCatalog,
-		const TArray<FEncounterCampaignSpec>& InEncounters);
+		const TArray<FEncounterCampaignSpec>& InEncounters,
+		const TArray<FBattleGearSpec>& InGearCatalog = {});
 
 	void SelectRow(
 		int32 InRowIndex,
 		const FCampaignState& InState,
 		const TArray<FHeroCampaignSpec>& InHeroes,
 		const TArray<FBattleItemSpec>& InCatalog,
-		const TArray<FEncounterCampaignSpec>& InEncounters);
+		const TArray<FEncounterCampaignSpec>& InEncounters,
+		const TArray<FBattleGearSpec>& InGearCatalog = {});
 
 	void MoveSubOption(
 		int32 Delta,
 		const FCampaignState& InState,
 		const TArray<FHeroCampaignSpec>& InHeroes,
 		const TArray<FBattleItemSpec>& InCatalog,
-		const TArray<FEncounterCampaignSpec>& InEncounters);
+		const TArray<FEncounterCampaignSpec>& InEncounters,
+		const TArray<FBattleGearSpec>& InGearCatalog = {});
 
 	void SelectSubOption(
 		int32 InSubIndex,
 		const FCampaignState& InState,
 		const TArray<FHeroCampaignSpec>& InHeroes,
-		const TArray<FBattleItemSpec>& InCatalog);
+		const TArray<FBattleItemSpec>& InCatalog,
+		const TArray<FBattleGearSpec>& InGearCatalog = {});
 
 	void ClampSelection(
 		const FCampaignState& InState,
 		const TArray<FHeroCampaignSpec>& InHeroes,
 		const TArray<FBattleItemSpec>& InCatalog,
-		const TArray<FEncounterCampaignSpec>& InEncounters);
+		const TArray<FEncounterCampaignSpec>& InEncounters,
+		const TArray<FBattleGearSpec>& InGearCatalog = {});
 
 	FBattleCampAction Confirm(
 		const FCampaignState& InState,
 		const TArray<FHeroCampaignSpec>& InHeroes,
 		const TArray<FBattleItemSpec>& InCatalog,
-		const TArray<FEncounterCampaignSpec>& InEncounters) const;
+		const TArray<FEncounterCampaignSpec>& InEncounters,
+		const TArray<FBattleGearSpec>& InGearCatalog = {}) const;
 
 	FBattleCampAction Back() const;
 
@@ -95,7 +109,8 @@ public:
 		int32 RowIndex,
 		const FCampaignState& InState,
 		const TArray<FHeroCampaignSpec>& InHeroes,
-		const TArray<FBattleItemSpec>& InCatalog) const;
+		const TArray<FBattleItemSpec>& InCatalog,
+		const TArray<FBattleGearSpec>& InGearCatalog = {}) const;
 
 	EBattleCampTab GetActiveTab() const { return ActiveTab; }
 	int32 GetSelectedRow() const { return SelectedRow; }

@@ -130,6 +130,7 @@ void AFieldReliquaryActor::InitializeReliquary(const FFieldReliquarySpec& InSpec
 {
 	ReliquaryId = InSpec.ReliquaryId;
 	Contents = InSpec.Contents;
+	GearItems = InSpec.GearItems;
 	EnsureVisualsInitialized();
 	SetOpenedState(bInOpened);
 }

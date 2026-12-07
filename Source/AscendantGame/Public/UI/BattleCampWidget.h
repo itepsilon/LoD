@@ -7,9 +7,9 @@
 #include "BattleCampWidget.generated.h"
 
 class UAscendantCampaignSubsystem;
-class UHorizontalBox;
 class UTextBlock;
 class UVerticalBox;
+class UWrapBox;
 
 USTRUCT()
 struct FBattleCampTabWidgets
@@ -45,7 +45,7 @@ struct FBattleCampRowWidgets
 };
 
 /**
- * Modal 4-tab Camp dialog built purely in C++ UMG.
+ * Modal 5-tab Camp dialog built purely in C++ UMG.
  * Supports gamepad/keyboard navigation and mouse/touch clicks without taking Slate focus.
  */
 UCLASS(meta=(DisableNativeTick))
@@ -60,6 +60,7 @@ public:
 	FText GetDetailText() const;
 	FText GetRowBadgeText(int32 RowIndex) const;
 	FText GetSubActionLabelText(int32 SubIndex) const;
+	FText GetSubActionBadgeText(int32 SubIndex) const;
 
 	FOnBattleMenuIndexClicked OnTabClicked;
 	FOnBattleMenuIndexClicked OnRowClicked;
@@ -97,7 +98,7 @@ private:
 	TObjectPtr<UTextBlock> DetailText;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UHorizontalBox> SubActionsBox;
+	TObjectPtr<UWrapBox> SubActionsBox;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> FooterHintText;

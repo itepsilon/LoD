@@ -202,7 +202,9 @@ bool FBattleSetupBuilder::BuildForCampaign(
 	TArray<FBattleItemSpec> Catalog;
 	TArray<FBattleInventorySlot> UnusedStarting;
 	TArray<FEncounterCampaignSpec> UnusedEncounters;
-	CampaignDef.BuildCoreSpecs(HeroSpecs, Catalog, UnusedStarting, UnusedEncounters);
+	TArray<FBattleGearSpec> GearCatalog;
+	TArray<FBattleArmorySlot> UnusedStartingArmory;
+	CampaignDef.BuildCoreSpecs(HeroSpecs, Catalog, UnusedStarting, UnusedEncounters, GearCatalog, UnusedStartingArmory);
 
 	OutSetup.ItemCatalog = MoveTemp(Catalog);
 	OutSetup.Inventory = CampaignState.Inventory;
@@ -227,7 +229,8 @@ bool FBattleSetupBuilder::BuildForCampaign(
 			? HeroSpecs[CampaignHeroIdx].BaseStats
 			: Combatant.Stats;
 
-		Combatant.Stats = FBattleProgression::ComputeScaledStats(BaseStats, HeroState->Level);
+		Combatant.Stats = FBattleProgression::ComputeEffectiveStats(BaseStats, HeroState->Level, HeroState->EquippedGear, GearCatalog);
+		Combatant.Passives = FBattleProgression::ComputeEffectivePassives(HeroState->EquippedGear, GearCatalog);
 		Combatant.InitialHP = FMath::Clamp(HeroState->CurrentHP, 1, Combatant.Stats.MaxHP);
 		Combatant.InitialMP = FMath::Clamp(HeroState->CurrentMP, 0, Combatant.Stats.MaxMP);
 		Combatant.InitialSpirit = FMath::Clamp(HeroState->CurrentSpirit, 0, BattleRules::MaxSpirit);

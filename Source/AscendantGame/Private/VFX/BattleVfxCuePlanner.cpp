@@ -367,6 +367,22 @@ void FBattleVfxCuePlanner::PlanForEvent(
 		break;
 	}
 
+	case EBattleEventType::StatusResisted:
+	{
+		if (InAnchors.IsValidIndex(InEvent.Target))
+		{
+			FBattleVfxSpawnRequest Burst;
+			Burst.Cue = EBattleVfxCue::GoodHit;
+			Burst.Location = InAnchors[InEvent.Target].FocusLocation;
+			Burst.Rotation = FRotator::ZeroRotator;
+			Burst.Scale = 0.90f;
+			Burst.Tint = ShieldAuraTint;
+			Burst.TargetCombatant = InEvent.Target;
+			OutBursts.Add(Burst);
+		}
+		break;
+	}
+
 	case EBattleEventType::Defended:
 		SetAuraState(InEvent.Source, EBattleVfxCue::DefendAura, true, ShieldAuraTint, OutAuraChanges);
 		break;

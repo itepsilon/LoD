@@ -37,11 +37,13 @@ namespace
 		const UAscendantCampaignSubsystem* InSub,
 		TArray<FHeroCampaignSpec>& OutHeroes,
 		TArray<FBattleItemSpec>& OutCatalog,
-		TArray<FEncounterCampaignSpec>& OutEncounters)
+		TArray<FEncounterCampaignSpec>& OutEncounters,
+		TArray<FBattleGearSpec>& OutGearCatalog)
 	{
 		OutHeroes.Reset();
 		OutCatalog.Reset();
 		OutEncounters.Reset();
+		OutGearCatalog.Reset();
 		if (!InSub)
 		{
 			return;
@@ -49,13 +51,15 @@ namespace
 		if (const UCampaignDefinition* Def = InSub->GetCampaignDefinition())
 		{
 			TArray<FBattleInventorySlot> UnusedStartingInv;
-			Def->BuildCoreSpecs(OutHeroes, OutCatalog, UnusedStartingInv, OutEncounters);
+			TArray<FBattleArmorySlot> UnusedStartingArmory;
+			Def->BuildCoreSpecs(OutHeroes, OutCatalog, UnusedStartingInv, OutEncounters, OutGearCatalog, UnusedStartingArmory);
 		}
 	}
 
 	FString FormatLootSummaryText(
 		const UCampaignDefinition* InCampaignDef,
-		const TArray<FBattleInventorySlot>& InItems)
+		const TArray<FBattleInventorySlot>& InItems,
+		const TArray<FName>& InGearIds = {})
 	{
 		TArray<FString> Parts;
 		for (const FBattleInventorySlot& Slot : InItems)
@@ -76,6 +80,25 @@ namespace
 				}
 			}
 			Parts.Add(BattleText::Format(TEXT("Camp_ItemRow"), { ItemName, FText::AsNumber(Slot.Quantity) }).ToString());
+		}
+		for (const FName GearId : InGearIds)
+		{
+			if (GearId.IsNone())
+			{
+				continue;
+			}
+			FText GearName = FText::FromName(GearId);
+			if (InCampaignDef)
+			{
+				if (const UBattleGearDefinition* GearDef = InCampaignDef->FindGearDefinition(GearId))
+				{
+					if (!GearDef->DisplayName.IsEmpty())
+					{
+						GearName = GearDef->DisplayName;
+					}
+				}
+			}
+			Parts.Add(GearName.ToString());
 		}
 		return FString::Join(Parts, TEXT(", "));
 	}
@@ -339,6 +362,40 @@ void AFieldPlayerController::SyncFieldHudAndHeroState()
 	if (AFieldHeroCharacter* Hero = GetFieldHero())
 	{
 		Hero->SetThreatVisual(ThreatModel.GetTier(), ThreatModel.GetThreatMeter());
+		if (const UAscendantCampaignSubsystem* Sub = GetCampaignSubsystem())
+		{
+			if (const UCampaignDefinition* CampaignDef = Sub->GetCampaignDefinition())
+			{
+				FLinearColor DesiredTint(0.86f, 0.88f, 0.94f, 1.0f);
+				FName LeaderHeroId(TEXT("Rhen"));
+				if (!CampaignDef->Heroes.IsEmpty() && CampaignDef->Heroes[0].Hero)
+				{
+					DesiredTint = CampaignDef->Heroes[0].Hero->Visual.WeaponTint;
+					if (!CampaignDef->Heroes[0].Hero->CombatantId.IsNone())
+					{
+						LeaderHeroId = CampaignDef->Heroes[0].Hero->CombatantId;
+					}
+				}
+				const TArray<FHeroProgressState>& Party = Sub->GetState().Party;
+				const FHeroProgressState* LeaderState = Party.FindByPredicate(
+					[LeaderHeroId](const FHeroProgressState& HeroState) { return HeroState.HeroId == LeaderHeroId; });
+				if (!LeaderState && !Party.IsEmpty())
+				{
+					LeaderState = &Party[0];
+				}
+				if (LeaderState)
+				{
+					if (const UBattleGearDefinition* WeaponDef = CampaignDef->FindGearDefinition(LeaderState->EquippedGear.WeaponId))
+					{
+						if (WeaponDef->bOverrideWeaponTint)
+						{
+							DesiredTint = WeaponDef->WeaponTint;
+						}
+					}
+				}
+				Hero->SetWeaponTint(DesiredTint);
+			}
+		}
 	}
 
 	if (HUDWidget)
@@ -789,13 +846,16 @@ void AFieldPlayerController::HandleReliquaryInteract(AFieldReliquaryActor* InRel
 	}
 
 	int32 NeededSlots = 0;
-	if (Sub->GrantFieldReliquaryLoot(InReliquary->GetReliquaryId(), InReliquary->GetContents(), NeededSlots))
+	if (Sub->GrantFieldReliquaryLoot(InReliquary->GetReliquaryId(), InReliquary->GetContents(), NeededSlots, InReliquary->GetGearItems()))
 	{
 		InReliquary->SetOpenedState(true);
 		PlayUISound(EBattleSoundCue::MenuConfirm);
 		if (HUDWidget)
 		{
-			const FString SummaryStr = FormatLootSummaryText(Sub->GetCampaignDefinition(), InReliquary->GetContents());
+			const FString SummaryStr = FormatLootSummaryText(
+				Sub->GetCampaignDefinition(),
+				InReliquary->GetContents(),
+				InReliquary->GetGearItems());
 			HUDWidget->ShowToast(BattleText::Format(TEXT("Field_Toast_ReliquaryOpened"), { FText::FromString(SummaryStr) }));
 		}
 	}
@@ -913,7 +973,8 @@ void AFieldPlayerController::ExecuteCampAction(const FBattleCampAction& InAction
 	TArray<FHeroCampaignSpec> Heroes;
 	TArray<FBattleItemSpec> Catalog;
 	TArray<FEncounterCampaignSpec> Encounters;
-	ExtractFieldCampaignCoreSpecs(Sub, Heroes, Catalog, Encounters);
+	TArray<FBattleGearSpec> GearCatalog;
+	ExtractFieldCampaignCoreSpecs(Sub, Heroes, Catalog, Encounters, GearCatalog);
 
 	switch (InAction.Type)
 	{
@@ -930,6 +991,30 @@ void AFieldPlayerController::ExecuteCampAction(const FBattleCampAction& InAction
 		}
 		break;
 
+	case EBattleCampActionType::EquipGear:
+	{
+		const EBattleGearSlot TargetSlot = static_cast<EBattleGearSlot>(InAction.SecondaryIndex);
+		if (Sub->EquipHeroGear(InAction.PrimaryIndex, TargetSlot, InAction.TargetId))
+		{
+			SyncFieldHudAndHeroState();
+			if (InAction.TargetId.IsNone())
+			{
+				CampModel.SetStatusMessage(BattleText::Get(TEXT("Camp_UnequippedGear")));
+			}
+			else
+			{
+				const UBattleGearDefinition* GearDef = CampaignDef->FindGearDefinition(InAction.TargetId);
+				const FText GearName = (GearDef && !GearDef->DisplayName.IsEmpty())
+					? GearDef->DisplayName
+					: FText::FromName(InAction.TargetId);
+				CampModel.SetStatusMessage(BattleText::Format(TEXT("Camp_EquippedGear"), { GearName }));
+			}
+			RefreshCampModal();
+			PlayUISound(EBattleSoundCue::MenuConfirm);
+		}
+		break;
+	}
+
 	case EBattleCampActionType::UseCampItem:
 		if (Sub->UseCampItem(InAction.PrimaryIndex, InAction.SecondaryIndex))
 		{
@@ -937,7 +1022,7 @@ void AFieldPlayerController::ExecuteCampAction(const FBattleCampAction& InAction
 			const FText ItemName = (ItemDef && !ItemDef->DisplayName.IsEmpty())
 				? ItemDef->DisplayName
 				: FText::FromName(InAction.TargetId);
-			CampModel.ClampSelection(Sub->GetState(), Heroes, Catalog, Encounters);
+			CampModel.ClampSelection(Sub->GetState(), Heroes, Catalog, Encounters, GearCatalog);
 			CampModel.SetStatusMessage(BattleText::Format(TEXT("Camp_UsedItem"), { ItemName }));
 			RefreshCampModal();
 			PlayUISound(EBattleSoundCue::Heal);
@@ -994,7 +1079,7 @@ void AFieldPlayerController::ExecuteCampAction(const FBattleCampAction& InAction
 		if (Sub->LoadFromSlot(InAction.PrimaryIndex))
 		{
 			ApplyLoadedFieldStateAfterCampChange();
-			CampModel.ClampSelection(Sub->GetState(), Heroes, Catalog, Encounters);
+			CampModel.ClampSelection(Sub->GetState(), Heroes, Catalog, Encounters, GearCatalog);
 			CampModel.SetStatusMessage(BattleText::Format(TEXT("Camp_LoadedSlot"), { FText::AsNumber(InAction.PrimaryIndex + 1) }));
 			RefreshCampModal();
 			PlayUISound(EBattleSoundCue::MenuConfirm);
@@ -1010,7 +1095,7 @@ void AFieldPlayerController::ExecuteCampAction(const FBattleCampAction& InAction
 	case EBattleCampActionType::StartNewCampaign:
 		Sub->StartNewCampaign();
 		ApplyLoadedFieldStateAfterCampChange();
-		CampModel.ClampSelection(Sub->GetState(), Heroes, Catalog, Encounters);
+		CampModel.ClampSelection(Sub->GetState(), Heroes, Catalog, Encounters, GearCatalog);
 		CampModel.SetStatusMessage(BattleText::Get(TEXT("Camp_NewCampaignDone")));
 		RefreshCampModal();
 		PlayUISound(EBattleSoundCue::MenuConfirm);
@@ -1312,11 +1397,12 @@ void AFieldPlayerController::HandleCampRowClicked(int32 InRowIndex)
 	TArray<FHeroCampaignSpec> Heroes;
 	TArray<FBattleItemSpec> Catalog;
 	TArray<FEncounterCampaignSpec> Encounters;
-	ExtractFieldCampaignCoreSpecs(Sub, Heroes, Catalog, Encounters);
+	TArray<FBattleGearSpec> GearCatalog;
+	ExtractFieldCampaignCoreSpecs(Sub, Heroes, Catalog, Encounters, GearCatalog);
 
 	const int32 PrevRow = CampModel.GetSelectedRow();
-	CampModel.SelectRow(InRowIndex, Sub->GetState(), Heroes, Catalog, Encounters);
-	const int32 SubCount = CampModel.GetSubOptionCount(CampModel.GetSelectedRow(), Sub->GetState(), Heroes, Catalog);
+	CampModel.SelectRow(InRowIndex, Sub->GetState(), Heroes, Catalog, Encounters, GearCatalog);
+	const int32 SubCount = CampModel.GetSubOptionCount(CampModel.GetSelectedRow(), Sub->GetState(), Heroes, Catalog, GearCatalog);
 	if (SubCount == 0 || PrevRow == InRowIndex)
 	{
 		HandleConfirm();
@@ -1343,9 +1429,10 @@ void AFieldPlayerController::HandleCampSubActionClicked(int32 InSubIndex)
 	TArray<FHeroCampaignSpec> Heroes;
 	TArray<FBattleItemSpec> Catalog;
 	TArray<FEncounterCampaignSpec> Encounters;
-	ExtractFieldCampaignCoreSpecs(Sub, Heroes, Catalog, Encounters);
+	TArray<FBattleGearSpec> GearCatalog;
+	ExtractFieldCampaignCoreSpecs(Sub, Heroes, Catalog, Encounters, GearCatalog);
 
-	CampModel.SelectSubOption(InSubIndex, Sub->GetState(), Heroes, Catalog);
+	CampModel.SelectSubOption(InSubIndex, Sub->GetState(), Heroes, Catalog, GearCatalog);
 	HandleConfirm();
 }
 
@@ -1454,9 +1541,10 @@ void AFieldPlayerController::HandleConfirm()
 		TArray<FHeroCampaignSpec> Heroes;
 		TArray<FBattleItemSpec> Catalog;
 		TArray<FEncounterCampaignSpec> Encounters;
-		ExtractFieldCampaignCoreSpecs(Sub, Heroes, Catalog, Encounters);
+		TArray<FBattleGearSpec> GearCatalog;
+		ExtractFieldCampaignCoreSpecs(Sub, Heroes, Catalog, Encounters, GearCatalog);
 
-		const FBattleCampAction Action = CampModel.Confirm(Sub->GetState(), Heroes, Catalog, Encounters);
+		const FBattleCampAction Action = CampModel.Confirm(Sub->GetState(), Heroes, Catalog, Encounters, GearCatalog);
 		ExecuteCampAction(Action);
 		return;
 	}
@@ -1522,20 +1610,21 @@ void AFieldPlayerController::OnNavigate(int32 InDeltaX, int32 InDeltaY)
 		TArray<FHeroCampaignSpec> Heroes;
 		TArray<FBattleItemSpec> Catalog;
 		TArray<FEncounterCampaignSpec> Encounters;
-		ExtractFieldCampaignCoreSpecs(Sub, Heroes, Catalog, Encounters);
+		TArray<FBattleGearSpec> GearCatalog;
+		ExtractFieldCampaignCoreSpecs(Sub, Heroes, Catalog, Encounters, GearCatalog);
 
 		bool bChanged = false;
 		if (InDeltaY != 0)
 		{
 			const int32 PrevRow = CampModel.GetSelectedRow();
 			const int32 PrevSub = CampModel.GetSelectedSubIndex();
-			CampModel.MoveRow(InDeltaY, Sub->GetState(), Heroes, Catalog, Encounters);
+			CampModel.MoveRow(InDeltaY, Sub->GetState(), Heroes, Catalog, Encounters, GearCatalog);
 			bChanged = (CampModel.GetSelectedRow() != PrevRow) || (CampModel.GetSelectedSubIndex() != PrevSub);
 		}
 		else if (InDeltaX != 0)
 		{
 			const int32 PrevSub = CampModel.GetSelectedSubIndex();
-			CampModel.MoveSubOption(InDeltaX, Sub->GetState(), Heroes, Catalog, Encounters);
+			CampModel.MoveSubOption(InDeltaX, Sub->GetState(), Heroes, Catalog, Encounters, GearCatalog);
 			bChanged = (CampModel.GetSelectedSubIndex() != PrevSub);
 		}
 

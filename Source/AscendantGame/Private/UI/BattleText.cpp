@@ -194,7 +194,24 @@ const TArray<const TCHAR*>& BattleText::AllKeys()
 		TEXT("Status_Tag_Burn"),
 		TEXT("Status_Tag_Barrier"),
 		TEXT("Status_Tag_Sunder"),
-		TEXT("Status_Tag_Haste")
+		TEXT("Status_Tag_Haste"),
+		TEXT("Camp_Tab_Armory"),
+		TEXT("Gear_Slot_Weapon"),
+		TEXT("Gear_Slot_Armor"),
+		TEXT("Gear_Slot_Relic"),
+		TEXT("Camp_ArmoryRow"),
+		TEXT("Camp_GearEmpty"),
+		TEXT("Camp_GearUnequip"),
+		TEXT("Camp_GearInUse"),
+		TEXT("Camp_EquippedGear"),
+		TEXT("Camp_UnequippedGear"),
+		TEXT("Camp_ArmoryPreview"),
+		TEXT("Passive_ElemWard"),
+		TEXT("Passive_StatusImmune"),
+		TEXT("Passive_SpiritSurge"),
+		TEXT("Passive_SpellFocus"),
+		TEXT("Popup_StatusImmune"),
+		TEXT("Victory_GearDrop")
 	};
 	return Keys;
 }

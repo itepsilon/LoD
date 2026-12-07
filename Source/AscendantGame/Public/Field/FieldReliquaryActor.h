@@ -31,6 +31,7 @@ public:
 
 	FName GetReliquaryId() const { return ReliquaryId; }
 	const TArray<FBattleInventorySlot>& GetContents() const { return Contents; }
+	const TArray<FName>& GetGearItems() const { return GearItems; }
 
 	virtual FText GetInteractPrompt() const override;
 	virtual bool CanInteract() const override;
@@ -73,6 +74,7 @@ private:
 
 	FName ReliquaryId;
 	TArray<FBattleInventorySlot> Contents;
+	TArray<FName> GearItems;
 	bool bOpened = false;
 	bool bVisualsInitialized = false;
 };

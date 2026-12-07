@@ -22,6 +22,9 @@
 #include "Sound/SoundWave.h"
 #include "Tracks/MovieSceneCameraCutTrack.h"
 #include "Misc/AutomationTest.h"
+#if WITH_EDITOR
+#include "Misc/DataValidation.h"
+#endif
 #include "Misc/PackageName.h"
 #include "UObject/UObjectGlobals.h"
 #include "AscendantGameTestFlags.h"
@@ -768,6 +771,280 @@ void FBattleContentSpec::Define()
 						FString::Printf(TEXT("Mesh uses complex collision as simple: %s"), MeshPath),
 						BodySetup->CollisionTraceFlag,
 						ECollisionTraceFlag::CTF_UseComplexAsSimple);
+				}
+			}
+		}
+	});
+
+	It(TEXT("loads all 13 Sanctum gear assets and validates geared Lv 1 to Lv 10 setups"), [this]()
+	{
+		const UCampaignDefinition* Campaign = LoadObject<UCampaignDefinition>(
+			nullptr,
+			TEXT("/Game/Battle/Campaign/DA_Campaign_Sanctum.DA_Campaign_Sanctum"));
+		if (!TestNotNull(TEXT("DA_Campaign_Sanctum loaded"), Campaign))
+		{
+			return;
+		}
+
+#if WITH_EDITOR
+		{
+			FDataValidationContext CampaignValidation;
+			TestEqual(
+				TEXT("DA_Campaign_Sanctum passes IsDataValid"),
+				Campaign->IsDataValid(CampaignValidation),
+				EDataValidationResult::Valid);
+		}
+#endif
+
+		struct FExpectedGearRow
+		{
+			const TCHAR* AssetPath;
+			const TCHAR* GearId;
+			EBattleGearSlotType Slot;
+			const TCHAR* RestrictedHeroId;
+			int32 BonusMaxHP;
+			int32 BonusAttack;
+			int32 BonusDefense;
+			int32 BonusSpeed;
+			int32 BonusMaxMP;
+			EBattleElementType WardElement;
+			EBattleStatusType ImmuneStatus;
+			float SpiritGainBonus;
+			float SpellPowerBonus;
+			bool bOverrideWeaponTint;
+			FLinearColor WeaponTint;
+		};
+
+		const FExpectedGearRow ExpectedGear[] = {
+			{ TEXT("/Game/Battle/Gear/DA_Gear_IronBroadblade.DA_Gear_IronBroadblade"), TEXT("IronBroadblade"), EBattleGearSlotType::Weapon, TEXT("Rhen"), 0, 0, 0, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.0f, false, FLinearColor::White },
+			{ TEXT("/Game/Battle/Gear/DA_Gear_ZephyrFoil.DA_Gear_ZephyrFoil"), TEXT("ZephyrFoil"), EBattleGearSlotType::Weapon, TEXT("Iselle"), 0, 0, 0, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.0f, false, FLinearColor::White },
+			{ TEXT("/Game/Battle/Gear/DA_Gear_QuarryMaul.DA_Gear_QuarryMaul"), TEXT("QuarryMaul"), EBattleGearSlotType::Weapon, TEXT("Brannoc"), 0, 0, 0, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.0f, false, FLinearColor::White },
+			{ TEXT("/Game/Battle/Gear/DA_Gear_WayfarerBrigandine.DA_Gear_WayfarerBrigandine"), TEXT("WayfarerBrigandine"), EBattleGearSlotType::Armor, nullptr, 0, 0, 0, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.0f, false, FLinearColor::White },
+			{ TEXT("/Game/Battle/Gear/DA_Gear_VanguardCrest.DA_Gear_VanguardCrest"), TEXT("VanguardCrest"), EBattleGearSlotType::Relic, nullptr, 0, 0, 0, 2, 0, EBattleElementType::None, EBattleStatusType::None, 0.25f, 0.0f, false, FLinearColor::White },
+			{ TEXT("/Game/Battle/Gear/DA_Gear_CinderwardTalisman.DA_Gear_CinderwardTalisman"), TEXT("CinderwardTalisman"), EBattleGearSlotType::Relic, nullptr, 0, 0, 4, 0, 0, EBattleElementType::Ember, EBattleStatusType::Burn, 0.0f, 0.0f, false, FLinearColor::White },
+			{ TEXT("/Game/Battle/Gear/DA_Gear_IronwillAnklet.DA_Gear_IronwillAnklet"), TEXT("IronwillAnklet"), EBattleGearSlotType::Relic, nullptr, 40, 0, 6, 0, 0, EBattleElementType::None, EBattleStatusType::Sunder, 0.0f, 0.0f, false, FLinearColor::White },
+			{ TEXT("/Game/Battle/Gear/DA_Gear_StonewardHauberk.DA_Gear_StonewardHauberk"), TEXT("StonewardHauberk"), EBattleGearSlotType::Armor, nullptr, 50, 0, 8, 0, 0, EBattleElementType::Stone, EBattleStatusType::None, 0.0f, 0.0f, false, FLinearColor::White },
+			{ TEXT("/Game/Battle/Gear/DA_Gear_SunforgedBroadblade.DA_Gear_SunforgedBroadblade"), TEXT("SunforgedBroadblade"), EBattleGearSlotType::Weapon, TEXT("Rhen"), 40, 14, 0, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.10f, 0.0f, true, FLinearColor(1.00f, 0.72f, 0.22f, 1.0f) },
+			{ TEXT("/Game/Battle/Gear/DA_Gear_AethergraceLance.DA_Gear_AethergraceLance"), TEXT("AethergraceLance"), EBattleGearSlotType::Weapon, TEXT("Iselle"), 0, 11, 0, 3, 20, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.0f, true, FLinearColor(0.26f, 0.96f, 0.84f, 1.0f) },
+			{ TEXT("/Game/Battle/Gear/DA_Gear_StarweaverCharm.DA_Gear_StarweaverCharm"), TEXT("StarweaverCharm"), EBattleGearSlotType::Relic, nullptr, 0, 0, 0, 0, 25, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.25f, false, FLinearColor::White },
+			{ TEXT("/Game/Battle/Gear/DA_Gear_MonolithWarhammer.DA_Gear_MonolithWarhammer"), TEXT("MonolithWarhammer"), EBattleGearSlotType::Weapon, TEXT("Brannoc"), 60, 18, 6, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.0f, true, FLinearColor(0.96f, 0.58f, 0.18f, 1.0f) },
+			{ TEXT("/Game/Battle/Gear/DA_Gear_AstralAegisPlate.DA_Gear_AstralAegisPlate"), TEXT("AstralAegisPlate"), EBattleGearSlotType::Armor, nullptr, 80, 0, 12, 0, 15, EBattleElementType::Astral, EBattleStatusType::None, 0.0f, 0.0f, false, FLinearColor::White }
+		};
+
+		TestEqual(TEXT("Campaign GearCatalog has 13 assets"), Campaign->GearCatalog.Num(), 13);
+
+		TMap<FName, const UBattleGearDefinition*> LoadedGearMap;
+		for (const FExpectedGearRow& Row : ExpectedGear)
+		{
+			const UBattleGearDefinition* Gear = LoadObject<UBattleGearDefinition>(nullptr, Row.AssetPath);
+			if (!TestNotNull(FString::Printf(TEXT("Gear loaded: %s"), Row.GearId), Gear))
+			{
+				continue;
+			}
+			LoadedGearMap.Add(FName(Row.GearId), Gear);
+
+#if WITH_EDITOR
+			FDataValidationContext GearValidation;
+			TestEqual(
+				FString::Printf(TEXT("Gear %s passes IsDataValid"), Row.GearId),
+				Gear->IsDataValid(GearValidation),
+				EDataValidationResult::Valid);
+#endif
+
+			TestEqual(FString::Printf(TEXT("Gear %s GearId"), Row.GearId), Gear->EffectiveId(), FName(Row.GearId));
+			TestFalse(FString::Printf(TEXT("Gear %s DisplayName non-empty"), Row.GearId), Gear->DisplayName.IsEmpty());
+			TestFalse(FString::Printf(TEXT("Gear %s Description non-empty"), Row.GearId), Gear->Description.IsEmpty());
+			TestEqual(FString::Printf(TEXT("Gear %s Slot"), Row.GearId), Gear->Slot, Row.Slot);
+			const FName ExpectedRestrictedHero = Row.RestrictedHeroId ? FName(Row.RestrictedHeroId) : NAME_None;
+			TestEqual(FString::Printf(TEXT("Gear %s RestrictedHeroId"), Row.GearId), Gear->RestrictedHeroId, ExpectedRestrictedHero);
+			TestEqual(FString::Printf(TEXT("Gear %s BonusMaxHP"), Row.GearId), Gear->BonusMaxHP, Row.BonusMaxHP);
+			TestEqual(FString::Printf(TEXT("Gear %s BonusAttack"), Row.GearId), Gear->BonusAttack, Row.BonusAttack);
+			TestEqual(FString::Printf(TEXT("Gear %s BonusDefense"), Row.GearId), Gear->BonusDefense, Row.BonusDefense);
+			TestEqual(FString::Printf(TEXT("Gear %s BonusSpeed"), Row.GearId), Gear->BonusSpeed, Row.BonusSpeed);
+			TestEqual(FString::Printf(TEXT("Gear %s BonusMaxMP"), Row.GearId), Gear->BonusMaxMP, Row.BonusMaxMP);
+			TestEqual(FString::Printf(TEXT("Gear %s WardElement"), Row.GearId), Gear->WardElement, Row.WardElement);
+			TestEqual(FString::Printf(TEXT("Gear %s ImmuneStatus"), Row.GearId), Gear->ImmuneStatus, Row.ImmuneStatus);
+			TestNearlyEqual(FString::Printf(TEXT("Gear %s SpiritGainBonus"), Row.GearId), Gear->SpiritGainBonus, Row.SpiritGainBonus, 1e-4f);
+			TestNearlyEqual(FString::Printf(TEXT("Gear %s SpellPowerBonus"), Row.GearId), Gear->SpellPowerBonus, Row.SpellPowerBonus, 1e-4f);
+			TestEqual(FString::Printf(TEXT("Gear %s bOverrideWeaponTint"), Row.GearId), Gear->bOverrideWeaponTint, Row.bOverrideWeaponTint);
+			if (Row.bOverrideWeaponTint)
+			{
+				TestNearlyEqual(FString::Printf(TEXT("Gear %s WeaponTint R"), Row.GearId), Gear->WeaponTint.R, Row.WeaponTint.R, 1e-3f);
+				TestNearlyEqual(FString::Printf(TEXT("Gear %s WeaponTint G"), Row.GearId), Gear->WeaponTint.G, Row.WeaponTint.G, 1e-3f);
+				TestNearlyEqual(FString::Printf(TEXT("Gear %s WeaponTint B"), Row.GearId), Gear->WeaponTint.B, Row.WeaponTint.B, 1e-3f);
+			}
+			TestEqual(
+				FString::Printf(TEXT("Campaign resolves gear %s"), Row.GearId),
+				Campaign->FindGearDefinition(FName(Row.GearId)),
+				Gear);
+		}
+
+		// StartingArmory contains 1x VanguardCrest
+		if (TestEqual(TEXT("StartingArmory has 1 entry"), Campaign->StartingArmory.Num(), 1))
+		{
+			TestEqual(
+				TEXT("StartingArmory[0] is VanguardCrest"),
+				static_cast<const UBattleGearDefinition*>(Campaign->StartingArmory[0].Gear.Get()),
+				LoadedGearMap.FindRef(TEXT("VanguardCrest")));
+			TestEqual(TEXT("StartingArmory[0] quantity is 1"), Campaign->StartingArmory[0].Quantity, 1);
+		}
+
+		// Heroes 0/1/2 starter gear
+		if (TestEqual(TEXT("Campaign has 3 heroes for starter gear"), Campaign->Heroes.Num(), 3))
+		{
+			const UBattleGearDefinition* Wayfarer = LoadedGearMap.FindRef(TEXT("WayfarerBrigandine"));
+			TestEqual(TEXT("Rhen StarterWeapon is IronBroadblade"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[0].StarterWeapon.Get()), LoadedGearMap.FindRef(TEXT("IronBroadblade")));
+			TestEqual(TEXT("Rhen StarterArmor is WayfarerBrigandine"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[0].StarterArmor.Get()), Wayfarer);
+			TestNull(TEXT("Rhen StarterRelic is null"), Campaign->Heroes[0].StarterRelic.Get());
+
+			TestEqual(TEXT("Iselle StarterWeapon is ZephyrFoil"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[1].StarterWeapon.Get()), LoadedGearMap.FindRef(TEXT("ZephyrFoil")));
+			TestEqual(TEXT("Iselle StarterArmor is WayfarerBrigandine"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[1].StarterArmor.Get()), Wayfarer);
+			TestNull(TEXT("Iselle StarterRelic is null"), Campaign->Heroes[1].StarterRelic.Get());
+
+			TestEqual(TEXT("Brannoc StarterWeapon is QuarryMaul"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[2].StarterWeapon.Get()), LoadedGearMap.FindRef(TEXT("QuarryMaul")));
+			TestEqual(TEXT("Brannoc StarterArmor is WayfarerBrigandine"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[2].StarterArmor.Get()), Wayfarer);
+			TestNull(TEXT("Brannoc StarterRelic is null"), Campaign->Heroes[2].StarterRelic.Get());
+		}
+
+		// Encounters 0/1/2 first-clear gear drops (2 each)
+		if (TestEqual(TEXT("Campaign has 3 encounters for first-clear gear"), Campaign->Encounters.Num(), 3))
+		{
+			if (TestEqual(TEXT("Enc 0 has 2 first-clear gear drops"), Campaign->Encounters[0].FirstClearGearDrops.Num(), 2))
+			{
+				TestEqual(TEXT("Enc 0 drop 0 is CinderwardTalisman"), static_cast<const UBattleGearDefinition*>(Campaign->Encounters[0].FirstClearGearDrops[0].Get()), LoadedGearMap.FindRef(TEXT("CinderwardTalisman")));
+				TestEqual(TEXT("Enc 0 drop 1 is IronwillAnklet"), static_cast<const UBattleGearDefinition*>(Campaign->Encounters[0].FirstClearGearDrops[1].Get()), LoadedGearMap.FindRef(TEXT("IronwillAnklet")));
+			}
+			if (TestEqual(TEXT("Enc 1 has 2 first-clear gear drops"), Campaign->Encounters[1].FirstClearGearDrops.Num(), 2))
+			{
+				TestEqual(TEXT("Enc 1 drop 0 is SunforgedBroadblade"), static_cast<const UBattleGearDefinition*>(Campaign->Encounters[1].FirstClearGearDrops[0].Get()), LoadedGearMap.FindRef(TEXT("SunforgedBroadblade")));
+				TestEqual(TEXT("Enc 1 drop 1 is AethergraceLance"), static_cast<const UBattleGearDefinition*>(Campaign->Encounters[1].FirstClearGearDrops[1].Get()), LoadedGearMap.FindRef(TEXT("AethergraceLance")));
+			}
+			if (TestEqual(TEXT("Enc 2 has 2 first-clear gear drops"), Campaign->Encounters[2].FirstClearGearDrops.Num(), 2))
+			{
+				TestEqual(TEXT("Enc 2 drop 0 is MonolithWarhammer"), static_cast<const UBattleGearDefinition*>(Campaign->Encounters[2].FirstClearGearDrops[0].Get()), LoadedGearMap.FindRef(TEXT("MonolithWarhammer")));
+				TestEqual(TEXT("Enc 2 drop 1 is AstralAegisPlate"), static_cast<const UBattleGearDefinition*>(Campaign->Encounters[2].FirstClearGearDrops[1].Get()), LoadedGearMap.FindRef(TEXT("AstralAegisPlate")));
+			}
+		}
+
+		TArray<FHeroCampaignSpec> HeroSpecs;
+		TArray<FBattleItemSpec> ItemCatalog;
+		TArray<FBattleInventorySlot> StartInv;
+		TArray<FEncounterCampaignSpec> EncSpecs;
+		TArray<FBattleGearSpec> GearCatalog;
+		TArray<FBattleArmorySlot> StartArmory;
+		Campaign->BuildCoreSpecs(HeroSpecs, ItemCatalog, StartInv, EncSpecs, GearCatalog, StartArmory);
+
+		if (!TestEqual(TEXT("GearCatalog has 13 entries"), GearCatalog.Num(), 13)
+			|| !TestEqual(TEXT("HeroSpecs has 3 entries"), HeroSpecs.Num(), 3))
+		{
+			return;
+		}
+
+		// Starter gear keeps Lv 1 baseline stats 420/60, 330/80, 520/55
+		const FCampaignState BaselineState = FBattleProgression::MakeInitialState(HeroSpecs, StartInv, GearCatalog, StartArmory);
+		const int32 ExpectedLv1HP[3] = { 420, 330, 520 };
+		const int32 ExpectedLv1MP[3] = { 60, 80, 55 };
+		for (int32 H = 0; H < 3; ++H)
+		{
+			const FCombatantStats Eff = FBattleProgression::ComputeEffectiveStats(
+				HeroSpecs[H].BaseStats, 1, BaselineState.Party[H].EquippedGear, GearCatalog);
+			TestEqual(FString::Printf(TEXT("Hero %d Lv 1 baseline MaxHP"), H), Eff.MaxHP, ExpectedLv1HP[H]);
+			TestEqual(FString::Printf(TEXT("Hero %d Lv 1 baseline MaxMP"), H), Eff.MaxMP, ExpectedLv1MP[H]);
+		}
+
+		// Validate upgraded endgame gear builds cleanly at Lv 1 and Lv 10 across all encounters
+		const int32 GearedLevels[] = { 1, 10 };
+		for (int32 TestLv : GearedLevels)
+		{
+			FCampaignState GearedState = FBattleProgression::MakeInitialState(HeroSpecs, StartInv, GearCatalog, StartArmory);
+			const FName EndgameDrops[] = {
+				TEXT("SunforgedBroadblade"),
+				TEXT("AstralAegisPlate"),
+				TEXT("CinderwardTalisman"),
+				TEXT("AethergraceLance"),
+				TEXT("StonewardHauberk"),
+				TEXT("StarweaverCharm"),
+				TEXT("MonolithWarhammer"),
+				TEXT("IronwillAnklet")
+			};
+			for (const FName& GearId : EndgameDrops)
+			{
+				FBattleProgression::AddGearToArmory(GearedState.Armory, GearId, 1);
+			}
+
+			TestTrue(TEXT("Equip Rhen SunforgedBroadblade"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 0, EBattleGearSlot::Weapon, TEXT("SunforgedBroadblade")));
+			TestTrue(TEXT("Equip Rhen AstralAegisPlate"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 0, EBattleGearSlot::Armor, TEXT("AstralAegisPlate")));
+			TestTrue(TEXT("Equip Rhen CinderwardTalisman"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 0, EBattleGearSlot::Relic, TEXT("CinderwardTalisman")));
+
+			TestTrue(TEXT("Equip Iselle AethergraceLance"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 1, EBattleGearSlot::Weapon, TEXT("AethergraceLance")));
+			TestTrue(TEXT("Equip Iselle StonewardHauberk"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 1, EBattleGearSlot::Armor, TEXT("StonewardHauberk")));
+			TestTrue(TEXT("Equip Iselle StarweaverCharm"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 1, EBattleGearSlot::Relic, TEXT("StarweaverCharm")));
+
+			TestTrue(TEXT("Equip Brannoc MonolithWarhammer"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 2, EBattleGearSlot::Weapon, TEXT("MonolithWarhammer")));
+			TestTrue(TEXT("Equip Brannoc WayfarerBrigandine"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 2, EBattleGearSlot::Armor, TEXT("WayfarerBrigandine")));
+			TestTrue(TEXT("Equip Brannoc IronwillAnklet"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 2, EBattleGearSlot::Relic, TEXT("IronwillAnklet")));
+
+			for (int32 H = 0; H < 3; ++H)
+			{
+				GearedState.Party[H].Level = TestLv;
+				GearedState.Party[H].XP = FBattleProgression::XPForLevel(TestLv);
+				const FCombatantStats EffStats = FBattleProgression::ComputeEffectiveStats(
+					HeroSpecs[H].BaseStats, TestLv, GearedState.Party[H].EquippedGear, GearCatalog);
+				GearedState.Party[H].CurrentHP = EffStats.MaxHP;
+				GearedState.Party[H].CurrentMP = EffStats.MaxMP;
+			}
+
+			for (int32 EncIdx = 0; EncIdx < Campaign->Encounters.Num(); ++EncIdx)
+			{
+				const UBattleEncounterDefinition* Enc = Campaign->Encounters[EncIdx].Encounter;
+				if (!TestNotNull(TEXT("Encounter pointer valid"), Enc))
+				{
+					continue;
+				}
+				FBattleSettings Settings;
+				Settings.Seed = 31 + EncIdx;
+				Settings.bTimingAssist = false;
+				FBattleSetup Setup;
+				TArray<FString> Errors;
+				TestTrue(
+					FString::Printf(TEXT("Geared Enc %d valid at Lv %d"), EncIdx, TestLv),
+					FBattleSetupBuilder::BuildForCampaign(*Enc, *Campaign, GearedState, Settings, Setup, Errors));
+				TestEqual(
+					FString::Printf(TEXT("Geared Enc %d Lv %d zero errors"), EncIdx, TestLv),
+					Errors.Num(),
+					0);
+
+				// Verify geared stats & passives propagated into FCombatantSetup on first encounter
+				if (EncIdx == 0 && Setup.Combatants.Num() >= 3)
+				{
+					const FCombatantSetup& RhenSetup = Setup.Combatants[0];
+					const FCombatantSetup& IselleSetup = Setup.Combatants[1];
+					const FCombatantSetup& BrannocSetup = Setup.Combatants[2];
+
+					const FCombatantStats RhenScaled = FBattleProgression::ComputeScaledStats(HeroSpecs[0].BaseStats, TestLv);
+					TestEqual(FString::Printf(TEXT("Rhen geared MaxHP at Lv %d"), TestLv), RhenSetup.Stats.MaxHP, RhenScaled.MaxHP + 120);
+					TestEqual(FString::Printf(TEXT("Rhen geared Attack at Lv %d"), TestLv), RhenSetup.Stats.Attack, RhenScaled.Attack + 14);
+					TestEqual(FString::Printf(TEXT("Rhen geared Defense at Lv %d"), TestLv), RhenSetup.Stats.Defense, RhenScaled.Defense + 16);
+					TestEqual(FString::Printf(TEXT("Rhen geared MaxMP at Lv %d"), TestLv), RhenSetup.Stats.MaxMP, RhenScaled.MaxMP + 15);
+					TestTrue(TEXT("Rhen geared wards Astral"), RhenSetup.Passives.HasElementWard(EBattleElement::Astral));
+					TestTrue(TEXT("Rhen geared wards Ember"), RhenSetup.Passives.HasElementWard(EBattleElement::Ember));
+					TestTrue(TEXT("Rhen geared immune Burn"), RhenSetup.Passives.IsImmuneToStatus(EBattleStatus::Burn));
+					TestNearlyEqual(TEXT("Rhen geared SpiritGainMultiplier"), RhenSetup.Passives.SpiritGainMultiplier, 1.10f, 1e-4f);
+
+					const FCombatantStats IselleScaled = FBattleProgression::ComputeScaledStats(HeroSpecs[1].BaseStats, TestLv);
+					TestEqual(FString::Printf(TEXT("Iselle geared MaxHP at Lv %d"), TestLv), IselleSetup.Stats.MaxHP, IselleScaled.MaxHP + 50);
+					TestEqual(FString::Printf(TEXT("Iselle geared Attack at Lv %d"), TestLv), IselleSetup.Stats.Attack, IselleScaled.Attack + 11);
+					TestEqual(FString::Printf(TEXT("Iselle geared Defense at Lv %d"), TestLv), IselleSetup.Stats.Defense, IselleScaled.Defense + 8);
+					TestEqual(FString::Printf(TEXT("Iselle geared Speed at Lv %d"), TestLv), IselleSetup.Stats.Speed, IselleScaled.Speed + 3);
+					TestEqual(FString::Printf(TEXT("Iselle geared MaxMP at Lv %d"), TestLv), IselleSetup.Stats.MaxMP, IselleScaled.MaxMP + 45);
+					TestTrue(TEXT("Iselle geared wards Stone"), IselleSetup.Passives.HasElementWard(EBattleElement::Stone));
+					TestNearlyEqual(TEXT("Iselle geared SpellPowerMultiplier"), IselleSetup.Passives.SpellPowerMultiplier, 1.25f, 1e-4f);
+
+					const FCombatantStats BrannocScaled = FBattleProgression::ComputeScaledStats(HeroSpecs[2].BaseStats, TestLv);
+					TestEqual(FString::Printf(TEXT("Brannoc geared MaxHP at Lv %d"), TestLv), BrannocSetup.Stats.MaxHP, BrannocScaled.MaxHP + 100);
+					TestEqual(FString::Printf(TEXT("Brannoc geared Attack at Lv %d"), TestLv), BrannocSetup.Stats.Attack, BrannocScaled.Attack + 18);
+					TestEqual(FString::Printf(TEXT("Brannoc geared Defense at Lv %d"), TestLv), BrannocSetup.Stats.Defense, BrannocScaled.Defense + 12);
+					TestTrue(TEXT("Brannoc geared immune Sunder"), BrannocSetup.Passives.IsImmuneToStatus(EBattleStatus::Sunder));
 				}
 			}
 		}
