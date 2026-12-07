@@ -1,5 +1,8 @@
 #include "Data/BattleDefinitions.h"
+#include "Data/BattleJuiceTheme.h"
 #include "Data/BattleSetupBuilder.h"
+#include "NiagaraSystem.h"
+#include "Sound/SoundWave.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "UObject/UObjectGlobals.h"
@@ -105,6 +108,99 @@ void FBattleContentSpec::Define()
 	{
 		TestTrue(TEXT("M_Greybox exists"), FPackageName::DoesPackageExist(TEXT("/Game/Greybox/M_Greybox")));
 		TestTrue(TEXT("L_BattleArena exists"), FPackageName::DoesPackageExist(TEXT("/Game/Maps/L_BattleArena")));
+	});
+
+	It(TEXT("loads DA_Juice_Default with all sound cues looping music stems and Niagara effects wired to Prologue"), [this]()
+	{
+		const UBattleEncounterDefinition* Encounter = LoadObject<UBattleEncounterDefinition>(
+			nullptr,
+			TEXT("/Game/Battle/Encounters/DA_Encounter_Prologue.DA_Encounter_Prologue"));
+		const UBattleJuiceTheme* Theme = LoadObject<UBattleJuiceTheme>(
+			nullptr,
+			TEXT("/Game/Battle/Juice/DA_Juice_Default.DA_Juice_Default"));
+		if (!TestNotNull(TEXT("DA_Encounter_Prologue loaded"), Encounter)
+			|| !TestNotNull(TEXT("DA_Juice_Default loaded"), Theme))
+		{
+			return;
+		}
+
+		TestEqual(TEXT("Prologue encounter links DA_Juice_Default"), Encounter->ResolveJuiceTheme(), const_cast<UBattleJuiceTheme*>(Theme));
+
+		const EBattleSoundCue AllSoundCues[] = {
+			EBattleSoundCue::BattleStart,
+			EBattleSoundCue::TurnReady,
+			EBattleSoundCue::BeatAnticipation,
+			EBattleSoundCue::CounterWarning,
+			EBattleSoundCue::StrikePerfect,
+			EBattleSoundCue::StrikeGood,
+			EBattleSoundCue::StrikeMiss,
+			EBattleSoundCue::CounterAttack,
+			EBattleSoundCue::ChainComplete,
+			EBattleSoundCue::DialZoneEnter,
+			EBattleSoundCue::DialHit,
+			EBattleSoundCue::DialMiss,
+			EBattleSoundCue::EnemyAttack,
+			EBattleSoundCue::EnemyHeavyAttack,
+			EBattleSoundCue::EnemyBuff,
+			EBattleSoundCue::DamageLight,
+			EBattleSoundCue::DamageHeavy,
+			EBattleSoundCue::Defend,
+			EBattleSoundCue::Heal,
+			EBattleSoundCue::AscendTransform,
+			EBattleSoundCue::AscensionEnd,
+			EBattleSoundCue::MasteryUp,
+			EBattleSoundCue::CombatantDefeated,
+			EBattleSoundCue::VictoryStinger,
+			EBattleSoundCue::DefeatStinger,
+			EBattleSoundCue::MenuNavigate,
+			EBattleSoundCue::MenuConfirm,
+			EBattleSoundCue::MenuBack,
+			EBattleSoundCue::CalibrationPulse
+		};
+		for (EBattleSoundCue Cue : AllSoundCues)
+		{
+			TestNotNull(
+				FString::Printf(TEXT("Sound cue %d resolved"), static_cast<int32>(Cue)),
+				Theme->ResolveSound(Cue));
+		}
+
+		const USoundWave* BaseWave = Cast<USoundWave>(Theme->ResolveMusicBase());
+		const USoundWave* StrikeWave = Cast<USoundWave>(Theme->ResolveMusicStrike());
+		const USoundWave* AscendedWave = Cast<USoundWave>(Theme->ResolveMusicAscended());
+		if (TestNotNull(TEXT("MusicBase USoundWave valid"), BaseWave)
+			&& TestNotNull(TEXT("MusicStrike USoundWave valid"), StrikeWave)
+			&& TestNotNull(TEXT("MusicAscended USoundWave valid"), AscendedWave))
+		{
+			TestTrue(TEXT("MusicBase bLooping"), BaseWave->bLooping != 0);
+			TestTrue(TEXT("MusicStrike bLooping"), StrikeWave->bLooping != 0);
+			TestTrue(TEXT("MusicAscended bLooping"), AscendedWave->bLooping != 0);
+			TestTrue(TEXT("MusicBase PlayWhenSilent"), BaseWave->VirtualizationMode == EVirtualizationMode::PlayWhenSilent);
+			TestTrue(TEXT("MusicStrike PlayWhenSilent"), StrikeWave->VirtualizationMode == EVirtualizationMode::PlayWhenSilent);
+			TestTrue(TEXT("MusicAscended PlayWhenSilent"), AscendedWave->VirtualizationMode == EVirtualizationMode::PlayWhenSilent);
+			TestNearlyEqual(TEXT("MusicBase 16s duration"), BaseWave->Duration, 16.0f, 0.05f);
+			TestNearlyEqual(TEXT("MusicStrike 16s duration"), StrikeWave->Duration, 16.0f, 0.05f);
+			TestNearlyEqual(TEXT("MusicAscended 16s duration"), AscendedWave->Duration, 16.0f, 0.05f);
+		}
+
+		const EBattleVfxCue AllVfxCues[] = {
+			EBattleVfxCue::PerfectHit,
+			EBattleVfxCue::GoodHit,
+			EBattleVfxCue::CounterFlash,
+			EBattleVfxCue::EnemyHit,
+			EBattleVfxCue::HeavyHit,
+			EBattleVfxCue::HealShimmer,
+			EBattleVfxCue::AscendExplosion,
+			EBattleVfxCue::DefeatBurst,
+			EBattleVfxCue::AscensionAura,
+			EBattleVfxCue::EnemyBuffAura,
+			EBattleVfxCue::DefendAura
+		};
+		for (EBattleVfxCue Cue : AllVfxCues)
+		{
+			TestNotNull(
+				FString::Printf(TEXT("VFX cue %d resolved"), static_cast<int32>(Cue)),
+				Theme->ResolveEffect(Cue));
+		}
 	});
 }
 

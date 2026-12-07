@@ -1,6 +1,14 @@
 """Idempotent headless generator for Ascendant's grey-box battle content."""
 
+import os
+import sys
 import unreal
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPT_DIR not in sys.path:
+    sys.path.append(SCRIPT_DIR)
+
+import synth_battle_audio
 
 
 ASSET_TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
@@ -196,6 +204,135 @@ def seed_enemy(
     return asset
 
 
+def seed_audio_waves() -> dict[str, unreal.SoundWave]:
+    wav_dir = os.path.join(unreal.Paths.project_intermediate_dir(), "AudioSeed")
+    wav_paths = synth_battle_audio.generate_all(wav_dir)
+
+    import_data = unreal.AutomatedAssetImportData()
+    import_data.set_editor_property("destination_path", "/Game/Audio")
+    import_data.set_editor_property("filenames", list(wav_paths.values()))
+    import_data.set_editor_property("replace_existing", True)
+    ASSET_TOOLS.import_assets_automated(import_data)
+
+    waves: dict[str, unreal.SoundWave] = {}
+    for name in wav_paths:
+        full_path = f"/Game/Audio/{name}"
+        wave_asset = ASSET_SUBSYSTEM.load_asset(full_path)
+        if wave_asset is None or not isinstance(wave_asset, unreal.SoundWave):
+            raise RuntimeError(f"Failed to import SoundWave {full_path}")
+        is_music = name.startswith("SW_Music_")
+        wave_asset.set_editor_property("looping", is_music)
+        if is_music:
+            wave_asset.set_editor_property("virtualization_mode", unreal.VirtualizationMode.PLAY_WHEN_SILENT)
+        save_asset_checked(wave_asset, full_path)
+        waves[name] = wave_asset
+    return waves
+
+
+def seed_vfx_systems() -> dict[str, unreal.NiagaraSystem]:
+    asset_registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    asset_registry.scan_paths_synchronous(["/Niagara/DefaultAssets/Templates/Systems"], True)
+
+    directional_burst = "/Niagara/DefaultAssets/Templates/Systems/DirectionalBurstLightweight"
+    radial_burst = "/Niagara/DefaultAssets/Templates/Systems/RadialBurst"
+    fountain_aura = "/Niagara/DefaultAssets/Templates/Systems/FountainLightweight"
+
+    templates = {
+        "NS_PerfectHit": directional_burst,
+        "NS_GoodHit": directional_burst,
+        "NS_EnemyHit": directional_burst,
+        "NS_CounterFlash": radial_burst,
+        "NS_HeavyHit": radial_burst,
+        "NS_HealShimmer": radial_burst,
+        "NS_AscendExplosion": radial_burst,
+        "NS_DefeatBurst": radial_burst,
+        "NS_AscensionAura": fountain_aura,
+        "NS_EnemyBuffAura": fountain_aura,
+        "NS_DefendAura": fountain_aura,
+    }
+
+    systems: dict[str, unreal.NiagaraSystem] = {}
+    for name, source_template in templates.items():
+        dest_path = f"/Game/VFX/{name}"
+        if ASSET_SUBSYSTEM.does_asset_exist(dest_path):
+            ns_asset = ASSET_SUBSYSTEM.load_asset(dest_path)
+        else:
+            ns_asset = ASSET_SUBSYSTEM.duplicate_asset(source_template, dest_path)
+        if ns_asset is None or not isinstance(ns_asset, unreal.NiagaraSystem):
+            raise RuntimeError(f"Failed to seed NiagaraSystem {dest_path} from {source_template}")
+        save_asset_checked(ns_asset, dest_path)
+        systems[name] = ns_asset
+    return systems
+
+
+def seed_juice_theme(
+    waves: dict[str, unreal.SoundWave],
+    vfx: dict[str, unreal.NiagaraSystem],
+) -> unreal.BattleJuiceTheme:
+    package_path = "/Game/Battle/Juice"
+    asset_name = "DA_Juice_Default"
+    theme = load_or_create_data_asset(package_path, asset_name, unreal.BattleJuiceTheme)
+
+    sound_map = [
+        (unreal.BattleSoundCue.BATTLE_START, "SW_BattleStart"),
+        (unreal.BattleSoundCue.TURN_READY, "SW_TurnReady"),
+        (unreal.BattleSoundCue.BEAT_ANTICIPATION, "SW_BeatAnticipation"),
+        (unreal.BattleSoundCue.COUNTER_WARNING, "SW_CounterWarning"),
+        (unreal.BattleSoundCue.STRIKE_PERFECT, "SW_StrikePerfect"),
+        (unreal.BattleSoundCue.STRIKE_GOOD, "SW_StrikeGood"),
+        (unreal.BattleSoundCue.STRIKE_MISS, "SW_StrikeMiss"),
+        (unreal.BattleSoundCue.COUNTER_ATTACK, "SW_CounterAttack"),
+        (unreal.BattleSoundCue.CHAIN_COMPLETE, "SW_ChainComplete"),
+        (unreal.BattleSoundCue.DIAL_ZONE_ENTER, "SW_DialZoneEnter"),
+        (unreal.BattleSoundCue.DIAL_HIT, "SW_DialHit"),
+        (unreal.BattleSoundCue.DIAL_MISS, "SW_DialMiss"),
+        (unreal.BattleSoundCue.ENEMY_ATTACK, "SW_EnemyAttack"),
+        (unreal.BattleSoundCue.ENEMY_HEAVY_ATTACK, "SW_EnemyHeavyAttack"),
+        (unreal.BattleSoundCue.ENEMY_BUFF, "SW_EnemyBuff"),
+        (unreal.BattleSoundCue.DAMAGE_LIGHT, "SW_DamageLight"),
+        (unreal.BattleSoundCue.DAMAGE_HEAVY, "SW_DamageHeavy"),
+        (unreal.BattleSoundCue.DEFEND, "SW_Defend"),
+        (unreal.BattleSoundCue.HEAL, "SW_Heal"),
+        (unreal.BattleSoundCue.ASCEND_TRANSFORM, "SW_AscendTransform"),
+        (unreal.BattleSoundCue.ASCENSION_END, "SW_AscensionEnd"),
+        (unreal.BattleSoundCue.MASTERY_UP, "SW_MasteryUp"),
+        (unreal.BattleSoundCue.COMBATANT_DEFEATED, "SW_CombatantDefeated"),
+        (unreal.BattleSoundCue.VICTORY_STINGER, "SW_VictoryStinger"),
+        (unreal.BattleSoundCue.DEFEAT_STINGER, "SW_DefeatStinger"),
+        (unreal.BattleSoundCue.MENU_NAVIGATE, "SW_MenuNavigate"),
+        (unreal.BattleSoundCue.MENU_CONFIRM, "SW_MenuConfirm"),
+        (unreal.BattleSoundCue.MENU_BACK, "SW_MenuBack"),
+        (unreal.BattleSoundCue.CALIBRATION_PULSE, "SW_CalibrationPulse"),
+    ]
+    for cue, wave_name in sound_map:
+        theme.set_sound(cue, waves[wave_name])
+
+    theme.set_music_stems(
+        waves["SW_Music_Base"],
+        waves["SW_Music_Strike"],
+        waves["SW_Music_Ascended"],
+    )
+
+    vfx_map = [
+        (unreal.BattleVfxCue.PERFECT_HIT, "NS_PerfectHit"),
+        (unreal.BattleVfxCue.GOOD_HIT, "NS_GoodHit"),
+        (unreal.BattleVfxCue.COUNTER_FLASH, "NS_CounterFlash"),
+        (unreal.BattleVfxCue.ENEMY_HIT, "NS_EnemyHit"),
+        (unreal.BattleVfxCue.HEAVY_HIT, "NS_HeavyHit"),
+        (unreal.BattleVfxCue.HEAL_SHIMMER, "NS_HealShimmer"),
+        (unreal.BattleVfxCue.ASCEND_EXPLOSION, "NS_AscendExplosion"),
+        (unreal.BattleVfxCue.DEFEAT_BURST, "NS_DefeatBurst"),
+        (unreal.BattleVfxCue.ASCENSION_AURA, "NS_AscensionAura"),
+        (unreal.BattleVfxCue.ENEMY_BUFF_AURA, "NS_EnemyBuffAura"),
+        (unreal.BattleVfxCue.DEFEND_AURA, "NS_DefendAura"),
+    ]
+    for cue, vfx_name in vfx_map:
+        theme.set_effect(cue, vfx[vfx_name])
+
+    save_asset_checked(theme, f"{package_path}/{asset_name}")
+    return theme
+
+
 def seed_arena_map() -> None:
     map_path = "/Game/Maps/L_BattleArena"
     world = unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
@@ -352,6 +489,11 @@ def main() -> None:
         make_visual(unreal.GreyboxShape.WISP, (0.58, 0.28, 0.82), 1.0),
     )
 
+    # Audio, Niagara VFX & Juice Theme
+    waves = seed_audio_waves()
+    vfx = seed_vfx_systems()
+    juice_theme = seed_juice_theme(waves, vfx)
+
     # Prologue Encounter
     encounter_package = "/Game/Battle/Encounters"
     encounter_name = "DA_Encounter_Prologue"
@@ -364,6 +506,7 @@ def main() -> None:
     encounter.set_editor_property("enemies", [husk_sentry, ironhide_brute, mirror_wisp])
     encounter.set_editor_property("randomize_seed", True)
     encounter.set_editor_property("seed", 0)
+    encounter.set_juice_theme(juice_theme)
     save_asset_checked(encounter, f"{encounter_package}/{encounter_name}")
 
     seed_arena_map()

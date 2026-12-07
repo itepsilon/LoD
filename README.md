@@ -4,8 +4,8 @@ An original turn-based JRPG battle prototype built in C++20 on Unreal Engine 5.8
 
 All game rules and presentation logic live in C++ with zero Blueprint graphs or Widget Blueprints:
 - **`BattleCore`** (`Source/BattleCore/`): Pure-C++ deterministic combat simulation depending only on UE `Core`.
-- **`AscendantGame`** (`Source/AscendantGame/`): DataAssets, event-paced battle flow and director, code-built grey-box arena and procedural combatants, event-driven camera rig, Enhanced Input with latency calibration, and C++-constructed UMG/Slate UI.
-- **Reproducible Content** (`Content/Python/seed_battle_content.py`): Generates all DataAssets (3 heroes, 7 Chain Strikes, 3 enemies, prologue encounter), the grey-box material (`M_Greybox`), and the arena map (`L_BattleArena`) headlessly.
+- **`AscendantGame`** (`Source/AscendantGame/`): DataAssets, event-paced battle flow and director, code-built grey-box arena and procedural combatants, event-driven camera rig, rhythmic audio + 3-stem music (`UBattleAudioPlayer` / `FBattleAudioCuePlanner`), Niagara VFX (`UBattleVfxPlayer` / `FBattleVfxCuePlanner`), Enhanced Input with latency calibration, and C++-constructed UMG/Slate UI.
+- **Reproducible Content** (`Content/Python/seed_battle_content.py` + `Content/Python/synth_battle_audio.py`): Synthesizes 29 48 kHz mono SFX and 3 looping 16 s (`120 BPM`) stereo music stems into `Intermediate/AudioSeed/`, imports `/Game/Audio/SW_*`, duplicates UE 5.8 Niagara templates into `/Game/VFX/NS_*`, builds `/Game/Battle/Juice/DA_Juice_Default`, and generates all DataAssets (3 heroes, 7 Chain Strikes, 3 enemies, prologue encounter), `M_Greybox`, and `L_BattleArena` headlessly.
 
 ---
 
@@ -26,7 +26,7 @@ Run all commands from the repository root:
 # 1. Compile AscendantEditor (bWarningsAsErrors = true in all modules)
 scripts/build.sh
 
-# 2. Generate or refresh DataAssets, M_Greybox, and L_BattleArena.umap
+# 2. Generate or refresh DataAssets, synthesized 48 kHz audio, Niagara VFX, DA_Juice_Default, M_Greybox, and L_BattleArena.umap
 scripts/seed-content.sh
 
 # 3. Run the fast headless automation test suite (BattleCore + AscendantGame)
@@ -47,9 +47,9 @@ scripts/test.sh ArenaE2E
 1. Ensure the project is built and content is seeded (`scripts/build.sh && scripts/seed-content.sh`).
 2. Launch the editor:
    ```bash
-   open Ascendant.uproject
+   open -a "/Users/Shared/Epic Games/UE_5.8/Engine/Binaries/Mac/UnrealEditor.app" --args "$PWD/Ascendant.uproject"
    ```
-   Or from the terminal:
+   Or directly via the binary:
    ```bash
    "/Users/Shared/Epic Games/UE_5.8/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$PWD/Ascendant.uproject"
    ```
@@ -90,8 +90,35 @@ Press **Tab** / **O** / **Gamepad Options** during any `AwaitingCommand` turn or
 - **Timing Assist:** Widens all Chain Strike Perfect/Good windows and Ascended Strike dial zones by **×1.5**. Every encounter is validated at load time so widened windows never overlap.
 - **Auto-Strike:** Automatically lands every Chain Strike beat as *Good* and hits every Ascended Strike dial zone without timed button presses.
 - **Input Latency Offset (−100 ms … +100 ms):** Subtracted from Strike input timestamps to compensate for display and controller latency.
-- **Latency Calibration:** Interactive 8-pulse visual calibration tool that measures your press timing against converging rings, discards the single worst outlier (when ≥ 5 samples are recorded), and suggests a rounded millisecond offset.
+- **Latency Calibration:** Interactive 8-pulse audiovisual calibration tool that measures your press timing against converging rings paired with zero-latency `SW_CalibrationPulse` ticks, discards the single worst outlier (when ≥ 5 samples are recorded), and suggests a rounded millisecond offset.
+- **Audio Beat Guide (On / Off):** Enables pre-beat anticipation whooshes, distinct Counter Beat warnings, and Ascended Strike dial zone ticks timed off the undilated strike clock (`FBattleFlow::GetStrikeElapsed`).
+- **Music Volume (0% … 100%, step 5%, default 70%):** Live volume slider for the 3-stem adaptive battle soundtrack; takes effect immediately.
+- **SFX Volume (0% … 100%, step 5%, default 85%):** Live volume slider for combat, UI, and calibration sound effects; takes effect immediately.
 - **Shape + Color Redundancy:** Normal beats use circular rings, Counter Beats use rotated diamond markers with `!`, party/enemy turn chips use distinct shapes, and result popups pair distinct icons (star, circle, X, diamond, plus) with color.
+
+---
+
+## Rhythmic Audio, 3-Stem Music & Niagara VFX
+
+Battle presentation juice is driven by pure-C++ cue planners paired with thin UE runtime players (keeping `BattleCore` 100% audio/VFX-free and headless test runs warning-free under `-nosound -nullrhi`):
+
+- **Rhythmic Audio (`FBattleAudioCuePlanner` + `UBattleAudioPlayer`):**
+  - Maps all combat, UI, and calibration events to 29 `EBattleSoundCue` slots.
+  - Emits pre-beat anticipation cues (`BeatAnticipation`, `CounterWarning`) and Ascended Strike dial zone-entry ticks (`DialZoneEnter`) from the undilated real-time strike clock (`FBattleFlow::GetStrikeElapsed`) so hit-stop dilation never drifts rhythm cues.
+  - Escalates Chain Strike hit pitch by **+2 semitones** per consecutive beat for unmistakable musical combo feedback.
+- **3-Stem Adaptive Music (`SW_Music_Base`, `SW_Music_Strike`, `SW_Music_Ascended`):**
+  - Three phase-locked `16.0 s` (`768,000`-frame, `120 BPM`) stereo loops imported with `bLooping = true` and `EVirtualizationMode::PlayWhenSilent` so silent stems stay sample-accurate across bar boundaries.
+  - Smoothly swells the **Strike** stem during active Chain/Ascended Strikes and layers the **Ascended** stem whenever any party hero is Ascended, ducking cleanly on Victory/Defeat stingers.
+- **Niagara VFX (`FBattleVfxCuePlanner` + `UBattleVfxPlayer`):**
+  - Spawns 8 one-shot world-space burst cues (`PerfectHit`, `GoodHit`, `CounterFlash`, `EnemyHit`, `HeavyHit`, `HealShimmer`, `AscendExplosion`, `DefeatBurst`) with `ENCPoolMethod::AutoRelease` so combatant `CustomTimeDilation` hit-stop never freezes impact particles.
+  - Manages 3 persistent combatant aura loops (`AscensionAura`, `EnemyBuffAura`, `DefendAura`) attached to `ABattleCombatantActor` and torn down automatically when states expire or combatants fall.
+
+### Drop-In Asset Swapping (`DA_Juice_Default` & `FCombatantJuiceOverrides`)
+
+All audio and VFX references are data-driven soft references (`TSoftObjectPtr`) preloaded at encounter startup:
+
+1. **Encounter-wide swap:** Open `/Game/Battle/Juice/DA_Juice_Default` (`UBattleJuiceTheme`) — or duplicate it and assign your custom theme to an encounter's **Presentation → Juice Theme** (`UBattleEncounterDefinition::JuiceTheme`) — to replace any of the 29 SFX slots, 3 music stems, or 11 Niagara systems with authored `USoundWave`/`USoundCue`/`MetaSoundSource` or `UNiagaraSystem` assets.
+2. **Per-combatant overrides:** Open any hero (`DA_Hero_*`) or enemy (`DA_Enemy_*`) DataAsset and set **Juice → Juice Overrides** (`FCombatantJuiceOverrides::AttackImpactSoundOverride` and `HitVfxOverride`) to override that combatant's attack impact sound or hit burst without modifying `DA_Juice_Default`. Unset slots automatically fall back to the encounter theme.
 
 ---
 
