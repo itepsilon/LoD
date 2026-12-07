@@ -16,6 +16,7 @@
 #include "Data/BattleCampaignDefinitions.h"
 #include "Data/BattleDefinitions.h"
 #include "Data/BattleJuiceTheme.h"
+#include "Field/FieldSanctumLayout.h"
 #include "Game/AscendantBattleGameMode.h"
 #include "Input/AscendantInputSettings.h"
 #include "Input/BattleInputConfig.h"
@@ -720,26 +721,40 @@ void ABattlePlayerController::ExecuteCampAction(const FBattleCampAction& Action)
 	case EBattleCampActionType::LaunchEncounter:
 	{
 		ABattleDirector* ActiveDirector = ResolveAndBindDirector();
-		if (ActiveDirector && ActiveDirector->LaunchCampaignEncounter(Action.PrimaryIndex))
+		if (ActiveDirector && CampaignSub->IsEncounterIndexUnlocked(Action.PrimaryIndex))
 		{
-			bCampStateMutatedWhileOpen = false;
-			bCampReplacedCampaignWhileOpen = false;
-			bCampOpenedFromFieldEncounter = false;
-			PlayUISound(EBattleSoundCue::MenuConfirm);
-			if (ActiveModal == EActiveModal::Camp)
+			if (bCampOpenedFromFieldEncounter || CampaignSub->HasActiveFieldEncounter())
 			{
-				ActiveModal = EActiveModal::None;
-				if (HUDWidget)
+				const FFieldWorldState& FieldState = CampaignSub->GetFieldState();
+				const bool bHasValidTransform = FieldState.bHasSavedFieldTransform
+					&& FFieldSanctumLayout::IsLocationWithinPlayableBounds(FieldState.PlayerLocation);
+				const FVector ReturnLoc = bHasValidTransform
+					? FieldState.PlayerLocation
+					: FFieldSanctumLayout::GetShrineSpawnLocation();
+				const float ReturnYaw = bHasValidTransform
+					? FieldState.PlayerYaw
+					: FFieldSanctumLayout::GetShrineSpawnYaw();
+				CampaignSub->BeginFieldEncounter(Action.PrimaryIndex, NAME_None, false, ReturnLoc, ReturnYaw);
+			}
+			if (ActiveDirector->LaunchCampaignEncounter(Action.PrimaryIndex))
+			{
+				bCampStateMutatedWhileOpen = false;
+				bCampReplacedCampaignWhileOpen = false;
+				bCampOpenedFromFieldEncounter = false;
+				PlayUISound(EBattleSoundCue::MenuConfirm);
+				if (ActiveModal == EActiveModal::Camp)
 				{
-					HUDWidget->CloseModal();
+					ActiveModal = EActiveModal::None;
+					if (HUDWidget)
+					{
+						HUDWidget->CloseModal();
+					}
+					OnMenuChanged();
 				}
-				OnMenuChanged();
+				break;
 			}
 		}
-		else
-		{
-			PlayUISound(EBattleSoundCue::MenuBack);
-		}
+		PlayUISound(EBattleSoundCue::MenuBack);
 		break;
 	}
 

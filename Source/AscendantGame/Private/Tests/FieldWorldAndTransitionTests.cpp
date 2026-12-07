@@ -747,7 +747,7 @@ void FFieldBattleReturnSpec::Define()
 			FakeNow += 0.033;
 			TestWorld.Tick(0.033f);
 		}
-		TestNearlyEqual(TEXT("Arrival fade clears after 0x35s"), Hud->GetTransitionOverlayAlpha(), 0.0f, 0.01f);
+		TestNearlyEqual(TEXT("Arrival fade clears after 350ms"), Hud->GetTransitionOverlayAlpha(), 0.0f, 0.01f);
 
 		// 1. Options -> Retreat to Sanctum (keyboard Confirm) leaves pre-battle state intact and returns to Shrine
 		BattlePC->OnOptions();
@@ -972,6 +972,114 @@ void FFieldBattleReturnSpec::Define()
 		BattlePC->HandleConfirm();
 		TestFalse(TEXT("Direct battle Victory Next Encounter never triggers field travel"), bDirectTriggeredFieldTravel);
 		TestTrue(TEXT("Direct battle launched Encounter 1"), Director->Encounter == Campaign->Encounters[1].Encounter);
+	});
+
+	It(TEXT("clears stale milestone guardian context when launching an encounter from field Camp after Defeat"), [this, WidgetTreeHasExactText]()
+	{
+		FScopedFieldLoopWorld TestWorld;
+		if (!TestTrue(TEXT("Created regression test world"), TestWorld.Create(TEXT("?NoField"))))
+		{
+			return;
+		}
+		UWorld* World = TestWorld.World;
+		UGameInstance* GI = TestWorld.GameInstance;
+
+		UAscendantCampaignSubsystem* Sub = GI->GetSubsystem<UAscendantCampaignSubsystem>();
+		if (!TestNotNull(TEXT("CampaignSubsystem valid"), Sub))
+		{
+			return;
+		}
+		FScopedFieldSaveGuard SaveGuard(Sub, TEXT("AscendantTest_CampLaunchGuard_"));
+
+		UCampaignDefinition* Campaign = MakeFieldLoopCampaign();
+		Campaign->Encounters[0].Encounter->Enemies[0]->MaxHP = 40;
+		Campaign->Encounters[0].Encounter->Enemies[0]->XPReward = 200;
+		Campaign->Encounters[1].Encounter->Enemies[0]->MaxHP = 900;
+		Campaign->Encounters[1].Encounter->Enemies[0]->Attack = 6000;
+		Campaign->Encounters[1].Encounter->Enemies[0]->Speed = 50;
+		Sub->InitializeWithDefinition(Campaign);
+		Sub->GetMutableStateForTesting().ClearedEncounters.Add(TEXT("OuterSteps"));
+		TestTrue(TEXT("Encounter 1 ColonnadeWardens unlocked"), Sub->IsEncounterIndexUnlocked(1));
+
+		const FVector ColonnadeLoc(7500.0, 40.0, 240.0);
+		TestTrue(
+			TEXT("Engaged Guardian_ColonnadeWardens"),
+			Sub->BeginFieldEncounter(1, TEXT("Guardian_ColonnadeWardens"), true, ColonnadeLoc, 45.0f));
+
+		ABattleDirector* Director = World->SpawnActor<ABattleDirector>();
+		double FakeNow = 30.0;
+		Director->Encounter = Campaign->Encounters[1].Encounter;
+		Director->bUseCampaignState = true;
+		Director->Pacing = FBattleEventPacing::Instant();
+		Director->SetTimeSource([&FakeNow]() { return FakeNow; });
+		TestTrue(TEXT("ColonnadeWardens battle started"), Director->StartBattle());
+
+		ABattlePlayerController* BattlePC = World->SpawnActor<ABattlePlayerController>();
+		if (!TestNotNull(TEXT("BattlePC spawned"), BattlePC) || !TestNotNull(TEXT("BattleHUD created"), BattlePC->GetHUDWidget()))
+		{
+			return;
+		}
+		bool bReturnedToField = false;
+		BattlePC->SetTravelToFieldOverride([&bReturnedToField]() { bReturnedToField = true; });
+		UBattleHUDWidget* Hud = BattlePC->GetHUDWidget();
+
+		// Defend until Defeat against Guardian_ColonnadeWardens
+		for (int32 Guard = 0; Guard < 15 && Director->GetFlowState() != EBattleFlowState::Finished; ++Guard)
+		{
+			if (Director->GetFlowState() == EBattleFlowState::AwaitingCommand)
+			{
+				BattlePC->HandleMenuIndexClicked(1); // Defend
+			}
+			for (int32 S = 0; S < 20 && Director->GetFlowState() != EBattleFlowState::AwaitingCommand && Director->GetFlowState() != EBattleFlowState::Finished; ++S)
+			{
+				FakeNow += 0.05;
+				TestWorld.Tick(0.033f);
+			}
+		}
+		TestEqual(TEXT("Reached Defeat vs Guardian_ColonnadeWardens"), Director->GetSimulation().GetPhase(), EBattlePhase::Defeat);
+		TestFalse(TEXT("Defeat left Guardian_ColonnadeWardens alive"), Sub->IsGuardianDefeated(TEXT("Guardian_ColonnadeWardens")));
+		TestEqual(TEXT("Prior context still named Guardian_ColonnadeWardens"), Sub->GetFieldReturnContext().EngagedGuardianId, FName(TEXT("Guardian_ColonnadeWardens")));
+
+		// Open Camp from Defeat Results -> Encounters tab -> launch Encounter 0
+		Hud->GetResultsWidget()->OnIndexClicked.Broadcast(1);
+		TestEqual(TEXT("Camp opened from Defeat Results"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
+		Hud->GetCampWidget()->OnTabClicked.Broadcast(2); // Encounters
+		Hud->GetCampWidget()->OnRowClicked.Broadcast(0); // Launch Encounter 0
+
+		TestEqual(TEXT("Camp closed on encounter launch"), Hud->GetCampWidget()->GetVisibility(), ESlateVisibility::Collapsed);
+		TestTrue(TEXT("Director switched to Encounter 0"), Director->Encounter == Campaign->Encounters[0].Encounter);
+		TestTrue(TEXT("Remains active field encounter"), Sub->HasActiveFieldEncounter());
+		TestFalse(TEXT("Re-seeded non-milestone context"), Sub->GetFieldReturnContext().bWasMilestoneGuardian);
+		TestTrue(TEXT("Cleared stale EngagedGuardianId"), Sub->GetFieldReturnContext().EngagedGuardianId.IsNone());
+
+		// Win Encounter 0 -> must NOT mark Guardian_ColonnadeWardens defeated and must return to Sanctum (Shrine)
+		Director->ApplyAccessibility(0.0f, false, true);
+		for (int32 S = 0; S < 20 && Director->GetFlowState() != EBattleFlowState::AwaitingCommand; ++S)
+		{
+			FakeNow += 0.033;
+			TestWorld.Tick(0.033f);
+		}
+		TestEqual(TEXT("Attack submitted in Encounter 0"), Director->SubmitCommand(EBattleCommand::Attack, 2), ECommandResult::Ok);
+		for (int32 S = 0; S < 40 && Director->GetFlowState() != EBattleFlowState::Finished; ++S)
+		{
+			FakeNow += 0.10;
+			TestWorld.Tick(0.033f);
+		}
+		TestEqual(TEXT("Encounter 0 reached Victory"), Director->GetSimulation().GetPhase(), EBattlePhase::Victory);
+		TestFalse(
+			TEXT("Winning Camp-launched Encounter 0 did not mark Guardian_ColonnadeWardens defeated"),
+			Sub->IsGuardianDefeated(TEXT("Guardian_ColonnadeWardens")));
+		TestTrue(
+			TEXT("Victory Results still offers Return to Sanctum"),
+			WidgetTreeHasExactText(Hud->GetResultsWidget(), BattleText::Get(TEXT("Victory_ReturnField")).ToString()));
+
+		BattlePC->HandleConfirm();
+		TestTrue(TEXT("Return to Sanctum fired travel callback"), bReturnedToField);
+		FVector SpawnLoc = FVector::ZeroVector;
+		float SpawnYaw = 0.0f;
+		float GraceSec = 0.0f;
+		TestTrue(TEXT("Return queued field return"), Sub->ConsumePendingFieldReturn(SpawnLoc, SpawnYaw, GraceSec));
+		TestNearlyEqual(TEXT("Defeat-then-Camp battle returns to Shrine X"), SpawnLoc.X, FFieldSanctumLayout::GetShrineSpawnLocation().X, 0.1);
 	});
 }
 
