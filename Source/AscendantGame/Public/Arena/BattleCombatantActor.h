@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Animation/BattleAnimPlanner.h"
 #include "BattleTypes.h"
 #include "Data/BattleDefinitions.h"
 #include "BattleCombatantActor.generated.h"
@@ -10,10 +11,15 @@ class USceneComponent;
 class UStaticMeshComponent;
 class USkeletalMeshComponent;
 class UStaticMesh;
+class USkeletalMesh;
+class UAnimSequence;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class UBattleAnimInstance;
+class UCombatantAnimSet;
+class FBattleFlow;
 
 UENUM()
 enum class EBattleVisualCue : uint8
@@ -52,6 +58,22 @@ public:
 	void PlayDefeat();
 	void PlayVictory();
 	void ApplyHitStop(float RealSeconds);
+	void NotifyChainStrikeBegan(const FChainStrikeDefinition& InChainDef);
+	void NotifyAscendedStrikeBegan(int32 InMaxPresses);
+	void SyncStrikeAnimation(const FBattleFlow& InFlow, double InNowSeconds);
+	void NotifyBeatJudged(int32 InBeatIndex, EBeatResult InResult, double InDisplayTime);
+	void NotifyDialJudged(int32 InPressIndex, bool bInHit);
+	void NotifyEnemyAttack(bool bInHeavy, const FVector& InTowardLocation, float InDuration = 0.35f);
+	void NotifyCounterRetaliation(const FVector& InTowardLocation, float InDuration = 0.35f);
+	void NotifyEnemyBuff();
+
+	bool IsUsingAnimSet() const { return bUsingAnimSet; }
+	UBattleAnimInstance* GetBattleAnimInstance() const { return ActiveAnimInstance.Get(); }
+	UStaticMeshComponent* GetWeaponMeshComponent() const { return WeaponMeshComp.Get(); }
+	const FBattleAnimPoseSample& GetCurrentAnimSample() const { return AnimPlanner.GetCurrentSample(); }
+	int32 GetPreloadedClipCount() const { return PreloadedClips.Num(); }
+	bool IsShieldMeshVisible() const;
+
 	FLinearColor GetBaseTint() const { return BaseTint; }
 	void SetAuraEffect(EBattleVfxCue InAuraCue, UNiagaraSystem* InSystem, const FLinearColor& InTint);
 	void ClearAuraEffect(EBattleVfxCue InAuraCue);
@@ -69,6 +91,8 @@ private:
 	void BuildVisualGeometry(const FCombatantVisualSpec& Visual);
 	void RefreshMaterialParameters();
 	void TriggerCue(EBattleVisualCue Cue);
+	void PushCurrentAnimPose();
+	void ClearLoadedVisualAssets();
 
 	UPROPERTY(VisibleAnywhere, Category="Visual")
 	TObjectPtr<USceneComponent> SceneRoot;
@@ -90,6 +114,27 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category="Visual")
 	TObjectPtr<USkeletalMeshComponent> SkeletalComp;
+
+	UPROPERTY(VisibleAnywhere, Category="Visual")
+	TObjectPtr<UStaticMeshComponent> WeaponMeshComp;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCombatantAnimSet> LoadedAnimSet;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMesh> LoadedSkeletalMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> LoadedWeaponMesh;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequence>> PreloadedClips;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> WeaponMaterials;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBattleAnimInstance> ActiveAnimInstance;
 
 	UPROPERTY()
 	TObjectPtr<UStaticMesh> CubeMesh;
@@ -165,4 +210,7 @@ private:
 	TMap<EBattleVfxCue, TObjectPtr<UNiagaraComponent>> ActiveAuraComponents;
 
 	TSet<EBattleVfxCue> LogicalActiveAuras;
+	FBattleAnimPlanner AnimPlanner;
+	FLinearColor WeaponTint = FLinearColor(0.78f, 0.80f, 0.85f);
+	bool bUsingAnimSet = false;
 };

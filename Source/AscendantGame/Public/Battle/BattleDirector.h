@@ -99,6 +99,7 @@ private:
 
 	FBattleFlow Flow;
 	bool bFlowBound = false;
+	bool bPendingCounterAnimRetaliation = false;
 	int32 LastSeed = 0;
 	TFunction<double()> TimeSource;
 

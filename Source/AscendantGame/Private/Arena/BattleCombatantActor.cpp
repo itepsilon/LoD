@@ -1,6 +1,8 @@
 #include "Arena/BattleCombatantActor.h"
 #include "Arena/BattleFormation.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/BattleAnimInstance.h"
+#include "Battle/BattleFlow.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -88,7 +90,13 @@ ABattleCombatantActor::ABattleCombatantActor()
 	SkeletalComp->SetupAttachment(VisualRoot);
 	SkeletalComp->SetRelativeRotation(FRotator(0.0, -90.0, 0.0));
 	SkeletalComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SkeletalComp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	SkeletalComp->SetVisibility(false);
+
+	WeaponMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WeaponMeshComp"));
+	WeaponMeshComp->SetupAttachment(SkeletalComp);
+	WeaponMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	WeaponMeshComp->SetVisibility(false);
 }
 
 void ABattleCombatantActor::InitializeCombatant(int32 InCombatantIndex, EBattleSide InSide, const FCombatantVisualSpec& Visual, const FTransform& InHome)
@@ -120,13 +128,29 @@ void ABattleCombatantActor::InitializeCombatant(int32 InCombatantIndex, EBattleS
 	RefreshMaterialParameters();
 }
 
+void ABattleCombatantActor::ClearLoadedVisualAssets()
+{
+	LoadedAnimSet = nullptr;
+	LoadedSkeletalMesh = nullptr;
+	LoadedWeaponMesh = nullptr;
+	PreloadedClips.Reset();
+	WeaponMaterials.Reset();
+	ActiveAnimInstance = nullptr;
+	bUsingAnimSet = false;
+	AnimPlanner.Reset();
+}
+
 void ABattleCombatantActor::BuildVisualGeometry(const FCombatantVisualSpec& Visual)
 {
+	ClearLoadedVisualAssets();
 	DynamicMaterials.Reset();
 	VisualRoot->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
 	VisualRoot->SetRelativeScale3D(FVector(BaseScale));
 	ShieldMesh->SetVisibility(false);
 	BurstMesh->SetVisibility(false);
+	WeaponTint = Visual.WeaponTint;
+	WeaponMeshComp->SetVisibility(false);
+	WeaponMeshComp->SetStaticMesh(nullptr);
 
 	UMaterialInterface* BaseMaterial = ResolveCombatantGreyboxMaterial(FallbackMaterial);
 
@@ -163,20 +187,105 @@ void ABattleCombatantActor::BuildVisualGeometry(const FCombatantVisualSpec& Visu
 		BurstMaterial->SetScalarParameterValue(TEXT("EmissiveStrength"), 4.0f);
 	}
 
-	USkeletalMesh* LoadedSkeletal = Visual.SkeletalMesh.IsNull() ? nullptr : Visual.SkeletalMesh.LoadSynchronous();
-	if (LoadedSkeletal)
+	LoadedAnimSet = Visual.ResolveAnimSet();
+	USkeletalMesh* ResolvedSkel = (LoadedAnimSet != nullptr) ? LoadedAnimSet->ResolveSkeletalMesh() : nullptr;
+	if (!ResolvedSkel)
 	{
+		ResolvedSkel = Visual.ResolveSkeletalMesh();
+	}
+
+	if (ResolvedSkel != nullptr)
+	{
+		LoadedSkeletalMesh = ResolvedSkel;
 		BodyMesh->SetVisibility(false);
 		HeadMesh->SetVisibility(false);
-		SkeletalComp->SetSkeletalMeshAsset(LoadedSkeletal);
+		SkeletalComp->SetSkeletalMeshAsset(LoadedSkeletalMesh);
 		SkeletalComp->SetVisibility(true);
-		if (!Visual.IdleAnimation.IsNull())
+
+		const int32 NumSkelSlots = FMath::Max(1, SkeletalComp->GetNumMaterials());
+		for (int32 SlotIdx = 0; SlotIdx < NumSkelSlots; ++SlotIdx)
 		{
-			if (UAnimSequence* LoadedIdle = Visual.IdleAnimation.LoadSynchronous())
+			if (BaseMaterial)
 			{
+				if (UMaterialInstanceDynamic* SkelMid = UMaterialInstanceDynamic::Create(BaseMaterial, this))
+				{
+					SkeletalComp->SetMaterial(SlotIdx, SkelMid);
+					DynamicMaterials.Add(SkelMid);
+				}
+			}
+		}
+
+		if (LoadedAnimSet != nullptr)
+		{
+			bUsingAnimSet = true;
+			LoadedAnimSet->CollectPreloadedClips(PreloadedClips);
+			SkeletalComp->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+			SkeletalComp->SetAnimInstanceClass(UBattleAnimInstance::StaticClass());
+			SkeletalComp->InitAnim(true);
+			ActiveAnimInstance = Cast<UBattleAnimInstance>(SkeletalComp->GetAnimInstance());
+
+			UCombatantAnimSet* CapturedSet = LoadedAnimSet.Get();
+			AnimPlanner.Reset([CapturedSet](EBattleAnimCue InCue) -> FBattleAnimClipMetrics
+			{
+				FBattleAnimClipMetrics Metrics;
+				if (CapturedSet)
+				{
+					float ResolvedImpact = 0.45f;
+					if (UAnimSequence* Seq = CapturedSet->ResolveClip(InCue, &ResolvedImpact))
+					{
+						Metrics.DurationSeconds = FMath::Max(0.10f, Seq->GetPlayLength());
+						Metrics.ImpactNormalizedTime = ResolvedImpact;
+					}
+				}
+				return Metrics;
+			});
+			PushCurrentAnimPose();
+		}
+		else
+		{
+			SkeletalComp->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+			if (UAnimSequence* LoadedIdle = Visual.ResolveIdleAnimation())
+			{
+				PreloadedClips.AddUnique(LoadedIdle);
 				SkeletalComp->PlayAnimation(LoadedIdle, true);
 			}
 		}
+
+		LoadedWeaponMesh = Visual.ResolveWeaponMesh();
+		if (LoadedWeaponMesh)
+		{
+			WeaponMeshComp->SetStaticMesh(LoadedWeaponMesh);
+			const bool bHasSocket = !Visual.WeaponSocketName.IsNone() && SkeletalComp->DoesSocketExist(Visual.WeaponSocketName);
+			if (bHasSocket)
+			{
+				WeaponMeshComp->AttachToComponent(
+					SkeletalComp,
+					FAttachmentTransformRules::SnapToTargetNotIncludingScale,
+					Visual.WeaponSocketName);
+			}
+			else
+			{
+				WeaponMeshComp->AttachToComponent(
+					VisualRoot,
+					FAttachmentTransformRules::SnapToTargetNotIncludingScale,
+					NAME_None);
+			}
+			WeaponMeshComp->SetRelativeTransform(Visual.WeaponRelativeTransform);
+			const int32 NumWeaponSlots = FMath::Max(1, WeaponMeshComp->GetNumMaterials());
+			for (int32 SlotIdx = 0; SlotIdx < NumWeaponSlots; ++SlotIdx)
+			{
+				if (BaseMaterial)
+				{
+					if (UMaterialInstanceDynamic* WeaponMid = UMaterialInstanceDynamic::Create(BaseMaterial, this))
+					{
+						WeaponMeshComp->SetMaterial(SlotIdx, WeaponMid);
+						WeaponMaterials.Add(WeaponMid);
+					}
+				}
+			}
+			WeaponMeshComp->SetVisibility(true);
+		}
+
 		FocusHeight = 140.0f * BaseScale;
 		return;
 	}
@@ -280,6 +389,18 @@ void ABattleCombatantActor::RefreshMaterialParameters()
 			Mid->SetScalarParameterValue(TEXT("EmissiveStrength"), EmissiveStrength);
 		}
 	}
+
+	const FLinearColor WeaponDisplayColor = bFlashing ? FLinearColor::White : WeaponTint;
+	for (UMaterialInstanceDynamic* WeaponMid : WeaponMaterials)
+	{
+		if (WeaponMid)
+		{
+			WeaponMid->SetVectorParameterValue(TEXT("BaseColor"), WeaponDisplayColor);
+			WeaponMid->SetVectorParameterValue(TEXT("Color"), WeaponDisplayColor);
+			WeaponMid->SetVectorParameterValue(TEXT("EmissiveColor"), EmissiveColor);
+			WeaponMid->SetScalarParameterValue(TEXT("EmissiveStrength"), EmissiveStrength);
+		}
+	}
 }
 
 void ABattleCombatantActor::TriggerCue(EBattleVisualCue Cue)
@@ -328,6 +449,11 @@ void ABattleCombatantActor::MoveTo(const FVector& Location, float Duration)
 void ABattleCombatantActor::ReturnHome(float Duration)
 {
 	MoveTo(HomeTransform.GetLocation(), Duration);
+	if (bUsingAnimSet)
+	{
+		AnimPlanner.EndStrike(Duration);
+		PushCurrentAnimPose();
+	}
 }
 
 void ABattleCombatantActor::PlayLunge(const FVector& TowardLocation, float Duration)
@@ -355,13 +481,23 @@ void ABattleCombatantActor::PlayHitReaction(bool bHeavy)
 	FlinchMagnitude = bHeavy ? 30.0f : 16.0f;
 	HitFlashRemaining = 0.12f;
 	RefreshMaterialParameters();
+	if (bUsingAnimSet)
+	{
+		AnimPlanner.NotifyHitReaction(bHeavy);
+		PushCurrentAnimPose();
+	}
 	TriggerCue(EBattleVisualCue::Hit);
 }
 
 void ABattleCombatantActor::SetDefending(bool bDefending)
 {
 	bIsDefending = bDefending;
-	ShieldMesh->SetVisibility(bDefending);
+	ShieldMesh->SetVisibility(bDefending && !bUsingAnimSet);
+	if (bUsingAnimSet)
+	{
+		AnimPlanner.SetDefending(bDefending);
+		PushCurrentAnimPose();
+	}
 	if (bDefending)
 	{
 		TriggerCue(EBattleVisualCue::Defend);
@@ -373,6 +509,11 @@ void ABattleCombatantActor::SetAscended(bool bAscended)
 	const bool bWasAscended = bIsAscended;
 	bIsAscended = bAscended;
 	RefreshMaterialParameters();
+	if (bUsingAnimSet)
+	{
+		AnimPlanner.SetAscended(bAscended);
+		PushCurrentAnimPose();
+	}
 
 	if (bAscended && !bWasAscended)
 	{
@@ -396,6 +537,11 @@ void ABattleCombatantActor::PlayDefeat()
 	DefeatElapsed = 0.0f;
 	bIsDefending = false;
 	ShieldMesh->SetVisibility(false);
+	if (bUsingAnimSet)
+	{
+		AnimPlanner.NotifyDefeat();
+		PushCurrentAnimPose();
+	}
 	TriggerCue(EBattleVisualCue::Defeat);
 }
 
@@ -405,8 +551,128 @@ void ABattleCombatantActor::PlayVictory()
 	{
 		bCelebrating = true;
 		VictoryElapsed = 0.0f;
+		if (bUsingAnimSet)
+		{
+			AnimPlanner.NotifyVictory();
+			PushCurrentAnimPose();
+		}
 		TriggerCue(EBattleVisualCue::Victory);
 	}
+}
+
+void ABattleCombatantActor::PushCurrentAnimPose()
+{
+	if (!bUsingAnimSet || !LoadedAnimSet || !ActiveAnimInstance)
+	{
+		return;
+	}
+
+	const FBattleAnimPoseSample& Sample = AnimPlanner.GetCurrentSample();
+	UAnimSequence* ActiveSeq = LoadedAnimSet->ResolveClip(Sample.ActiveCue);
+	UAnimSequence* PrevSeq = (Sample.BlendAlpha < 0.999f) ? LoadedAnimSet->ResolveClip(Sample.PreviousCue) : nullptr;
+
+	FBattleAnimPoseRequest Req;
+	Req.ActiveSequence = ActiveSeq;
+	Req.ActiveTimeSeconds = ActiveSeq ? (Sample.ActiveNormalizedTime * FMath::Max(0.01f, ActiveSeq->GetPlayLength())) : 0.0f;
+	Req.bActiveLooping = Sample.bActiveLooping;
+	Req.PreviousSequence = PrevSeq;
+	Req.PreviousTimeSeconds = PrevSeq ? (Sample.PreviousNormalizedTime * FMath::Max(0.01f, PrevSeq->GetPlayLength())) : 0.0f;
+	Req.bPreviousLooping = Sample.bPreviousLooping;
+	Req.BlendAlpha = Sample.BlendAlpha;
+	ActiveAnimInstance->SetPoseRequest(Req);
+}
+
+void ABattleCombatantActor::NotifyChainStrikeBegan(const FChainStrikeDefinition& InChainDef)
+{
+	if (!bUsingAnimSet)
+	{
+		return;
+	}
+	TArray<double> BeatTargets;
+	BeatTargets.Reserve(InChainDef.Beats.Num());
+	for (const FBeatDefinition& Beat : InChainDef.Beats)
+	{
+		BeatTargets.Add(Beat.TargetTime);
+	}
+	AnimPlanner.BeginChainStrike(BeatTargets);
+	PushCurrentAnimPose();
+}
+
+void ABattleCombatantActor::NotifyAscendedStrikeBegan(int32 InMaxPresses)
+{
+	if (!bUsingAnimSet)
+	{
+		return;
+	}
+	AnimPlanner.BeginAscendedStrike(InMaxPresses);
+	PushCurrentAnimPose();
+}
+
+void ABattleCombatantActor::SyncStrikeAnimation(const FBattleFlow& InFlow, double InNowSeconds)
+{
+	if (!bUsingAnimSet || InFlow.GetState() != EBattleFlowState::Striking)
+	{
+		return;
+	}
+	if (InFlow.GetSimulation().GetActiveChainRun() != nullptr)
+	{
+		AnimPlanner.SyncChainStrike(InFlow.GetStrikeElapsed(InNowSeconds), HitStopRemaining > 0.0f);
+		PushCurrentAnimPose();
+	}
+}
+
+void ABattleCombatantActor::NotifyBeatJudged(int32 InBeatIndex, EBeatResult InResult, double InDisplayTime)
+{
+	if (!bUsingAnimSet)
+	{
+		return;
+	}
+	AnimPlanner.NotifyBeatJudged(InBeatIndex, InResult, InDisplayTime);
+	PushCurrentAnimPose();
+}
+
+void ABattleCombatantActor::NotifyDialJudged(int32 InPressIndex, bool bInHit)
+{
+	if (!bUsingAnimSet)
+	{
+		return;
+	}
+	AnimPlanner.NotifyDialJudged(InPressIndex, bInHit);
+	PushCurrentAnimPose();
+}
+
+void ABattleCombatantActor::NotifyEnemyAttack(bool bInHeavy, const FVector& InTowardLocation, float InDuration)
+{
+	PlayLunge(InTowardLocation, InDuration);
+	if (bUsingAnimSet)
+	{
+		AnimPlanner.NotifyEnemyAttack(bInHeavy, FMath::Max(0.35f, InDuration));
+		PushCurrentAnimPose();
+	}
+}
+
+void ABattleCombatantActor::NotifyCounterRetaliation(const FVector& InTowardLocation, float InDuration)
+{
+	PlayLunge(InTowardLocation, InDuration);
+	if (bUsingAnimSet)
+	{
+		AnimPlanner.NotifyCounterAttack(FMath::Max(0.35f, InDuration));
+		PushCurrentAnimPose();
+	}
+}
+
+void ABattleCombatantActor::NotifyEnemyBuff()
+{
+	if (bUsingAnimSet)
+	{
+		AnimPlanner.NotifyEnemyBuff(0.55f);
+		PushCurrentAnimPose();
+	}
+}
+
+bool ABattleCombatantActor::IsShieldMeshVisible() const
+{
+	return ShieldMesh != nullptr && ShieldMesh->IsVisible();
 }
 
 void ABattleCombatantActor::ApplyHitStop(float RealSeconds)
@@ -423,9 +689,9 @@ void ABattleCombatantActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	const float UndilatedDelta = (GetWorld() != nullptr) ? GetWorld()->GetDeltaSeconds() : DeltaSeconds;
 	if (HitStopRemaining > 0.0f)
 	{
-		const float UndilatedDelta = (GetWorld() != nullptr) ? GetWorld()->GetDeltaSeconds() : DeltaSeconds;
 		HitStopRemaining = FMath::Max(0.0f, HitStopRemaining - UndilatedDelta);
 		if (HitStopRemaining <= 0.0f)
 		{
@@ -475,7 +741,7 @@ void ABattleCombatantActor::Tick(float DeltaSeconds)
 	const float AscendMultiplier = bIsAscended ? 1.15f : 1.0f;
 	FVector LocalScale(BaseScale * AscendMultiplier);
 
-	if (bIsDefending)
+	if (bIsDefending && !bUsingAnimSet)
 	{
 		LocalOffset.Z -= 16.0f;
 		LocalScale.Z *= 0.88f;
@@ -496,7 +762,8 @@ void ABattleCombatantActor::Tick(float DeltaSeconds)
 	{
 		JabElapsed += DeltaSeconds;
 		const float Alpha = BattleMotion::LungeAlpha(JabElapsed, JabDuration);
-		LocalOffset.X += 42.0f * Alpha;
+		const float JabDistance = bUsingAnimSet ? 12.0f : 42.0f;
+		LocalOffset.X += JabDistance * Alpha;
 		if (JabElapsed >= JabDuration)
 		{
 			bJabbing = false;
@@ -518,28 +785,41 @@ void ABattleCombatantActor::Tick(float DeltaSeconds)
 	if (bCelebrating)
 	{
 		VictoryElapsed += DeltaSeconds;
-		LocalOffset.Z += FMath::Abs(FMath::Sin(VictoryElapsed * 5.0f)) * 22.0f;
+		if (!bUsingAnimSet)
+		{
+			LocalOffset.Z += FMath::Abs(FMath::Sin(VictoryElapsed * 5.0f)) * 22.0f;
+		}
 	}
 
 	if (bDefeated)
 	{
 		DefeatElapsed += DeltaSeconds;
-		const float Alpha = BattleMotion::EaseInOut(DefeatElapsed / DefeatDuration);
-		LocalRotation.Pitch = -85.0f * Alpha;
-		LocalOffset.Z -= 45.0f * Alpha;
-		if (DefeatElapsed >= DefeatDuration)
+		if (!bUsingAnimSet)
 		{
-			SetActorHiddenInGame(true);
+			const float Alpha = BattleMotion::EaseInOut(DefeatElapsed / DefeatDuration);
+			LocalRotation.Pitch = -85.0f * Alpha;
+			LocalOffset.Z -= 45.0f * Alpha;
+			if (DefeatElapsed >= DefeatDuration)
+			{
+				SetActorHiddenInGame(true);
+			}
 		}
 	}
 
 	VisualRoot->SetRelativeLocationAndRotation(LocalOffset, LocalRotation);
 	VisualRoot->SetRelativeScale3D(LocalScale);
+
+	if (bUsingAnimSet)
+	{
+		AnimPlanner.Tick(UndilatedDelta, HitStopRemaining > 0.0f);
+		PushCurrentAnimPose();
+	}
 }
 
 void ABattleCombatantActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ClearAllAuraEffects();
+	ClearLoadedVisualAssets();
 	Super::EndPlay(EndPlayReason);
 }
 
