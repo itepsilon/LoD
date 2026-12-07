@@ -22,6 +22,7 @@ void FAscendantUserSettingsSpec::Define()
 		TestEqual(TEXT("default MusicVolumePercent 70"), Settings->GetMusicVolumePercent(), 70);
 		TestEqual(TEXT("default SfxVolumePercent 85"), Settings->GetSfxVolumePercent(), 85);
 		TestTrue(TEXT("default AudioBeatGuide on"), Settings->IsAudioBeatGuideEnabled());
+		TestEqual(TEXT("default AscendCinematicMode Full"), Settings->GetAscendCinematicMode(), EAscendCinematicMode::Full);
 		TestNearlyEqual(TEXT("default normalized music 0x70"), Settings->GetMusicVolumeNormalized(), 0.70f, 1e-4f);
 		TestNearlyEqual(TEXT("default normalized sfx 0x85"), Settings->GetSfxVolumeNormalized(), 0.85f, 1e-4f);
 
@@ -72,6 +73,12 @@ void FAscendantUserSettingsSpec::Define()
 		Settings->SetAudioBeatGuideEnabled(false);
 		TestFalse(TEXT("AudioBeatGuide toggled off"), Settings->IsAudioBeatGuideEnabled());
 
+		Settings->SetAscendCinematicMode(static_cast<EAscendCinematicMode>(99));
+		TestEqual(TEXT("Invalid AscendCinematicMode sanitized to Full"), Settings->GetAscendCinematicMode(), EAscendCinematicMode::Full);
+
+		Settings->SetAscendCinematicMode(EAscendCinematicMode::Short);
+		TestEqual(TEXT("AscendCinematicMode set to Short"), Settings->GetAscendCinematicMode(), EAscendCinematicMode::Short);
+
 		Settings->SetInputLatencyOffsetMs(40.0f);
 		Settings->SetTimingAssistEnabled(true);
 		Settings->SetAutoStrikeEnabled(true);
@@ -83,6 +90,7 @@ void FAscendantUserSettingsSpec::Define()
 		TestEqual(TEXT("reset MusicVolumePercent 70"), Settings->GetMusicVolumePercent(), 70);
 		TestEqual(TEXT("reset SfxVolumePercent 85"), Settings->GetSfxVolumePercent(), 85);
 		TestTrue(TEXT("reset AudioBeatGuide true"), Settings->IsAudioBeatGuideEnabled());
+		TestEqual(TEXT("reset AscendCinematicMode Full"), Settings->GetAscendCinematicMode(), EAscendCinematicMode::Full);
 	});
 
 	It(TEXT("converts milliseconds to seconds and propagates flags and seed in MakeBattleSettings"), [this]()

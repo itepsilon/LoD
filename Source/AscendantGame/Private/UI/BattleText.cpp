@@ -72,6 +72,10 @@ const TArray<const TCHAR*>& BattleText::AllKeys()
 		TEXT("Options_TimingAssist"),
 		TEXT("Options_AutoStrike"),
 		TEXT("Options_AudioBeatGuide"),
+		TEXT("Options_AscendCinematics"),
+		TEXT("Options_CineFull"),
+		TEXT("Options_CineShort"),
+		TEXT("Options_CineOff"),
 		TEXT("Options_MusicVolume"),
 		TEXT("Options_SfxVolume"),
 		TEXT("Options_PercentValue"),
@@ -91,7 +95,8 @@ const TArray<const TCHAR*>& BattleText::AllKeys()
 		TEXT("Hint_Back"),
 		TEXT("Hint_Strike"),
 		TEXT("Hint_Options"),
-		TEXT("Hint_Navigate")
+		TEXT("Hint_Navigate"),
+		TEXT("Hint_SkipCinematic")
 	};
 	return Keys;
 }

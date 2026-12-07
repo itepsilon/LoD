@@ -103,6 +103,7 @@ namespace
 		int32 SavedMusicVolumePercent = UAscendantUserSettings::DefaultMusicVolumePercent;
 		int32 SavedSfxVolumePercent = UAscendantUserSettings::DefaultSfxVolumePercent;
 		bool bSavedAudioBeatGuide = true;
+		EAscendCinematicMode SavedAscendCinematicMode = EAscendCinematicMode::Full;
 
 		FScopedUserSettingsRestore()
 			: Settings(UAscendantUserSettings::Get())
@@ -115,12 +116,14 @@ namespace
 				SavedMusicVolumePercent = Settings->GetMusicVolumePercent();
 				SavedSfxVolumePercent = Settings->GetSfxVolumePercent();
 				bSavedAudioBeatGuide = Settings->IsAudioBeatGuideEnabled();
+				SavedAscendCinematicMode = Settings->GetAscendCinematicMode();
 				Settings->SetInputLatencyOffsetMs(0.0f);
 				Settings->SetTimingAssistEnabled(false);
 				Settings->SetAutoStrikeEnabled(false);
 				Settings->SetMusicVolumePercent(UAscendantUserSettings::DefaultMusicVolumePercent);
 				Settings->SetSfxVolumePercent(UAscendantUserSettings::DefaultSfxVolumePercent);
 				Settings->SetAudioBeatGuideEnabled(true);
+				Settings->SetAscendCinematicMode(EAscendCinematicMode::Full);
 			}
 		}
 
@@ -134,6 +137,7 @@ namespace
 				Settings->SetMusicVolumePercent(SavedMusicVolumePercent);
 				Settings->SetSfxVolumePercent(SavedSfxVolumePercent);
 				Settings->SetAudioBeatGuideEnabled(bSavedAudioBeatGuide);
+				Settings->SetAscendCinematicMode(SavedAscendCinematicMode);
 				Settings->SaveSettings();
 			}
 		}
@@ -158,46 +162,51 @@ void FBattleOptionsModelSpec::Define()
 			TestTrue(TEXT("TimingAssist stored"), Model.IsTimingAssistEnabled());
 			TestFalse(TEXT("AutoStrike stored"), Model.IsAutoStrikeEnabled());
 			TestTrue(TEXT("AudioBeatGuide defaults true"), Model.IsAudioBeatGuideEnabled());
+			TestEqual(TEXT("AscendCinematicMode defaults Full"), Model.GetAscendCinematicMode(), EAscendCinematicMode::Full);
 			TestEqual(TEXT("MusicVolumePercent defaults 70"), Model.GetMusicVolumePercent(), 70);
 			TestEqual(TEXT("SfxVolumePercent defaults 85"), Model.GetSfxVolumePercent(), 85);
 			TestFalse(TEXT("Freshly opened model is not dirty"), Model.IsDirty());
 
-			Model.Open(0.0f, false, false, false, 140, -15);
+			Model.Open(0.0f, false, false, false, 140, -15, EAscendCinematicMode::Short);
 			TestFalse(TEXT("Explicit AudioBeatGuide stored"), Model.IsAudioBeatGuideEnabled());
+			TestEqual(TEXT("Explicit AscendCinematicMode stored"), Model.GetAscendCinematicMode(), EAscendCinematicMode::Short);
 			TestEqual(TEXT("MusicVolume clamped to 100 on Open"), Model.GetMusicVolumePercent(), 100);
 			TestEqual(TEXT("SfxVolume clamped to 0 on Open"), Model.GetSfxVolumePercent(), 0);
 			TestFalse(TEXT("Clamped values start non-dirty"), Model.IsDirty());
 		});
 
-		It(TEXT("wraps selection forward and backward across all eight rows"), [this]()
+		It(TEXT("wraps selection forward and backward across all nine rows"), [this]()
 		{
 			FBattleOptionsModel Model;
 			Model.Open(0.0f, false, false);
 
 			Model.MoveSelection(-1);
 			TestEqual(TEXT("Backward from 0 wraps to Close"), Model.GetSelectedRow(), EBattleOptionRow::Close);
-			TestEqual(TEXT("Selected index is 7"), Model.GetSelectedIndex(), 7);
+			TestEqual(TEXT("Selected index is 8"), Model.GetSelectedIndex(), 8);
 
 			Model.MoveSelection(1);
-			TestEqual(TEXT("Forward from 7 wraps to TimingAssist"), Model.GetSelectedRow(), EBattleOptionRow::TimingAssist);
+			TestEqual(TEXT("Forward from 8 wraps to TimingAssist"), Model.GetSelectedRow(), EBattleOptionRow::TimingAssist);
 
 			Model.MoveSelection(2);
 			TestEqual(TEXT("Index 2 is AudioBeatGuide"), Model.GetSelectedRow(), EBattleOptionRow::AudioBeatGuide);
 
 			Model.MoveSelection(1);
-			TestEqual(TEXT("Index 3 is MusicVolume"), Model.GetSelectedRow(), EBattleOptionRow::MusicVolume);
+			TestEqual(TEXT("Index 3 is AscendCinematics"), Model.GetSelectedRow(), EBattleOptionRow::AscendCinematics);
 
 			Model.MoveSelection(1);
-			TestEqual(TEXT("Index 4 is SfxVolume"), Model.GetSelectedRow(), EBattleOptionRow::SfxVolume);
+			TestEqual(TEXT("Index 4 is MusicVolume"), Model.GetSelectedRow(), EBattleOptionRow::MusicVolume);
 
 			Model.MoveSelection(1);
-			TestEqual(TEXT("Index 5 is LatencyOffset"), Model.GetSelectedRow(), EBattleOptionRow::LatencyOffset);
+			TestEqual(TEXT("Index 5 is SfxVolume"), Model.GetSelectedRow(), EBattleOptionRow::SfxVolume);
 
 			Model.MoveSelection(1);
-			TestEqual(TEXT("Index 6 is Calibrate"), Model.GetSelectedRow(), EBattleOptionRow::Calibrate);
+			TestEqual(TEXT("Index 6 is LatencyOffset"), Model.GetSelectedRow(), EBattleOptionRow::LatencyOffset);
+
+			Model.MoveSelection(1);
+			TestEqual(TEXT("Index 7 is Calibrate"), Model.GetSelectedRow(), EBattleOptionRow::Calibrate);
 		});
 
-		It(TEXT("adjusts booleans volumes and steps latency clamped within bounds"), [this]()
+		It(TEXT("adjusts booleans mode cycle volumes and steps latency clamped within bounds"), [this]()
 		{
 			FBattleOptionsModel Model;
 			Model.Open(95.0f, false, false, true, 95, 5);
@@ -224,7 +233,22 @@ void FBattleOptionsModelSpec::Define()
 			Model.Adjust(1);
 			TestTrue(TEXT("Adjust toggles AudioBeatGuide back on"), Model.IsAudioBeatGuideEnabled());
 
-			// Row 3: MusicVolume
+			// Row 3: AscendCinematics
+			Model.MoveSelection(1);
+			TestEqual(TEXT("On AscendCinematics row"), Model.GetSelectedRow(), EBattleOptionRow::AscendCinematics);
+			Model.Adjust(1);
+			TestEqual(TEXT("Adjust +1 cycles Full to Short"), Model.GetAscendCinematicMode(), EAscendCinematicMode::Short);
+			TestTrue(TEXT("Model marked dirty after AscendCinematics adjust"), Model.IsDirty());
+			Model.Adjust(1);
+			TestEqual(TEXT("Adjust +1 cycles Short to Off"), Model.GetAscendCinematicMode(), EAscendCinematicMode::Off);
+			Model.Adjust(1);
+			TestEqual(TEXT("Adjust +1 wraps Off to Full"), Model.GetAscendCinematicMode(), EAscendCinematicMode::Full);
+			Model.Adjust(-1);
+			TestEqual(TEXT("Adjust -1 wraps Full to Off"), Model.GetAscendCinematicMode(), EAscendCinematicMode::Off);
+			Model.Adjust(1);
+			TestEqual(TEXT("Adjust +1 restores Full"), Model.GetAscendCinematicMode(), EAscendCinematicMode::Full);
+
+			// Row 4: MusicVolume
 			Model.MoveSelection(1);
 			TestEqual(TEXT("On MusicVolume row"), Model.GetSelectedRow(), EBattleOptionRow::MusicVolume);
 			Model.Adjust(1);
@@ -235,7 +259,7 @@ void FBattleOptionsModelSpec::Define()
 			Model.Adjust(-1);
 			TestEqual(TEXT("MusicVolume clamps lower bound at 0"), Model.GetMusicVolumePercent(), 0);
 
-			// Row 4: SfxVolume
+			// Row 5: SfxVolume
 			Model.MoveSelection(1);
 			TestEqual(TEXT("On SfxVolume row"), Model.GetSelectedRow(), EBattleOptionRow::SfxVolume);
 			Model.Adjust(-1);
@@ -246,7 +270,7 @@ void FBattleOptionsModelSpec::Define()
 			Model.Adjust(1);
 			TestEqual(TEXT("SfxVolume clamps upper bound at 100"), Model.GetSfxVolumePercent(), 100);
 
-			// Row 5: LatencyOffset
+			// Row 6: LatencyOffset
 			Model.MoveSelection(1);
 			TestEqual(TEXT("On LatencyOffset row"), Model.GetSelectedRow(), EBattleOptionRow::LatencyOffset);
 			Model.Adjust(1);
@@ -278,28 +302,37 @@ void FBattleOptionsModelSpec::Define()
 			TestEqual(TEXT("Confirm AudioBeatGuide returns None"), Model.Confirm(), EBattleOptionsAction::None);
 			TestFalse(TEXT("Confirm AudioBeatGuide toggled bool"), Model.IsAudioBeatGuideEnabled());
 
-			// Row 3: MusicVolume
+			// Row 3: AscendCinematics
+			Model.MoveSelection(1);
+			TestEqual(TEXT("Confirm AscendCinematics returns None"), Model.Confirm(), EBattleOptionsAction::None);
+			TestEqual(TEXT("Confirm AscendCinematics cycles Full to Short"), Model.GetAscendCinematicMode(), EAscendCinematicMode::Short);
+			TestEqual(TEXT("Confirm AscendCinematics returns None again"), Model.Confirm(), EBattleOptionsAction::None);
+			TestEqual(TEXT("Confirm AscendCinematics cycles Short to Off"), Model.GetAscendCinematicMode(), EAscendCinematicMode::Off);
+			TestEqual(TEXT("Confirm AscendCinematics returns None third time"), Model.Confirm(), EBattleOptionsAction::None);
+			TestEqual(TEXT("Confirm AscendCinematics wraps Off to Full"), Model.GetAscendCinematicMode(), EAscendCinematicMode::Full);
+
+			// Row 4: MusicVolume
 			Model.MoveSelection(1);
 			TestEqual(TEXT("Confirm MusicVolume returns None"), Model.Confirm(), EBattleOptionsAction::None);
 
-			// Row 4: SfxVolume
+			// Row 5: SfxVolume
 			Model.MoveSelection(1);
 			TestEqual(TEXT("Confirm SfxVolume returns None"), Model.Confirm(), EBattleOptionsAction::None);
 
-			// Row 5: LatencyOffset
+			// Row 6: LatencyOffset
 			Model.MoveSelection(1);
 			TestEqual(TEXT("Confirm LatencyOffset returns None"), Model.Confirm(), EBattleOptionsAction::None);
 
-			// Row 6: Calibrate
+			// Row 7: Calibrate
 			Model.MoveSelection(1);
 			TestEqual(TEXT("Confirm Calibrate returns OpenCalibration"), Model.Confirm(), EBattleOptionsAction::OpenCalibration);
 
-			// Row 7: Close
+			// Row 8: Close
 			Model.MoveSelection(1);
 			TestEqual(TEXT("Confirm Close returns Close"), Model.Confirm(), EBattleOptionsAction::Close);
 		});
 
-		It(TEXT("clamps latency and volume setters and tracks dirty state across all six settings"), [this]()
+		It(TEXT("clamps latency and volume setters and tracks dirty state across all seven settings"), [this]()
 		{
 			FBattleOptionsModel Model;
 			Model.Open(10.0f, false, false, true, 70, 85);
@@ -339,6 +372,12 @@ void FBattleOptionsModelSpec::Define()
 			TestTrue(TEXT("Dirty when AudioBeatGuide differs from initial"), Model.IsDirty());
 			Model.Confirm();
 			TestFalse(TEXT("Clean again when AudioBeatGuide restored"), Model.IsDirty());
+
+			Model.MoveSelection(1); // AscendCinematics
+			Model.Confirm();
+			TestTrue(TEXT("Dirty when AscendCinematics differs from initial"), Model.IsDirty());
+			Model.SetAscendCinematicMode(EAscendCinematicMode::Full);
+			TestFalse(TEXT("Clean again when AscendCinematics restored"), Model.IsDirty());
 		});
 
 		It(TEXT("sanitizes non-finite latency inputs and ignores zero deltas"), [this]()
@@ -353,7 +392,7 @@ void FBattleOptionsModelSpec::Define()
 			Model.Adjust(0);
 			TestFalse(TEXT("Adjust zero does not toggle TimingAssist"), Model.IsTimingAssistEnabled());
 
-			Model.MoveSelection(6);
+			Model.MoveSelection(7);
 			TestEqual(TEXT("Selected Calibrate"), Model.GetSelectedRow(), EBattleOptionRow::Calibrate);
 			Model.Adjust(1);
 			TestFalse(TEXT("Adjust on Calibrate is a no-op"), Model.IsDirty());
@@ -713,7 +752,7 @@ void FBattleOptionsModelSpec::Define()
 			TestNearlyEqual(TEXT("Initial latency offset is 0 ms"), PC->GetOptionsModel().GetLatencyOffsetMs(), 0.0f, 1e-4f);
 			TestFalse(TEXT("OptionsModel starts non-dirty"), PC->GetOptionsModel().IsDirty());
 
-			PC->OnNavigate(0, 6);
+			PC->OnNavigate(0, 7);
 			TestEqual(TEXT("Selected row is Calibrate"), PC->GetOptionsModel().GetSelectedRow(), EBattleOptionRow::Calibrate);
 
 			const double FirstRunStart = FakeNow;
@@ -781,7 +820,7 @@ void FBattleOptionsModelSpec::Define()
 
 			// 4) Mouse click on ApplyButton when post-run cursor was moved to Retry still selects and applies Apply
 			PC->OnOptions();
-			PC->OnNavigate(0, 6);
+			PC->OnNavigate(0, 7);
 			const double ThirdRunStart = FakeNow;
 			PC->HandleConfirm();
 			for (int32 PulseIdx = 0; PulseIdx < 5; ++PulseIdx)
@@ -875,20 +914,26 @@ void FBattleOptionsModelSpec::Define()
 			PC->OnOptions();
 			TestTrue(TEXT("MenuConfirm cue fired on opening Options"), Audio->GetTriggeredCueCount(EBattleSoundCue::MenuConfirm) >= 1);
 
-			// Navigate down 3 rows -> MusicVolume (index 3)
+			// Navigate down 3 rows -> AscendCinematics (index 3) and cycle Full -> Short
 			PC->OnNavigate(0, 3);
+			TestEqual(TEXT("Selected row is AscendCinematics"), PC->GetOptionsModel().GetSelectedRow(), EBattleOptionRow::AscendCinematics);
+			PC->OnNavigate(1, 0);
+			TestEqual(TEXT("Cycled AscendCinematics to Short"), PC->GetOptionsModel().GetAscendCinematicMode(), EAscendCinematicMode::Short);
+
+			// Navigate down 1 row -> MusicVolume (index 4)
+			PC->OnNavigate(0, 1);
 			TestEqual(TEXT("Selected row is MusicVolume"), PC->GetOptionsModel().GetSelectedRow(), EBattleOptionRow::MusicVolume);
 			PC->OnNavigate(-1, 0); // 70 -> 65 live
 			TestEqual(TEXT("Live MusicVolume updated on AudioPlayer before close"), Audio->GetMusicVolumePercent(), 65);
-			TestTrue(TEXT("MenuNavigate cue fired"), Audio->GetTriggeredCueCount(EBattleSoundCue::MenuNavigate) >= 2);
+			TestTrue(TEXT("MenuNavigate cue fired"), Audio->GetTriggeredCueCount(EBattleSoundCue::MenuNavigate) >= 3);
 
-			// Navigate down 1 row -> SfxVolume (index 4)
+			// Navigate down 1 row -> SfxVolume (index 5)
 			PC->OnNavigate(0, 1);
 			TestEqual(TEXT("Selected row is SfxVolume"), PC->GetOptionsModel().GetSelectedRow(), EBattleOptionRow::SfxVolume);
 			PC->OnNavigate(1, 0); // 85 -> 90 live
 			TestEqual(TEXT("Live SfxVolume updated on AudioPlayer before close"), Audio->GetSfxVolumePercent(), 90);
 
-			// Navigate to Calibrate (index 6) -> Confirm -> advance past pulse 0 -> verify CalibrationPulse cue
+			// Navigate to Calibrate (index 7) -> Confirm -> advance past pulse 0 -> verify CalibrationPulse cue
 			PC->OnNavigate(0, 2);
 			TestEqual(TEXT("Selected row is Calibrate"), PC->GetOptionsModel().GetSelectedRow(), EBattleOptionRow::Calibrate);
 			const double CalibStart = FakeNow;
@@ -904,6 +949,7 @@ void FBattleOptionsModelSpec::Define()
 			PC->HandleBack();
 			if (const UAscendantUserSettings* Saved = UAscendantUserSettings::Get())
 			{
+				TestEqual(TEXT("Saved AscendCinematicMode Short"), Saved->GetAscendCinematicMode(), EAscendCinematicMode::Short);
 				TestEqual(TEXT("Saved MusicVolumePercent 65"), Saved->GetMusicVolumePercent(), 65);
 				TestEqual(TEXT("Saved SfxVolumePercent 90"), Saved->GetSfxVolumePercent(), 90);
 			}

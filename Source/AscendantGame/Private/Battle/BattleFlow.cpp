@@ -136,6 +136,14 @@ void FBattleFlow::ReleaseHold(int32 HoldId)
 	Playback.ReleaseHold(HoldId);
 }
 
+void FBattleFlow::SkipCurrentEventDuration(EBattleEventType ExpectedType)
+{
+	if (State == EBattleFlowState::Presenting)
+	{
+		Playback.SkipCurrentMinDuration(ExpectedType);
+	}
+}
+
 EBattleFlowState FBattleFlow::GetState() const
 {
 	return State;

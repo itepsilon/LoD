@@ -21,19 +21,28 @@ int32 FBattleOptionsModel::SanitizeVolumePercent(int32 InPercent)
 	return FMath::Clamp(InPercent, 0, 100);
 }
 
+EAscendCinematicMode FBattleOptionsModel::SanitizeAscendCinematicMode(EAscendCinematicMode InMode)
+{
+	return (static_cast<uint8>(InMode) <= static_cast<uint8>(EAscendCinematicMode::Off))
+		? InMode
+		: EAscendCinematicMode::Full;
+}
+
 void FBattleOptionsModel::Open(
 	float InLatencyOffsetMs,
 	bool bInTimingAssist,
 	bool bInAutoStrike,
 	bool bInAudioBeatGuide,
 	int32 InMusicVolumePercent,
-	int32 InSfxVolumePercent)
+	int32 InSfxVolumePercent,
+	EAscendCinematicMode InAscendCinematicMode)
 {
 	SelectedIndex = 0;
 	LatencyOffsetMs = SanitizeLatencyMs(InLatencyOffsetMs);
 	bTimingAssist = bInTimingAssist;
 	bAutoStrike = bInAutoStrike;
 	bAudioBeatGuide = bInAudioBeatGuide;
+	AscendCinematicMode = SanitizeAscendCinematicMode(InAscendCinematicMode);
 	MusicVolumePercent = SanitizeVolumePercent(InMusicVolumePercent);
 	SfxVolumePercent = SanitizeVolumePercent(InSfxVolumePercent);
 
@@ -41,6 +50,7 @@ void FBattleOptionsModel::Open(
 	bInitialTimingAssist = bTimingAssist;
 	bInitialAutoStrike = bAutoStrike;
 	bInitialAudioBeatGuide = bAudioBeatGuide;
+	InitialAscendCinematicMode = AscendCinematicMode;
 	InitialMusicVolumePercent = MusicVolumePercent;
 	InitialSfxVolumePercent = SfxVolumePercent;
 }
@@ -73,6 +83,9 @@ void FBattleOptionsModel::Adjust(int32 Direction)
 	case EBattleOptionRow::AudioBeatGuide:
 		bAudioBeatGuide = !bAudioBeatGuide;
 		break;
+	case EBattleOptionRow::AscendCinematics:
+		AscendCinematicMode = static_cast<EAscendCinematicMode>((static_cast<int32>(AscendCinematicMode) + StepSign + 3) % 3);
+		break;
 	case EBattleOptionRow::MusicVolume:
 		SetMusicVolumePercent(MusicVolumePercent + StepSign * VolumeStepPercent);
 		break;
@@ -101,6 +114,9 @@ EBattleOptionsAction FBattleOptionsModel::Confirm()
 	case EBattleOptionRow::AudioBeatGuide:
 		bAudioBeatGuide = !bAudioBeatGuide;
 		return EBattleOptionsAction::None;
+	case EBattleOptionRow::AscendCinematics:
+		AscendCinematicMode = static_cast<EAscendCinematicMode>((static_cast<int32>(AscendCinematicMode) + 1) % 3);
+		return EBattleOptionsAction::None;
 	case EBattleOptionRow::MusicVolume:
 	case EBattleOptionRow::SfxVolume:
 	case EBattleOptionRow::LatencyOffset:
@@ -128,6 +144,11 @@ void FBattleOptionsModel::SetSfxVolumePercent(int32 InPercent)
 	SfxVolumePercent = SanitizeVolumePercent(InPercent);
 }
 
+void FBattleOptionsModel::SetAscendCinematicMode(EAscendCinematicMode InMode)
+{
+	AscendCinematicMode = SanitizeAscendCinematicMode(InMode);
+}
+
 EBattleOptionRow FBattleOptionsModel::GetSelectedRow() const
 {
 	return static_cast<EBattleOptionRow>(FMath::Clamp(SelectedIndex, 0, NumRows - 1));
@@ -139,6 +160,7 @@ bool FBattleOptionsModel::IsDirty() const
 		|| bTimingAssist != bInitialTimingAssist
 		|| bAutoStrike != bInitialAutoStrike
 		|| bAudioBeatGuide != bInitialAudioBeatGuide
+		|| AscendCinematicMode != InitialAscendCinematicMode
 		|| MusicVolumePercent != InitialMusicVolumePercent
 		|| SfxVolumePercent != InitialSfxVolumePercent;
 }

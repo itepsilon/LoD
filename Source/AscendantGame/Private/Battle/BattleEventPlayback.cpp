@@ -97,6 +97,18 @@ void FBattleEventPlayback::ReleaseHold(int32 HoldId)
 	}
 }
 
+void FBattleEventPlayback::SkipCurrentMinDuration(EBattleEventType ExpectedType)
+{
+	if (CurrentEvent.IsSet() && CurrentEvent->Type == ExpectedType)
+	{
+		const double RequiredDuration = static_cast<double>(Pacing.MinDuration(CurrentEvent->Type));
+		if (CurrentElapsed < RequiredDuration)
+		{
+			CurrentElapsed = RequiredDuration;
+		}
+	}
+}
+
 TArray<FBattleEvent> FBattleEventPlayback::DrainQueued()
 {
 	TArray<FBattleEvent> Drained;

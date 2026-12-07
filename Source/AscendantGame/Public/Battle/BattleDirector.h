@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "Battle/BattleEventPacing.h"
 #include "Battle/BattleFlow.h"
+#include "Cinematics/BattleCinematicPlayer.h"
 #include "BattleDirector.generated.h"
 
 class UBattleEncounterDefinition;
@@ -33,6 +34,10 @@ public:
 	/** Picks commands automatically (Ascend when ready, else Attack first living enemy) and forces Auto-Strike. */
 	UPROPERTY(EditAnywhere, Category="Battle")
 	bool bAutoPlay = false;
+
+	/** Allows Ascension Sequencer cinematics even when bAutoPlay is true (used by verification tests). */
+	UPROPERTY(EditAnywhere, Category="Cinematics")
+	bool bAllowCinematicsInAutoPlay = false;
 
 	/** >= 0 overrides the encounter seed. */
 	UPROPERTY(EditAnywhere, Category="Battle")
@@ -65,15 +70,21 @@ public:
 	const FBattleSimulation& GetSimulation() const;
 	ABattleCombatantActor* GetCombatantActor(int32 CombatantIndex) const;
 	ABattleCameraRig* GetCameraRig() const;
+	ABattleArena* GetArena() const { return Arena; }
 	UBattleAudioPlayer* GetAudioPlayer() const { return AudioPlayer; }
 	UBattleVfxPlayer* GetVfxPlayer() const { return VfxPlayer; }
+	UBattleCinematicPlayer* GetCinematicPlayer() const { return CinematicPlayer; }
+	bool IsCinematicActive() const;
+	void SkipActiveCinematic();
 	void RefreshAudioSettings();
 	FText GetCombatantName(int32 CombatantIndex) const;
 	int32 AcquirePresentationHold();
 	void ReleasePresentationHold(int32 HoldId);
+	void NotifyAscendPresentationFinished();
 
 	FOnBattlePresentEvent OnPresentEvent;
 	FOnBattleFlowStateChanged OnFlowStateChanged;
+	FOnBattleCinematicStateChanged OnCinematicStateChanged;
 
 protected:
 	virtual void Tick(float DeltaSeconds) override;
@@ -100,6 +111,8 @@ private:
 	void SpawnCombatantActors();
 	void HandleFlowEvent(const FBattleEvent& Event, bool bLive);
 	void HandleFlowStateChanged(EBattleFlowState NewState);
+	void HandleCinematicStateChanged(bool bInActive);
+	void RefreshArenaAscensionMood();
 	void RunAutoPlayStep();
 	FVector GetArenaCenterLocation() const;
 	FVector GetSideCenterLocation(EBattleSide Side) const;
@@ -109,6 +122,7 @@ private:
 	bool bFlowBound = false;
 	bool bPendingCounterAnimRetaliation = false;
 	int32 LastSeed = 0;
+	int32 LastAscendedCombatantIndex = INDEX_NONE;
 	TFunction<double()> TimeSource;
 
 	UPROPERTY(Transient)
@@ -125,6 +139,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBattleVfxPlayer> VfxPlayer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBattleCinematicPlayer> CinematicPlayer;
 
 	TArray<FText> CombatantNames;
 	TArray<FPendingHold> PendingHolds;

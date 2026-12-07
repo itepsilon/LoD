@@ -5,6 +5,14 @@
 #include "BattleTypes.h"
 #include "AscendantUserSettings.generated.h"
 
+UENUM(BlueprintType)
+enum class EAscendCinematicMode : uint8
+{
+	Full,
+	Short,
+	Off
+};
+
 UCLASS(Config=GameUserSettings, configdonotcheckdefaults)
 class ASCENDANTGAME_API UAscendantUserSettings : public UGameUserSettings
 {
@@ -38,12 +46,16 @@ public:
 	bool IsAudioBeatGuideEnabled() const;
 	void SetAudioBeatGuideEnabled(bool bInEnabled);
 
+	EAscendCinematicMode GetAscendCinematicMode() const;
+	void SetAscendCinematicMode(EAscendCinematicMode InMode);
+
 	FBattleSettings MakeBattleSettings(int32 InSeed) const;
 	static FBattleSettings MakeBattleSettingsFrom(float InLatencyOffsetMs, bool bInTimingAssist, bool bInAutoStrike, int32 InSeed);
 
 private:
 	static float SanitizeLatencyOffsetMs(float InMilliseconds);
 	static int32 SanitizeVolumePercent(int32 InPercent);
+	static EAscendCinematicMode SanitizeAscendCinematicMode(EAscendCinematicMode InMode);
 
 	UPROPERTY(Config) float InputLatencyOffsetMs = 0.0f;
 	UPROPERTY(Config) bool bTimingAssist = false;
@@ -51,4 +63,5 @@ private:
 	UPROPERTY(Config) int32 MusicVolumePercent = DefaultMusicVolumePercent;
 	UPROPERTY(Config) int32 SfxVolumePercent = DefaultSfxVolumePercent;
 	UPROPERTY(Config) bool bAudioBeatGuide = true;
+	UPROPERTY(Config) EAscendCinematicMode AscendCinematicMode = EAscendCinematicMode::Full;
 };
