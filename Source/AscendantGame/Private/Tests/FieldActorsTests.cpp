@@ -4,6 +4,7 @@
 #include "Engine/Engine.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/GameInstance.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "Field/FieldGuardianActor.h"
 #include "Field/FieldHeroCharacter.h"
@@ -191,11 +192,12 @@ void FFieldActorsSpec::Define()
 		Guardian->UpdateAlertAndPatrol(0.1f, Guardian->GetActorLocation(), true, bTriggered);
 		TestFalse(TEXT("Defeated guardian never triggers engage"), bTriggered);
 
-		TestEqual(TEXT("Sanctum layout defines 3 milestone guardians"), Placement.Guardians.Num(), 3);
-		const TCHAR* ExpectedGuardianNames[3] = {
+		TestEqual(TEXT("Sanctum layout defines 4 milestone guardians"), Placement.Guardians.Num(), 4);
+		const TCHAR* ExpectedGuardianNames[4] = {
 			TEXT("Husk Sentry"),
 			TEXT("Obsidian Juggernaut"),
-			TEXT("Astral Archon")
+			TEXT("Astral Archon"),
+			TEXT("Sanctum Sovereign")
 		};
 		for (int32 Idx = 0; Idx < Placement.Guardians.Num(); ++Idx)
 		{
@@ -219,6 +221,21 @@ void FFieldActorsSpec::Define()
 					FString::Printf(TEXT("Guardian %d DisplayName matches enemy asset"), Idx),
 					CheckedGuardian->GetDisplayName().ToString(),
 					FString(ExpectedGuardianNames[Idx]));
+			}
+			if (Spec.GuardianId == TEXT("Guardian_SanctumSovereign"))
+			{
+				if (const USkeletalMesh* SovereignMesh = CheckedGuardian->GetResolvedSkeletalMesh())
+				{
+					TestEqual(
+						TEXT("Sovereign guardian resolves Humanoid skeletal mesh"),
+						SovereignMesh->GetFName(),
+						FName(TEXT("SKM_Humanoid")));
+				}
+				bool bSovereignAggro = false;
+				const FVector SovereignStartPos = CheckedGuardian->GetActorLocation();
+				CheckedGuardian->UpdateAlertAndPatrol(0.25f, SovereignStartPos, true, bSovereignAggro);
+				TestFalse(TEXT("Guardian_SanctumSovereign never triggers proximity aggro"), bSovereignAggro);
+				TestTrue(TEXT("Guardian_SanctumSovereign stays stationary"), CheckedGuardian->GetActorLocation().Equals(SovereignStartPos, 0.1));
 			}
 			CheckedGuardian->Destroy();
 		}

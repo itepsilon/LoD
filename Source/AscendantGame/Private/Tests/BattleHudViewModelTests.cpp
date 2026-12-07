@@ -9,6 +9,7 @@
 #include "BattleSimulation.h"
 #include "Battle/BattleDirector.h"
 #include "Battle/BattleFlow.h"
+#include "UI/BattleBossBannerWidget.h"
 #include "UI/BattleCommandMenuModel.h"
 #include "UI/BattleCommandMenuWidget.h"
 #include "UI/BattleHUDWidget.h"
@@ -270,6 +271,77 @@ void FBattleHudViewModelSpec::Define()
 			TestEqual(TEXT("Eclipse element name"), FBattleHudViewModel::ElementDisplayName(EBattleElement::Eclipse).ToString(), FString(TEXT("Eclipse")));
 			TestEqual(TEXT("None element name is empty"), FBattleHudViewModel::ElementDisplayName(EBattleElement::None).ToString(), FString());
 		});
+
+		It(TEXT("formats RomanNumeral and exposes active boss phase and element on status rows"), [this]()
+		{
+			TestEqual(TEXT("Roman 1 is I"), FBattleHudViewModel::RomanNumeral(1).ToString(), FString(TEXT("I")));
+			TestEqual(TEXT("Roman 2 is II"), FBattleHudViewModel::RomanNumeral(2).ToString(), FString(TEXT("II")));
+			TestEqual(TEXT("Roman 3 is III"), FBattleHudViewModel::RomanNumeral(3).ToString(), FString(TEXT("III")));
+			TestEqual(TEXT("Roman 4 falls back to 4"), FBattleHudViewModel::RomanNumeral(4).ToString(), FString(TEXT("4")));
+
+			FBattleSetup Setup = AscendantTestFixtures::MakeOneVsOne(19);
+			Setup.Settings.bAutoStrike = true;
+			Setup.Combatants[0].Stats.Speed = 50;
+			Setup.Combatants[0].Stats.Attack = 250;
+
+			FCombatantSetup& Boss = Setup.Combatants[1];
+			Boss.Stats.MaxHP = 1000;
+			Boss.Stats.Defense = 10;
+			Boss.Stats.Speed = 10;
+			Boss.Element = EBattleElement::Astral;
+			Boss.Behavior = { 0.0f, 0.0f, 0.0f, 0.0f };
+			Boss.BossJudgment.DamageMultiplier = 1.45f;
+			Boss.BossJudgment.CooldownTurns = 2;
+
+			FBossPhaseSpec Phase1;
+			Phase1.MaxHPPercentThreshold = 1.0f;
+			Phase1.Element = EBattleElement::Astral;
+			Phase1.Behavior = { 1.0f, 0.0f, 0.0f, 0.0f };
+
+			FBossPhaseSpec Phase2;
+			Phase2.MaxHPPercentThreshold = 0.65f;
+			Phase2.Element = EBattleElement::Ember;
+			Phase2.Behavior = { 1.0f, 0.0f, 0.0f, 0.0f };
+
+			FBossPhaseSpec Phase3;
+			Phase3.MaxHPPercentThreshold = 0.30f;
+			Phase3.Element = EBattleElement::Eclipse;
+			Phase3.Behavior = { 1.0f, 0.0f, 0.0f, 0.0f };
+
+			Boss.BossPhases = { Phase1, Phase2, Phase3 };
+
+			FBattleSimulation Sim;
+			TestEqual(TEXT("Boss sim starts ok"), Sim.Start(Setup), ECommandResult::Ok);
+			(void)Sim.ConsumeEvents();
+
+			auto NameOf = [](int32 Index) -> FText { return FText::AsNumber(Index); };
+			const TArray<FBattleStatusRow> PartyRows = FBattleHudViewModel::BuildStatusRows(Sim, EBattleSide::Party, NameOf);
+			const TArray<FBattleStatusRow> InitialEnemyRows = FBattleHudViewModel::BuildStatusRows(Sim, EBattleSide::Enemy, NameOf);
+			if (TestEqual(TEXT("One party row"), PartyRows.Num(), 1))
+			{
+				TestFalse(TEXT("Hero is not a boss"), PartyRows[0].bIsBoss);
+			}
+			if (TestEqual(TEXT("One boss row"), InitialEnemyRows.Num(), 1))
+			{
+				TestTrue(TEXT("Boss row flagged bIsBoss"), InitialEnemyRows[0].bIsBoss);
+				TestEqual(TEXT("Initial phase number is 1"), InitialEnemyRows[0].BossPhaseNumber, 1);
+				TestEqual(TEXT("Initial element is Astral"), InitialEnemyRows[0].Element, EBattleElement::Astral);
+				TestFalse(TEXT("Initial judgment not charged"), InitialEnemyRows[0].bJudgmentCharged);
+			}
+
+			// Attack boss below 65% HP to trigger Phase 2 (Ember) and verify status row reflects active phase & element.
+			TestEqual(TEXT("Attack boss"), Sim.Attack(1), ECommandResult::Ok);
+			TestEqual(TEXT("Resolve auto strike"), Sim.AdvanceTime(5.0), ECommandResult::Ok);
+			(void)Sim.ConsumeEvents();
+
+			const TArray<FBattleStatusRow> Phase2EnemyRows = FBattleHudViewModel::BuildStatusRows(Sim, EBattleSide::Enemy, NameOf);
+			if (TestEqual(TEXT("Boss row still present"), Phase2EnemyRows.Num(), 1))
+			{
+				TestTrue(TEXT("Boss remains flagged bIsBoss"), Phase2EnemyRows[0].bIsBoss);
+				TestEqual(TEXT("Boss shifted to phase 2"), Phase2EnemyRows[0].BossPhaseNumber, 2);
+				TestEqual(TEXT("Boss active element is Ember"), Phase2EnemyRows[0].Element, EBattleElement::Ember);
+			}
+		});
 	});
 
 	Describe(TEXT("UBattleHUDWidget"), [this]()
@@ -334,7 +406,47 @@ void FBattleHudViewModelSpec::Define()
 			TestEqual(TEXT("Submit Defend succeeds"), Director->SubmitCommand(EBattleCommand::Defend), ECommandResult::Ok);
 			TestEqual(TEXT("CommandMenu collapses on leaving AwaitingCommand"), Hud->GetCommandMenu()->GetVisibility(), ESlateVisibility::Collapsed);
 
+			if (TestNotNull(TEXT("BossBannerWidget exists on HUD"), Hud->GetBossBannerWidget()))
+			{
+				TestEqual(TEXT("BossBannerWidget stays Collapsed in non-boss battle"), Hud->GetBossBannerWidget()->GetVisibility(), ESlateVisibility::Collapsed);
+			}
+
 			Hud->BindDirector(nullptr);
+		});
+
+		It(TEXT("updates UBattleBossBannerWidget text phase badge HP and warning visibility"), [this]()
+		{
+			BattleText::RegisterStringTable();
+			FScopedHudTestWorld TestWorld;
+			if (!TestTrue(TEXT("Created game world"), TestWorld.Create()))
+			{
+				return;
+			}
+
+			UBattleBossBannerWidget* Banner = CreateWidget<UBattleBossBannerWidget>(TestWorld.World, UBattleBossBannerWidget::StaticClass());
+			if (!TestNotNull(TEXT("BossBannerWidget created"), Banner))
+			{
+				return;
+			}
+
+			TestFalse(TEXT("BossBannerWidget is non-focusable"), Banner->IsFocusable());
+			TestFalse(TEXT("Warning starts hidden"), Banner->IsWarningVisible());
+
+			Banner->RefreshBossBanner(FText::FromString(TEXT("Sanctum Sovereign")), 1, EBattleElement::Astral, 2400, 2400, false);
+			TestEqual(TEXT("Boss name set"), Banner->GetBossNameText().ToString(), FString(TEXT("Sanctum Sovereign")));
+			TestEqual(TEXT("Phase I badge formatted"), Banner->GetPhaseBadgeText().ToString(), FString(TEXT("PHASE I • ASTRAL")));
+			TestEqual(TEXT("HP text formatted without grouping"), Banner->GetHPText().ToString(), FString(TEXT("2400 / 2400 HP")));
+			TestFalse(TEXT("Warning hidden when windup inactive"), Banner->IsWarningVisible());
+
+			Banner->RefreshBossBanner(FText::FromString(TEXT("Sanctum Sovereign")), 2, EBattleElement::Ember, 1500, 2400, true);
+			TestEqual(TEXT("Phase II badge formatted"), Banner->GetPhaseBadgeText().ToString(), FString(TEXT("PHASE II • EMBER")));
+			TestEqual(TEXT("HP text updated"), Banner->GetHPText().ToString(), FString(TEXT("1500 / 2400 HP")));
+			TestTrue(TEXT("Warning visible when windup active"), Banner->IsWarningVisible());
+			TestEqual(TEXT("Warning text matches localization"), Banner->GetWarningText().ToString(), BattleText::Get(TEXT("Boss_JudgmentWarning")).ToString());
+
+			Banner->RefreshBossBanner(FText::FromString(TEXT("Sanctum Sovereign")), 3, EBattleElement::Eclipse, 600, 2400, false);
+			TestEqual(TEXT("Phase III badge formatted"), Banner->GetPhaseBadgeText().ToString(), FString(TEXT("PHASE III • ECLIPSE")));
+			TestFalse(TEXT("Warning hidden after windup clears"), Banner->IsWarningVisible());
 		});
 	});
 }

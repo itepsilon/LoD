@@ -8,12 +8,13 @@ enum class EEnemyAction : uint8
 {
 	BasicAttack,
 	StrongAttack,
-	Buff
+	Buff,
+	JudgmentWindup
 };
 
 struct BATTLECORE_API FBattleEnemyBrain
 {
-	static EEnemyAction ChooseAction(const FEnemyBehavior& Behavior, FRandomStream& Stream);
+	static EEnemyAction ChooseAction(const FEnemyBehavior& Behavior, FRandomStream& Stream, float JudgmentWeight = 0.0f);
 	static int32 ChooseTarget(const TArray<int32>& LivingPartyIndices, FRandomStream& Stream);
 	static float MoveMultiplier(EEnemyAction Action);
 	static bool RollCounter(const FEnemyBehavior& Behavior, FRandomStream& Stream);

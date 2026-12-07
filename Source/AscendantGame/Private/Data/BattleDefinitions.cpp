@@ -178,6 +178,58 @@ void UCombatantDefinition::SetVisualWeapon(
 	AssignVisualWeapon(Visual, InWeaponMesh, InSocketName, InRelativeTransform, InWeaponTint);
 }
 
+FBossPhaseSpec FBossPhaseSpecDef::ToCore() const
+{
+	FBossPhaseSpec Core;
+	Core.MaxHPPercentThreshold = MaxHPPercentThreshold;
+	Core.Element = BattleElementToCore(Element);
+	Core.Behavior.BasicWeight = BasicWeight;
+	Core.Behavior.StrongWeight = StrongWeight;
+	Core.Behavior.BuffWeight = BuffWeight;
+	Core.Behavior.CounterChance = CounterChance;
+	Core.JudgmentWeight = JudgmentWeight;
+	Core.StrongAttackStatus = BattleStatusToCore(StrongAttackStatus);
+	Core.BonusAttack = BonusAttack;
+	Core.BonusSpeed = BonusSpeed;
+	return Core;
+}
+
+void UEnemyDefinition::ClearBossPhases()
+{
+	BossPhases.Reset();
+}
+
+void UEnemyDefinition::AddBossPhase(
+	float InMaxHPPercentThreshold,
+	EBattleElementType InElement,
+	float InBasicWeight,
+	float InStrongWeight,
+	float InBuffWeight,
+	float InJudgmentWeight,
+	float InCounterChance,
+	EBattleStatusType InStrongAttackStatus,
+	int32 InBonusAttack,
+	int32 InBonusSpeed)
+{
+	FBossPhaseSpecDef& Phase = BossPhases.AddDefaulted_GetRef();
+	Phase.MaxHPPercentThreshold = InMaxHPPercentThreshold;
+	Phase.Element = InElement;
+	Phase.BasicWeight = InBasicWeight;
+	Phase.StrongWeight = InStrongWeight;
+	Phase.BuffWeight = InBuffWeight;
+	Phase.JudgmentWeight = InJudgmentWeight;
+	Phase.CounterChance = InCounterChance;
+	Phase.StrongAttackStatus = InStrongAttackStatus;
+	Phase.BonusAttack = InBonusAttack;
+	Phase.BonusSpeed = InBonusSpeed;
+}
+
+void UEnemyDefinition::SetBossJudgment(float InDamageMultiplier, int32 InCooldownTurns)
+{
+	JudgmentDamageMultiplier = InDamageMultiplier;
+	JudgmentCooldownTurns = InCooldownTurns;
+}
+
 void UEnemyDefinition::SetVisualAnimSet(UCombatantAnimSet* InAnimSet)
 {
 	Visual.AnimSet = TSoftObjectPtr<UCombatantAnimSet>(InAnimSet);

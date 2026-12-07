@@ -685,6 +685,67 @@ void ABattleDirector::HandleFlowEvent(const FBattleEvent& Event, bool bLive)
 		}
 		break;
 
+	case EBattleEventType::BossPhaseShifted:
+		if (PendingStrikeReturn.IsSet())
+		{
+			PendingStrikeReturn->bResetCameraToOverview = false;
+		}
+		if (SourceActor)
+		{
+			FLinearColor BodyTint(0.92f, 0.78f, 0.34f, 1.0f);
+			FLinearColor WepTint(0.98f, 0.82f, 0.34f, 1.0f);
+			if (Event.Element == EBattleElement::Ember)
+			{
+				BodyTint = FLinearColor(0.96f, 0.36f, 0.14f, 1.0f);
+				WepTint = FLinearColor(1.00f, 0.68f, 0.18f, 1.0f);
+			}
+			else if (Event.Element == EBattleElement::Eclipse)
+			{
+				BodyTint = FLinearColor(0.48f, 0.20f, 0.78f, 1.0f);
+				WepTint = FLinearColor(0.76f, 0.42f, 0.98f, 1.0f);
+			}
+			SourceActor->SetPhaseTintOverride(BodyTint, WepTint);
+			SourceActor->NotifyEnemyBuff();
+		}
+		if (CameraRig)
+		{
+			CameraRig->AddShake(ShakeHeavy, 0.32f);
+		}
+		break;
+
+	case EBattleEventType::BossJudgmentWindup:
+		if (PendingStrikeReturn.IsSet())
+		{
+			PendingStrikeReturn->bResetCameraToOverview = false;
+		}
+		if (SourceActor)
+		{
+			SourceActor->NotifyEnemyBuff();
+			if (CameraRig)
+			{
+				CameraRig->SetShot(
+					EBattleShot::ActorFocus,
+					SourceActor->GetFocusLocation(),
+					GetOpposingSideCenterLocation(EBattleSide::Enemy));
+			}
+		}
+		break;
+
+	case EBattleEventType::BossJudgmentUnleashed:
+		if (PendingStrikeReturn.IsSet())
+		{
+			PendingStrikeReturn->bResetCameraToOverview = false;
+		}
+		if (SourceActor)
+		{
+			SourceActor->NotifyEnemyAttack(true, GetOpposingSideCenterLocation(EBattleSide::Enemy));
+		}
+		if (CameraRig)
+		{
+			CameraRig->AddShake(ShakeHeavy, 0.35f);
+		}
+		break;
+
 	case EBattleEventType::ChainStrikeBegan:
 		bPendingCounterAnimRetaliation = false;
 		PendingStrikeReturn.Reset();

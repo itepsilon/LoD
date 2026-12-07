@@ -187,6 +187,18 @@ void FBattleAudioCuePlanner::PlanForEvent(
 		OutRequests.Add(MakeCue(EBattleSoundCue::EnemyBuff, 0.95f));
 		break;
 
+	case EBattleEventType::BossPhaseShifted:
+		OutRequests.Add(MakeCue(EBattleSoundCue::AscendTransform, 1.0f, 0.92f));
+		break;
+
+	case EBattleEventType::BossJudgmentWindup:
+		OutRequests.Add(MakeCue(EBattleSoundCue::CounterWarning, 0.95f, 0.85f));
+		break;
+
+	case EBattleEventType::BossJudgmentUnleashed:
+		OutRequests.Add(MakeCue(EBattleSoundCue::EnemyHeavyAttack, 1.0f, 0.88f));
+		break;
+
 	case EBattleEventType::DamageDealt:
 	{
 		const bool bEnemyAttacker = (InEvent.Source >= 0

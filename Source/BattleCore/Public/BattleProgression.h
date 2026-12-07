@@ -91,6 +91,7 @@ struct FVictorySummary
 	int32 OverflowItemCount = 0;
 	bool bFirstClearOfEncounter = false;
 	TArray<FName> GrantedGearIds;
+	bool bCampaignCleared = false;
 };
 
 class BATTLECORE_API FBattleProgression
@@ -170,6 +171,10 @@ public:
 		const FCampaignState& InState,
 		const TArray<FEncounterCampaignSpec>& InEncounters,
 		int32 InEncounterIndex);
+
+	static bool IsCampaignCleared(
+		const FCampaignState& InState,
+		const TArray<FEncounterCampaignSpec>& InEncounters);
 
 	static void ApplyBattleVictory(
 		FCampaignState& InOutState,

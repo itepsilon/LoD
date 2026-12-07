@@ -494,6 +494,23 @@ void UBattleCampWidget::ShowCamp(const FBattleCampModel& Model, const UAscendant
 		}
 	}
 
+	// Title header (updated on every ShowCamp so Save/Load & New Campaign reflect clear status live)
+	if (TitleLabel)
+	{
+		const FText BaseTitle = BattleText::Get(TEXT("Camp_Title"));
+		if (Subsystem.IsCampaignCleared())
+		{
+			TitleLabel->SetText(FText::FromString(FString::Printf(
+				TEXT("%s  —  %s"),
+				*BaseTitle.ToString(),
+				*BattleText::Get(TEXT("Camp_CampaignClearBadge")).ToString())));
+		}
+		else
+		{
+			TitleLabel->SetText(BaseTitle);
+		}
+	}
+
 	// Pouch capacity header
 	if (PouchCapacityLabel)
 	{
@@ -975,14 +992,19 @@ void UBattleCampWidget::ShowCamp(const FBattleCampModel& Model, const UAscendant
 			SlotRow.bEnabled = true;
 			if (Summary.bOccupied)
 			{
-				SlotRow.Badge = BattleText::Format(
+				FString BadgeStr = BattleText::Format(
 					TEXT("Camp_SlotSummary"),
 					{
 						FText::AsNumber(Summary.LeadHeroLevel),
 						FText::AsNumber(Summary.ClearedEncounterCount),
 						FText::AsNumber(Summary.PouchItemCount),
 						Summary.ActiveEncounterName
-					});
+					}).ToString();
+				if (Summary.bCampaignCleared)
+				{
+					BadgeStr += TEXT("  ") + BattleText::Get(TEXT("Camp_SlotClearedTag")).ToString();
+				}
+				SlotRow.Badge = FText::FromString(MoveTemp(BadgeStr));
 			}
 			else
 			{
@@ -1132,6 +1154,11 @@ void UBattleCampWidget::ShowCamp(const FBattleCampModel& Model, const UAscendant
 			}
 		}
 	}
+}
+
+FText UBattleCampWidget::GetTitleText() const
+{
+	return TitleLabel ? TitleLabel->GetText() : FText::GetEmpty();
 }
 
 FText UBattleCampWidget::GetDetailText() const

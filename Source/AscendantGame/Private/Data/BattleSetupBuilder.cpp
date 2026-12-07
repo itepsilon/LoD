@@ -72,6 +72,13 @@ FCombatantSetup FBattleSetupBuilder::MakeEnemySetup(const UEnemyDefinition& Enem
 	Setup.Behavior.CounterChance = Enemy.CounterChance;
 	Setup.XPReward = Enemy.XPReward;
 	Setup.StrongAttackStatus = BattleStatusToCore(Enemy.StrongAttackStatus);
+	Setup.BossPhases.Reserve(Enemy.BossPhases.Num());
+	for (const FBossPhaseSpecDef& PhaseDef : Enemy.BossPhases)
+	{
+		Setup.BossPhases.Add(PhaseDef.ToCore());
+	}
+	Setup.BossJudgment.DamageMultiplier = Enemy.JudgmentDamageMultiplier;
+	Setup.BossJudgment.CooldownTurns = Enemy.JudgmentCooldownTurns;
 	return Setup;
 }
 

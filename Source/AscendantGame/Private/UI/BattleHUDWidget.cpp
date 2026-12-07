@@ -14,6 +14,7 @@
 #include "Widgets/Layout/Anchors.h"
 #include "Arena/BattleCombatantActor.h"
 #include "Battle/BattleDirector.h"
+#include "UI/BattleBossBannerWidget.h"
 #include "UI/BattleCalibrationWidget.h"
 #include "UI/BattleCampModel.h"
 #include "UI/BattleCampWidget.h"
@@ -101,6 +102,18 @@ void UBattleHUDWidget::NativeOnInitialized()
 		TurnSlot->SetPosition(FVector2D(0.0f, 20.0f));
 		TurnSlot->SetAutoSize(true);
 		TurnSlot->SetZOrder(20);
+	}
+
+	// Top-center boss banner (collapsed unless an active boss combatant is present)
+	BossBannerWidget = WidgetTree->ConstructWidget<UBattleBossBannerWidget>(UBattleBossBannerWidget::StaticClass(), TEXT("BossBannerWidget"));
+	BossBannerWidget->SetVisibility(ESlateVisibility::Collapsed);
+	if (UCanvasPanelSlot* BossSlot = RootCanvas->AddChildToCanvas(BossBannerWidget))
+	{
+		BossSlot->SetAnchors(FAnchors(0.5f, 0.0f, 0.5f, 0.0f));
+		BossSlot->SetAlignment(FVector2D(0.5f, 0.0f));
+		BossSlot->SetPosition(FVector2D(0.0f, 76.0f));
+		BossSlot->SetAutoSize(true);
+		BossSlot->SetZOrder(22);
 	}
 
 	// Top-right enemy status stack
@@ -283,9 +296,17 @@ void UBattleHUDWidget::BindDirector(ABattleDirector* InDirector)
 {
 	if (BoundDirector.Get() == InDirector)
 	{
-		if (LastKnownMP.IsEmpty() && InDirector)
+		if (InDirector)
 		{
-			SyncInitialMP(InDirector->GetFlowState() == EBattleFlowState::AwaitingCommand);
+			const bool bUseLive = (InDirector->GetFlowState() == EBattleFlowState::AwaitingCommand);
+			if (LastKnownMP.IsEmpty())
+			{
+				SyncInitialMP(bUseLive);
+			}
+			if (!bBossPresentationSynced)
+			{
+				SyncInitialBossPresentation(bUseLive);
+			}
 		}
 		RefreshAll();
 		UpdateStrikePrompts();
@@ -303,9 +324,14 @@ void UBattleHUDWidget::BindDirector(ABattleDirector* InDirector)
 	PresentEventHandle = InDirector->OnPresentEvent.AddUObject(this, &UBattleHUDWidget::HandlePresentEvent);
 	FlowStateHandle = InDirector->OnFlowStateChanged.AddUObject(this, &UBattleHUDWidget::HandleFlowStateChanged);
 	CinematicStateHandle = InDirector->OnCinematicStateChanged.AddUObject(this, &UBattleHUDWidget::SetCinematicMode);
+	const bool bUseLive = (InDirector->GetFlowState() == EBattleFlowState::AwaitingCommand);
 	if (LastKnownMP.IsEmpty())
 	{
-		SyncInitialMP(InDirector->GetFlowState() == EBattleFlowState::AwaitingCommand);
+		SyncInitialMP(bUseLive);
+	}
+	if (!bBossPresentationSynced)
+	{
+		SyncInitialBossPresentation(bUseLive);
 	}
 	SetCinematicMode(InDirector->IsCinematicActive());
 	RefreshAll();
@@ -336,6 +362,14 @@ void UBattleHUDWidget::UnbindDirector()
 	CurrentDialHits = 0;
 	CurrentDialMaxPresses = 0;
 	LastKnownMP.Reset();
+	PresentedBossIndex = INDEX_NONE;
+	PresentedBossPhase = 1;
+	PresentedBossElement = EBattleElement::None;
+	PresentedBossHP = 0;
+	PresentedBossMaxHP = 1;
+	bPresentedBossWindup = false;
+	bBossPresentationSynced = false;
+	RefreshBossBannerPresentation();
 	SetCinematicMode(false);
 }
 
@@ -370,13 +404,146 @@ void UBattleHUDWidget::SyncInitialMP(bool bUseLiveMP)
 	}
 }
 
+void UBattleHUDWidget::SyncInitialBossPresentation(bool bUseLiveState)
+{
+	PresentedBossIndex = INDEX_NONE;
+	PresentedBossPhase = 1;
+	PresentedBossElement = EBattleElement::None;
+	PresentedBossHP = 0;
+	PresentedBossMaxHP = 1;
+	bPresentedBossWindup = false;
+	bBossPresentationSynced = false;
+
+	const ABattleDirector* ActiveDirector = BoundDirector.Get();
+	if (!ActiveDirector)
+	{
+		RefreshBossBannerPresentation();
+		return;
+	}
+
+	const FBattleSimulation& Sim = ActiveDirector->GetSimulation();
+	if (Sim.GetPhase() == EBattlePhase::NotStarted)
+	{
+		RefreshBossBannerPresentation();
+		return;
+	}
+
+	bBossPresentationSynced = true;
+	for (int32 Index = 0; Index < Sim.NumCombatants(); ++Index)
+	{
+		const FCombatantState& Combatant = Sim.GetCombatant(Index);
+		if (Combatant.Setup.Side == EBattleSide::Enemy && Combatant.Setup.IsBoss())
+		{
+			PresentedBossIndex = Index;
+			PresentedBossMaxHP = FMath::Max(1, Combatant.Setup.Stats.MaxHP);
+			if (bUseLiveState)
+			{
+				PresentedBossPhase = Combatant.BossPhaseIndex + 1;
+				PresentedBossElement = Combatant.GetActiveElement();
+				PresentedBossHP = FMath::Clamp(Combatant.HP, 0, PresentedBossMaxHP);
+				bPresentedBossWindup = Combatant.bJudgmentCharged;
+			}
+			else
+			{
+				PresentedBossPhase = 1;
+				PresentedBossElement = Combatant.Setup.BossPhases.IsValidIndex(0)
+					? Combatant.Setup.BossPhases[0].Element
+					: Combatant.Setup.Element;
+				PresentedBossHP = PresentedBossMaxHP;
+				bPresentedBossWindup = false;
+			}
+			break;
+		}
+	}
+
+	RefreshBossBannerPresentation();
+}
+
+void UBattleHUDWidget::RefreshBossBannerPresentation()
+{
+	if (!BossBannerWidget)
+	{
+		return;
+	}
+
+	if (bCinematicModeActive || PresentedBossIndex == INDEX_NONE)
+	{
+		BossBannerWidget->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+
+	BossBannerWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
+	BossBannerWidget->RefreshBossBanner(
+		ResolveCombatantName(PresentedBossIndex),
+		PresentedBossPhase,
+		PresentedBossElement,
+		PresentedBossHP,
+		PresentedBossMaxHP,
+		bPresentedBossWindup);
+}
+
 void UBattleHUDWidget::HandlePresentEvent(const FBattleEvent& Event, bool bLive)
 {
 	(void)bLive;
-	if (Event.Type == EBattleEventType::BattleStarted)
+	switch (Event.Type)
 	{
+	case EBattleEventType::BattleStarted:
 		SyncInitialMP(false);
+		SyncInitialBossPresentation(false);
+		break;
+
+	case EBattleEventType::DamageDealt:
+		if (PresentedBossIndex != INDEX_NONE && Event.Target == PresentedBossIndex)
+		{
+			PresentedBossHP = FMath::Max(0, PresentedBossHP - Event.Amount);
+		}
+		break;
+
+	case EBattleEventType::Healed:
+	{
+		const int32 Recipient = (Event.Target != INDEX_NONE) ? Event.Target : Event.Source;
+		if (PresentedBossIndex != INDEX_NONE && Recipient == PresentedBossIndex)
+		{
+			PresentedBossHP = FMath::Clamp(PresentedBossHP + Event.Amount, 0, PresentedBossMaxHP);
+		}
+		break;
 	}
+
+	case EBattleEventType::CombatantDefeated:
+		if (PresentedBossIndex != INDEX_NONE && Event.Target == PresentedBossIndex)
+		{
+			PresentedBossHP = 0;
+			bPresentedBossWindup = false;
+		}
+		break;
+
+	case EBattleEventType::BossPhaseShifted:
+		if (PresentedBossIndex != INDEX_NONE && Event.Source == PresentedBossIndex)
+		{
+			PresentedBossPhase = FMath::Max(1, Event.Amount);
+			PresentedBossElement = Event.Element;
+			bPresentedBossWindup = false;
+		}
+		break;
+
+	case EBattleEventType::BossJudgmentWindup:
+		if (PresentedBossIndex != INDEX_NONE && Event.Source == PresentedBossIndex)
+		{
+			bPresentedBossWindup = true;
+		}
+		break;
+
+	case EBattleEventType::BossJudgmentUnleashed:
+		if (PresentedBossIndex != INDEX_NONE && Event.Source == PresentedBossIndex)
+		{
+			bPresentedBossWindup = false;
+		}
+		break;
+
+	default:
+		break;
+	}
+
 	SpawnPopupForEvent(Event);
 	RefreshAll();
 	UpdateStrikePrompts();
@@ -672,6 +839,29 @@ void UBattleHUDWidget::SpawnPopupForEvent(const FBattleEvent& Event)
 			EBattlePopupStyle::PowerUp);
 		break;
 
+	case EBattleEventType::BossPhaseShifted:
+		PopupLayerWidget->AddPopup(
+			BattleText::Format(
+				TEXT("Popup_BossPhaseShift"),
+				{ FBattleHudViewModel::RomanNumeral(Event.Amount), FBattleHudViewModel::ElementDisplayName(Event.Element) }),
+			CombatantFocusLocation(Event.Source, 56.0),
+			EBattlePopupStyle::Weak);
+		break;
+
+	case EBattleEventType::BossJudgmentWindup:
+		PopupLayerWidget->AddPopup(
+			BattleText::Get(TEXT("Popup_BossWindup")),
+			CombatantFocusLocation(Event.Source, 56.0),
+			EBattlePopupStyle::Weak);
+		break;
+
+	case EBattleEventType::BossJudgmentUnleashed:
+		PopupLayerWidget->AddPopup(
+			BattleText::Get(TEXT("Popup_BossJudgment")),
+			CombatantFocusLocation(Event.Source, 56.0),
+			EBattlePopupStyle::Weak);
+		break;
+
 	default:
 		break;
 	}
@@ -870,6 +1060,10 @@ void UBattleHUDWidget::SetCinematicMode(bool bInActive)
 	{
 		TurnOrderWidget->SetVisibility(bInActive ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
+	if (BossBannerWidget && bInActive)
+	{
+		BossBannerWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
 	if (PartyStatusBox)
 	{
 		PartyStatusBox->SetVisibility(bInActive ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
@@ -1002,4 +1196,6 @@ void UBattleHUDWidget::RefreshAll()
 	{
 		TurnOrderWidget->SetEntries(FBattleHudViewModel::BuildTurnOrder(Sim, NameLookup));
 	}
+
+	RefreshBossBannerPresentation();
 }

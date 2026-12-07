@@ -36,6 +36,7 @@ struct FFieldGuardianSpec
 	float PatrolSpeed = 160.0f;
 	float SightRadius = 750.0f;
 	float EngageRadius = 190.0f;
+	float IdleYawDegrees = 90.0f;
 };
 
 struct FFieldSanctumPlacement

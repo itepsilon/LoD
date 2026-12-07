@@ -8,6 +8,9 @@
 #include "Field/FieldSanctumLayout.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/AutomationTest.h"
+#if WITH_EDITOR
+#include "Misc/DataValidation.h"
+#endif
 #include "UObject/Package.h"
 #include "AscendantGameTestFlags.h"
 #include "AscendantGameTestFixtures.h"
@@ -287,6 +290,97 @@ void FAscendantSaveV4AndGearSpec::Define()
 			TestTrue(TEXT("Reliquary_Forecourt has no gear items"), bForecourtNoGear);
 			TestTrue(TEXT("Reliquary_Colonnade contains StonewardHauberk"), bColonnadeHasStoneward);
 			TestTrue(TEXT("Reliquary_Overlook contains StarweaverCharm"), bOverlookHasStarweaver);
+		}
+
+		GI->Shutdown();
+	});
+
+	It(TEXT("authors multi-phase boss definitions propagates to setup and persists Campaign Clear in Save v4 slots"), [this]()
+	{
+		if (!GEngine)
+		{
+			return;
+		}
+		UGameInstance* GI = NewObject<UGameInstance>(GEngine);
+		GI->Init();
+		UAscendantCampaignSubsystem* Sub = GI->GetSubsystem<UAscendantCampaignSubsystem>();
+		if (!TestNotNull(TEXT("CampaignSubsystem valid"), Sub))
+		{
+			GI->Shutdown();
+			return;
+		}
+
+		const FString Prefix = TEXT("AscendantTest_BossSaveV4_");
+		{
+			FScopedSaveV4SlotCleanup SlotCleanup(Sub, Prefix);
+			UCampaignDefinition* Campaign = MakeSaveV4TestCampaign();
+			UEnemyDefinition* BossDef = Campaign->Encounters[0].Encounter->Enemies[0];
+			BossDef->ClearBossPhases();
+			BossDef->AddBossPhase(1.0f, EBattleElementType::Astral, 0.45f, 0.35f, 0.20f, 0.0f, 0.25f, EBattleStatusType::Sunder, 0, 0);
+			BossDef->AddBossPhase(0.65f, EBattleElementType::Ember, 0.25f, 0.35f, 0.10f, 0.30f, 0.35f, EBattleStatusType::Burn, 6, 2);
+			BossDef->AddBossPhase(0.30f, EBattleElementType::Eclipse, 0.15f, 0.35f, 0.10f, 0.40f, 0.45f, EBattleStatusType::Sunder, 12, 4);
+			BossDef->SetBossJudgment(1.45f, 2);
+
+#if WITH_EDITOR
+			{
+				// Boss with zero top-level behavior weights still validates cleanly when BossPhases are valid
+				BossDef->BasicWeight = 0.0f;
+				BossDef->StrongWeight = 0.0f;
+				BossDef->BuffWeight = 0.0f;
+				FDataValidationContext ValidCtx;
+				TestEqual(TEXT("Valid multi-phase boss passes IsDataValid"), BossDef->IsDataValid(ValidCtx), EDataValidationResult::Valid);
+
+				// Phase 1 threshold >= 1.0f rejected even if Phase 0 is within 1e-4f of 1.0f
+				UEnemyDefinition* BadPhaseDef = DuplicateObject<UEnemyDefinition>(BossDef, GetTransientPackage());
+				BadPhaseDef->BossPhases[0].MaxHPPercentThreshold = 1.00005f;
+				BadPhaseDef->BossPhases[1].MaxHPPercentThreshold = 1.0f;
+				FDataValidationContext BadPhaseCtx;
+				TestEqual(TEXT("Non-descending phase 1 threshold rejected by IsDataValid"), BadPhaseDef->IsDataValid(BadPhaseCtx), EDataValidationResult::Invalid);
+
+				// Invalid JudgmentDamageMultiplier rejected when any phase has JudgmentWeight > 0
+				UEnemyDefinition* BadJudgmentDef = DuplicateObject<UEnemyDefinition>(BossDef, GetTransientPackage());
+				BadJudgmentDef->SetBossJudgment(0.0f, 2);
+				FDataValidationContext BadJudgmentCtx;
+				TestEqual(TEXT("Zero JudgmentDamageMultiplier rejected by IsDataValid"), BadJudgmentDef->IsDataValid(BadJudgmentCtx), EDataValidationResult::Invalid);
+
+				// Negative JudgmentCooldownTurns rejected when any phase has JudgmentWeight > 0
+				UEnemyDefinition* BadCooldownDef = DuplicateObject<UEnemyDefinition>(BossDef, GetTransientPackage());
+				BadCooldownDef->SetBossJudgment(1.45f, -1);
+				FDataValidationContext BadCooldownCtx;
+				TestEqual(TEXT("Negative JudgmentCooldownTurns rejected by IsDataValid"), BadCooldownDef->IsDataValid(BadCooldownCtx), EDataValidationResult::Invalid);
+
+				// Restore top-level BasicWeight for clarity
+				BossDef->BasicWeight = 1.0f;
+			}
+#endif
+
+			Sub->InitializeWithDefinition(Campaign);
+			TestFalse(TEXT("Fresh campaign not cleared"), Sub->IsCampaignCleared());
+
+			FBattleSetup Setup;
+			TArray<FString> Errors;
+			TestTrue(TEXT("Boss setup builds cleanly"), Sub->BuildActiveBattleSetup(FBattleSettings(), Setup, Errors));
+			if (TestEqual(TEXT("Setup has 3 combatants"), Setup.Combatants.Num(), 3))
+			{
+				TestTrue(TEXT("Enemy combatant marked IsBoss"), Setup.Combatants[2].IsBoss());
+				TestEqual(TEXT("Boss has 3 phases"), Setup.Combatants[2].BossPhases.Num(), 3);
+				TestNearlyEqual(TEXT("Boss judgment multiplier 1x45"), Setup.Combatants[2].BossJudgment.DamageMultiplier, 1.45f, 1e-4f);
+				TestEqual(TEXT("Boss judgment cooldown 2"), Setup.Combatants[2].BossJudgment.CooldownTurns, 2);
+			}
+
+			FBattleSimulation DummySim;
+			FVictorySummary Summary;
+			Sub->RecordBattleVictory(DummySim, 900, Summary);
+			TestTrue(TEXT("VictorySummary marks bCampaignCleared"), Summary.bCampaignCleared);
+			TestTrue(TEXT("Subsystem IsCampaignCleared true"), Sub->IsCampaignCleared());
+
+			TestTrue(TEXT("SaveToSlot 0 succeeds"), Sub->SaveToSlot(0));
+			TestTrue(TEXT("Slot 0 summary reports bCampaignCleared"), Sub->GetSlotSummary(0).bCampaignCleared);
+
+			Sub->StartNewCampaign();
+			TestFalse(TEXT("NewCampaign clears bCampaignCleared"), Sub->IsCampaignCleared());
+			TestTrue(TEXT("LoadFromSlot 0 restores Campaign Clear"), Sub->LoadFromSlot(0));
+			TestTrue(TEXT("Restored campaign reports IsCampaignCleared"), Sub->IsCampaignCleared());
 		}
 
 		GI->Shutdown();

@@ -499,7 +499,7 @@ void FFieldWorldLoopSpec::Define()
 		}
 
 		// 6. Locked Guardian 1 cannot be engaged before OuterSteps is cleared
-		TestTrue(TEXT("Has 3 guardians"), FieldGM->GetGuardians().Num() == 3);
+		TestTrue(TEXT("Has 4 guardians"), FieldGM->GetGuardians().Num() == 4);
 		TestEqual(
 			TEXT("Locked guardian prompt matches BattleText"),
 			FieldGM->GetGuardians()[1]->GetInteractPrompt().ToString(),

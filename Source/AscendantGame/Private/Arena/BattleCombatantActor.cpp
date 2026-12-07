@@ -840,6 +840,13 @@ void ABattleCombatantActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void ABattleCombatantActor::SetPhaseTintOverride(const FLinearColor& InBodyTint, const FLinearColor& InWeaponTint)
+{
+	BaseTint = InBodyTint;
+	WeaponTint = InWeaponTint;
+	RefreshMaterialParameters();
+}
+
 void ABattleCombatantActor::SetAuraEffect(EBattleVfxCue InAuraCue, UNiagaraSystem* InSystem, const FLinearColor& InTint)
 {
 	ClearAuraEffect(InAuraCue);

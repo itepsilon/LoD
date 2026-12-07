@@ -298,6 +298,44 @@ public:
 #endif
 };
 
+USTRUCT(BlueprintType)
+struct ASCENDANTGAME_API FBossPhaseSpecDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss", meta=(ClampMin="0.01", ClampMax="1.0"))
+	float MaxHPPercentThreshold = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss")
+	EBattleElementType Element = EBattleElementType::None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss", meta=(ClampMin="0"))
+	float BasicWeight = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss", meta=(ClampMin="0"))
+	float StrongWeight = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss", meta=(ClampMin="0"))
+	float BuffWeight = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss", meta=(ClampMin="0"))
+	float JudgmentWeight = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss", meta=(ClampMin="0", ClampMax="1"))
+	float CounterChance = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss")
+	EBattleStatusType StrongAttackStatus = EBattleStatusType::None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss", meta=(ClampMin="0"))
+	int32 BonusAttack = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss", meta=(ClampMin="0"))
+	int32 BonusSpeed = 0;
+
+	FBossPhaseSpec ToCore() const;
+};
+
 UCLASS(BlueprintType)
 class ASCENDANTGAME_API UEnemyDefinition : public UPrimaryDataAsset
 {
@@ -340,6 +378,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AI")
 	EBattleStatusType StrongAttackStatus = EBattleStatusType::None;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss")
+	TArray<FBossPhaseSpecDef> BossPhases;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss", meta=(ClampMin="0.1"))
+	float JudgmentDamageMultiplier = 1.45f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss", meta=(ClampMin="0"))
+	int32 JudgmentCooldownTurns = 2;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rewards")
 	int32 XPReward = 10;
 
@@ -348,6 +395,25 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Juice")
 	FCombatantJuiceOverrides JuiceOverrides;
+
+	UFUNCTION(BlueprintCallable, Category="Boss")
+	void ClearBossPhases();
+
+	UFUNCTION(BlueprintCallable, Category="Boss")
+	void AddBossPhase(
+		float InMaxHPPercentThreshold,
+		EBattleElementType InElement,
+		float InBasicWeight,
+		float InStrongWeight,
+		float InBuffWeight,
+		float InJudgmentWeight,
+		float InCounterChance,
+		EBattleStatusType InStrongAttackStatus,
+		int32 InBonusAttack,
+		int32 InBonusSpeed);
+
+	UFUNCTION(BlueprintCallable, Category="Boss")
+	void SetBossJudgment(float InDamageMultiplier, int32 InCooldownTurns);
 
 	UFUNCTION(BlueprintCallable, Category="Visual")
 	void SetVisualAnimSet(UCombatantAnimSet* InAnimSet);

@@ -495,6 +495,30 @@ bool FBattleProgression::IsEncounterUnlocked(
 	return InState.ClearedEncounters.Contains(InEncounters[InEncounterIndex - 1].EncounterId);
 }
 
+bool FBattleProgression::IsCampaignCleared(
+	const FCampaignState& InState,
+	const TArray<FEncounterCampaignSpec>& InEncounters)
+{
+	if (InEncounters.IsEmpty())
+	{
+		return false;
+	}
+	bool bCheckedAny = false;
+	for (const FEncounterCampaignSpec& Enc : InEncounters)
+	{
+		if (Enc.EncounterId.IsNone())
+		{
+			continue;
+		}
+		bCheckedAny = true;
+		if (!InState.ClearedEncounters.Contains(Enc.EncounterId))
+		{
+			return false;
+		}
+	}
+	return bCheckedAny;
+}
+
 void FBattleProgression::ApplyBattleVictory(
 	FCampaignState& InOutState,
 	const TArray<FHeroCampaignSpec>& InSpecs,

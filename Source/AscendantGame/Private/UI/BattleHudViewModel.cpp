@@ -25,12 +25,15 @@ TArray<FBattleStatusRow> FBattleHudViewModel::BuildStatusRows(
 		Row.MP = State.MP;
 		Row.MaxMP = State.Setup.Stats.MaxMP;
 		Row.Spirit = State.Spirit;
-		Row.Element = State.Setup.Element;
+		Row.Element = State.GetActiveElement();
 		Row.ActiveStatuses = State.ActiveStatuses;
 		Row.bAscended = State.IsAscended();
 		Row.bDefending = State.bDefending;
 		Row.bActive = (Index == ActiveIndex);
 		Row.bAlive = State.IsAlive();
+		Row.bIsBoss = State.Setup.IsBoss();
+		Row.BossPhaseNumber = State.BossPhaseIndex + 1;
+		Row.bJudgmentCharged = State.bJudgmentCharged;
 	}
 	return Rows;
 }
@@ -162,4 +165,19 @@ FText FBattleHudViewModel::StatusPlainName(EBattleStatus Status)
 		Raw.LeftChopInline(1);
 	}
 	return FText::FromString(MoveTemp(Raw));
+}
+
+FText FBattleHudViewModel::RomanNumeral(int32 InNumber)
+{
+	switch (InNumber)
+	{
+	case 1:
+		return FText::FromString(TEXT("I"));
+	case 2:
+		return FText::FromString(TEXT("II"));
+	case 3:
+		return FText::FromString(TEXT("III"));
+	default:
+		return FText::AsNumber(InNumber);
+	}
 }

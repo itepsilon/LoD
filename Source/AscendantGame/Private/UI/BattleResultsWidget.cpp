@@ -358,7 +358,8 @@ void UBattleResultsWidget::ShowCampaignVictory(
 {
 	if (TitleLabel)
 	{
-		TitleLabel->SetText(BattleText::Get(TEXT("Victory_Title")));
+		TitleLabel->SetText(BattleText::Get(
+			InSummary.bCampaignCleared ? TEXT("Victory_CampaignClearTitle") : TEXT("Victory_Title")));
 		TitleLabel->SetColorAndOpacity(FSlateColor(BattleUIStyle::PerfectColor()));
 	}
 	if (XPLabel)
@@ -368,6 +369,10 @@ void UBattleResultsWidget::ShowCampaignVictory(
 	}
 
 	TArray<FString> Lines;
+	if (InSummary.bCampaignCleared)
+	{
+		Lines.Add(BattleText::Get(TEXT("Victory_CampaignClearSubtitle")).ToString());
+	}
 	for (const FHeroVictoryDelta& Delta : InSummary.HeroDeltas)
 	{
 		int32 HeroIdx = INDEX_NONE;
@@ -546,6 +551,11 @@ void UBattleResultsWidget::ShowCampaignDefeat(int32 InSelectedButton, bool bInRe
 
 	SelectedActionIndex = FMath::Clamp(InSelectedButton, 0, 1);
 	RefreshActionButtons();
+}
+
+FText UBattleResultsWidget::GetTitleText() const
+{
+	return TitleLabel ? TitleLabel->GetText() : FText::GetEmpty();
 }
 
 FText UBattleResultsWidget::GetDetailsText() const

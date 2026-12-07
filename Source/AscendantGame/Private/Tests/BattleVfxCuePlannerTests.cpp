@@ -561,6 +561,218 @@ void FBattleVfxCuePlannerSpec::Define()
 			TestEqual(TEXT("StatusResisted target is 0"), Bursts[0].TargetCombatant, 0);
 		}
 	});
+
+	It(TEXT("plans phase burst windup aura and party-wide judgment hits using PresentedAlive"), [this]()
+	{
+		// Build a 3-hero vs 1-boss encounter where Sovereign Judgment kills Hero 0 synchronously while Heroes 1 and 2 survive.
+		FBattleSetup Setup = MakeThreeVsThree(7);
+		Setup.Combatants.SetNum(4); // 3 party heroes (0, 1, 2) + 1 boss (3)
+		Setup.Combatants[0].Stats.MaxHP = 15;
+		Setup.Combatants[0].Stats.Defense = 0;
+		Setup.Combatants[0].Stats.Speed = 20;
+		Setup.Combatants[1].Stats.MaxHP = 900;
+		Setup.Combatants[1].Stats.Defense = 10;
+		Setup.Combatants[1].Stats.Speed = 19;
+		Setup.Combatants[2].Stats.MaxHP = 900;
+		Setup.Combatants[2].Stats.Defense = 10;
+		Setup.Combatants[2].Stats.Speed = 18;
+
+		FCombatantSetup& Boss = Setup.Combatants[3];
+		Boss.Stats.MaxHP = 1000;
+		Boss.Stats.Attack = 120;
+		Boss.Stats.Defense = 10;
+		Boss.Stats.Speed = 25;
+		Boss.Element = EBattleElement::Astral;
+		Boss.Behavior = { 0.0f, 0.0f, 0.0f, 0.0f };
+		Boss.BossJudgment.DamageMultiplier = 1.5f;
+		Boss.BossJudgment.CooldownTurns = 2;
+
+		FBossPhaseSpec Phase1;
+		Phase1.MaxHPPercentThreshold = 1.0f;
+		Phase1.Element = EBattleElement::Ember;
+		Phase1.Behavior = { 0.0f, 0.0f, 0.0f, 0.0f };
+		Phase1.JudgmentWeight = 1.0f;
+
+		FBossPhaseSpec Phase2;
+		Phase2.MaxHPPercentThreshold = 0.5f;
+		Phase2.Element = EBattleElement::Eclipse;
+		Phase2.Behavior = { 0.0f, 0.0f, 0.0f, 0.0f };
+		Phase2.JudgmentWeight = 1.0f;
+
+		Boss.BossPhases = { Phase1, Phase2 };
+
+		FBattleSimulation Sim;
+		TestEqual(TEXT("Boss battle starts cleanly"), Sim.Start(Setup), ECommandResult::Ok);
+		const TArray<FBattleEvent> StartEvents = Sim.ConsumeEvents();
+
+		TArray<FBattleVfxCombatantAnchor> Anchors;
+		Anchors.Add(FBattleVfxCombatantAnchor{ FVector(-300.0, -180.0, 0.0), FVector(-300.0, -180.0, 135.0), FLinearColor::White });
+		Anchors.Add(FBattleVfxCombatantAnchor{ FVector(-300.0, 0.0, 0.0), FVector(-300.0, 0.0, 135.0), FLinearColor::White });
+		Anchors.Add(FBattleVfxCombatantAnchor{ FVector(-300.0, 180.0, 0.0), FVector(-300.0, 180.0, 135.0), FLinearColor::White });
+		Anchors.Add(FBattleVfxCombatantAnchor{ FVector(300.0, 0.0, 0.0), FVector(300.0, 0.0, 160.0), FLinearColor::White });
+
+		FBattleVfxCuePlanner Planner;
+		TArray<FBattleVfxSpawnRequest> Bursts;
+		TArray<FBattleAuraChange> AuraChanges;
+
+		// Replay BattleStarted + initial boss turn (windup).
+		bool bSawInitialWindup = false;
+		for (const FBattleEvent& Evt : StartEvents)
+		{
+			Bursts.Reset();
+			AuraChanges.Reset();
+			Planner.PlanForEvent(Evt, Sim, Anchors, Bursts, AuraChanges);
+			if (Evt.Type == EBattleEventType::BossJudgmentWindup)
+			{
+				bSawInitialWindup = true;
+				TestTrue(TEXT("Windup activates EnemyBuffAura on boss"), Planner.IsAuraActive(3, EBattleVfxCue::EnemyBuffAura));
+				if (TestEqual(TEXT("Windup emits 1 aura change"), AuraChanges.Num(), 1))
+				{
+					TestEqual(TEXT("Windup aura is EnemyBuffAura"), AuraChanges[0].AuraCue, EBattleVfxCue::EnemyBuffAura);
+					TestTrue(TEXT("Windup aura is active"), AuraChanges[0].bActive);
+					TestTrue(TEXT("Windup aura tinted to Ember"), AuraChanges[0].Tint.Equals(FBattleVfxCuePlanner::ColorForElement(EBattleElement::Ember), 1e-3f));
+				}
+			}
+		}
+		TestTrue(TEXT("Observed BossJudgmentWindup during start events"), bSawInitialWindup);
+
+		// Verify EnemyBuffEnded during an active windup does NOT prematurely clear the windup aura.
+		AuraChanges.Reset();
+		FBattleEvent BuffEvt;
+		BuffEvt.Type = EBattleEventType::EnemyBuffed;
+		BuffEvt.Source = 3;
+		Planner.PlanForEvent(BuffEvt, Sim, Anchors, Bursts, AuraChanges);
+
+		AuraChanges.Reset();
+		FBattleEvent ReWindupEvt;
+		ReWindupEvt.Type = EBattleEventType::BossJudgmentWindup;
+		ReWindupEvt.Source = 3;
+		ReWindupEvt.Element = EBattleElement::Ember;
+		Planner.PlanForEvent(ReWindupEvt, Sim, Anchors, Bursts, AuraChanges);
+		if (TestEqual(TEXT("Windup while EnemyBuffed still emits tint update"), AuraChanges.Num(), 1))
+		{
+			TestTrue(TEXT("Tint update keeps aura active"), AuraChanges[0].bActive);
+			TestTrue(TEXT("Tint update uses Ember"), AuraChanges[0].Tint.Equals(FBattleVfxCuePlanner::ColorForElement(EBattleElement::Ember), 1e-3f));
+		}
+
+		AuraChanges.Reset();
+		FBattleEvent BuffEndEvt;
+		BuffEndEvt.Type = EBattleEventType::EnemyBuffEnded;
+		BuffEndEvt.Source = 3;
+		Planner.PlanForEvent(BuffEndEvt, Sim, Anchors, Bursts, AuraChanges);
+		TestEqual(TEXT("EnemyBuffEnded during windup emits no aura detachment"), AuraChanges.Num(), 0);
+		TestTrue(TEXT("Windup aura remains active after EnemyBuffEnded"), Planner.IsAuraActive(3, EBattleVfxCue::EnemyBuffAura));
+
+		// BossPhaseShifted detaches windup aura and spawns AscendExplosion (1.25f) at boss focus tinted to Eclipse.
+		Bursts.Reset();
+		AuraChanges.Reset();
+		FBattleEvent PhaseEvt;
+		PhaseEvt.Type = EBattleEventType::BossPhaseShifted;
+		PhaseEvt.Source = 3;
+		PhaseEvt.Target = 3;
+		PhaseEvt.Amount = 2;
+		PhaseEvt.Index = 1;
+		PhaseEvt.Element = EBattleElement::Eclipse;
+		Planner.PlanForEvent(PhaseEvt, Sim, Anchors, Bursts, AuraChanges);
+		TestFalse(TEXT("BossPhaseShifted clears EnemyBuffAura"), Planner.IsAuraActive(3, EBattleVfxCue::EnemyBuffAura));
+		if (TestEqual(TEXT("BossPhaseShifted emits 1 aura deactivation"), AuraChanges.Num(), 1))
+		{
+			TestEqual(TEXT("Deactivated aura is EnemyBuffAura"), AuraChanges[0].AuraCue, EBattleVfxCue::EnemyBuffAura);
+			TestFalse(TEXT("BossPhaseShifted aura change is inactive"), AuraChanges[0].bActive);
+		}
+		if (TestEqual(TEXT("BossPhaseShifted spawns AscendExplosion"), Bursts.Num(), 1))
+		{
+			TestEqual(TEXT("Phase burst cue is AscendExplosion"), Bursts[0].Cue, EBattleVfxCue::AscendExplosion);
+			TestNearlyEqual(TEXT("Phase burst scale 1x25"), Bursts[0].Scale, 1.25f, 1e-4f);
+			TestTrue(TEXT("Phase burst at boss focus"), Bursts[0].Location.Equals(Anchors[3].FocusLocation, 1e-3));
+			TestTrue(TEXT("Phase burst tinted Eclipse"), Bursts[0].Tint.Equals(FBattleVfxCuePlanner::ColorForElement(EBattleElement::Eclipse), 1e-3f));
+		}
+
+		// Re-arm windup on planner to match Sim's live bJudgmentCharged state before heroes defend and trigger BossJudgmentUnleashed.
+		AuraChanges.Reset();
+		Planner.PlanForEvent(ReWindupEvt, Sim, Anchors, Bursts, AuraChanges);
+		TestTrue(TEXT("Windup re-armed before unleash"), Planner.IsAuraActive(3, EBattleVfxCue::EnemyBuffAura));
+
+		// Defend until boss unleashes Judgment, killing Hero 0 synchronously in Sim.
+		TArray<FBattleEvent> UnleashEvents;
+		int32 Guard = 0;
+		bool bSawUnleash = false;
+		while (!bSawUnleash && !Sim.IsOver() && Guard < 10)
+		{
+			TestEqual(TEXT("Hero defends"), Sim.Defend(), ECommandResult::Ok);
+			const TArray<FBattleEvent> TurnEvents = Sim.ConsumeEvents();
+			for (const FBattleEvent& Evt : TurnEvents)
+			{
+				if (Evt.Type == EBattleEventType::BossJudgmentUnleashed)
+				{
+					bSawUnleash = true;
+					UnleashEvents = TurnEvents;
+					break;
+				}
+			}
+			if (!bSawUnleash)
+			{
+				for (const FBattleEvent& Evt : TurnEvents)
+				{
+					Planner.PlanForEvent(Evt, Sim, Anchors, Bursts, AuraChanges);
+				}
+			}
+			++Guard;
+		}
+		TestTrue(TEXT("Boss unleashed Sovereign Judgment"), bSawUnleash);
+		TestFalse(TEXT("Hero 0 is already dead in post-resolution Sim"), Sim.GetCombatant(0).IsAlive());
+
+		// Replaying UnleashEvents must spawn HeavyHit (1.10f) on ALL 3 heroes (including Hero 0!) because PresentedAlive[0] is still true prior to CombatantDefeated.
+		bool bVerifiedUnleash = false;
+		for (const FBattleEvent& Evt : UnleashEvents)
+		{
+			Bursts.Reset();
+			AuraChanges.Reset();
+			Planner.PlanForEvent(Evt, Sim, Anchors, Bursts, AuraChanges);
+			if (Evt.Type == EBattleEventType::BossJudgmentUnleashed)
+			{
+				bVerifiedUnleash = true;
+				TestFalse(TEXT("BossJudgmentUnleashed clears EnemyBuffAura"), Planner.IsAuraActive(3, EBattleVfxCue::EnemyBuffAura));
+				if (TestEqual(TEXT("BossJudgmentUnleashed hits all 3 presented-alive heroes"), Bursts.Num(), 3))
+				{
+					for (int32 HeroIdx = 0; HeroIdx < 3; ++HeroIdx)
+					{
+						TestEqual(TEXT("Judgment cue is HeavyHit"), Bursts[HeroIdx].Cue, EBattleVfxCue::HeavyHit);
+						TestNearlyEqual(TEXT("Judgment scale 1x10"), Bursts[HeroIdx].Scale, 1.10f, 1e-4f);
+						TestEqual(TEXT("Judgment targets living hero"), Bursts[HeroIdx].TargetCombatant, HeroIdx);
+						TestTrue(TEXT("Judgment tint matches Ember"), Bursts[HeroIdx].Tint.Equals(FBattleVfxCuePlanner::ColorForElement(EBattleElement::Ember), 1e-3f));
+					}
+				}
+			}
+		}
+		TestTrue(TEXT("Verified BossJudgmentUnleashed event"), bVerifiedUnleash);
+
+		// Now that CombatantDefeated for Hero 0 has been replayed, a subsequent unleash skips Hero 0 (2 bursts only).
+		Bursts.Reset();
+		AuraChanges.Reset();
+		FBattleEvent FollowupUnleash;
+		FollowupUnleash.Type = EBattleEventType::BossJudgmentUnleashed;
+		FollowupUnleash.Source = 3;
+		FollowupUnleash.Target = INDEX_NONE;
+		FollowupUnleash.Element = EBattleElement::Eclipse;
+		Planner.PlanForEvent(FollowupUnleash, Sim, Anchors, Bursts, AuraChanges);
+		TestEqual(TEXT("Subsequent Judgment skips presented-dead Hero 0"), Bursts.Num(), 2);
+
+		// When EnemyBuffed is still active as windup ends, BossJudgmentUnleashed restores EnemyBuffTint rather than detaching.
+		AuraChanges.Reset();
+		Planner.PlanForEvent(BuffEvt, Sim, Anchors, Bursts, AuraChanges);
+		AuraChanges.Reset();
+		Planner.PlanForEvent(ReWindupEvt, Sim, Anchors, Bursts, AuraChanges);
+		AuraChanges.Reset();
+		Bursts.Reset();
+		Planner.PlanForEvent(FollowupUnleash, Sim, Anchors, Bursts, AuraChanges);
+		TestTrue(TEXT("EnemyBuffAura stays active when EnemyBuffed outlives windup"), Planner.IsAuraActive(3, EBattleVfxCue::EnemyBuffAura));
+		if (TestEqual(TEXT("Windup end with active EnemyBuff emits tint restoration"), AuraChanges.Num(), 1))
+		{
+			TestTrue(TEXT("Restored aura remains active"), AuraChanges[0].bActive);
+			TestTrue(TEXT("Restored aura tint returns to EnemyBuffTint"), AuraChanges[0].Tint.Equals(FLinearColor(0.95f, 0.42f, 0.20f), 1e-3f));
+		}
+	});
 }
 
 #endif

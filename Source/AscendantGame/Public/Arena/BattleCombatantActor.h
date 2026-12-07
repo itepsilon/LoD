@@ -78,6 +78,7 @@ public:
 
 	FLinearColor GetBaseTint() const { return BaseTint; }
 	FLinearColor GetWeaponTint() const { return WeaponTint; }
+	void SetPhaseTintOverride(const FLinearColor& InBodyTint, const FLinearColor& InWeaponTint);
 	void SetAuraEffect(EBattleVfxCue InAuraCue, UNiagaraSystem* InSystem, const FLinearColor& InTint);
 	void ClearAuraEffect(EBattleVfxCue InAuraCue);
 	void ClearAllAuraEffects();

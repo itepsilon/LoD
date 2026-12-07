@@ -32,6 +32,9 @@
  *  Revived              Source = user, Target = revived combatant, Amount = HP restored
  *  Ascended             Source = hero, Amount = Ascended turns granted
  *  AscensionEnded       Source = hero
+ *  BossPhaseShifted     Source = boss, Target = boss, Amount = 1-based phase number, Index = 0-based phase index, Element = new active element
+ *  BossJudgmentWindup   Source = boss, Target = INDEX_NONE, Element = active element
+ *  BossJudgmentUnleashed Source = boss, Target = INDEX_NONE, Element = active element
  *  CombatantDefeated    Source = attacker, Target = defeated combatant
  *  Victory              Amount = total XP
  *  Defeat               -
@@ -65,6 +68,9 @@ enum class EBattleEventType : uint8
 	Revived,
 	Ascended,
 	AscensionEnded,
+	BossPhaseShifted,
+	BossJudgmentWindup,
+	BossJudgmentUnleashed,
 	CombatantDefeated,
 	Victory,
 	Defeat

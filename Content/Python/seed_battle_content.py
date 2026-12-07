@@ -1281,6 +1281,17 @@ def main() -> None:
         unreal.BattleElementType.ECLIPSE,
         unreal.BattleStatusType.BURN,
     )
+    sanctum_sovereign = seed_enemy(
+        "DA_Enemy_SanctumSovereign",
+        "SanctumSovereign",
+        "Sanctum Sovereign",
+        (2400, 74, 26, 13),
+        (0.45, 0.35, 0.20, 0.25),
+        900,
+        make_visual(unreal.GreyboxShape.HUMANOID, (0.92, 0.78, 0.34), 1.28),
+        unreal.BattleElementType.ASTRAL,
+        unreal.BattleStatusType.SUNDER,
+    )
 
     ascend_seqs = seed_ascend_sequences()
     arena_mats = seed_arena_materials()
@@ -1346,12 +1357,26 @@ def main() -> None:
     eclipse_wisp.set_visual_anim_set(anim_sets["Wisp"])
     save_asset_checked(eclipse_wisp, "/Game/Battle/Enemies/DA_Enemy_EclipseWisp")
 
+    sanctum_sovereign.set_visual_anim_set(anim_sets["Humanoid"])
+    sanctum_sovereign.set_visual_weapon(
+        weapons["SM_Weapon_Broadblade"],
+        weapon_socket,
+        weapon_transform,
+        unreal.LinearColor(r=0.98, g=0.82, b=0.34, a=1.0),
+    )
+    sanctum_sovereign.clear_boss_phases()
+    sanctum_sovereign.add_boss_phase(1.00, unreal.BattleElementType.ASTRAL,  0.45, 0.35, 0.20, 0.00, 0.25, unreal.BattleStatusType.SUNDER, 0,  0)
+    sanctum_sovereign.add_boss_phase(0.65, unreal.BattleElementType.EMBER,   0.25, 0.35, 0.10, 0.30, 0.35, unreal.BattleStatusType.BURN,   6,  2)
+    sanctum_sovereign.add_boss_phase(0.30, unreal.BattleElementType.ECLIPSE, 0.15, 0.35, 0.10, 0.40, 0.45, unreal.BattleStatusType.SUNDER, 12, 4)
+    sanctum_sovereign.set_boss_judgment(1.45, 2)
+    save_asset_checked(sanctum_sovereign, "/Game/Battle/Enemies/DA_Enemy_SanctumSovereign")
+
     # Audio, Niagara VFX & Juice Theme
     waves = seed_audio_waves()
     vfx = seed_vfx_systems()
     juice_theme = seed_juice_theme(waves, vfx, ascend_seqs["LS_Ascend_Default"])
 
-    # Escalating Sanctum Encounters (200 XP / 320 XP / 520 XP)
+    # Escalating Sanctum Encounters (200 XP / 320 XP / 520 XP / 900 XP Boss Finale)
     encounter = seed_encounter(
         "DA_Encounter_Prologue",
         [rhen, iselle, brannoc],
@@ -1370,6 +1395,13 @@ def main() -> None:
         "DA_Encounter_AstralVanguard",
         [rhen, iselle, brannoc],
         [obsidian_juggernaut, astral_archon, eclipse_wisp],
+        juice_theme,
+        arena_theme,
+    )
+    encounter_sovereign = seed_encounter(
+        "DA_Encounter_SanctumSovereign",
+        [rhen, iselle, brannoc],
+        [sanctum_sovereign],
         juice_theme,
         arena_theme,
     )
@@ -1424,7 +1456,7 @@ def main() -> None:
         40,
     )
 
-    # Equipment & Relics (13 total)
+    # Equipment & Relics (14 total)
     iron_broadblade = seed_gear(
         "DA_Gear_IronBroadblade", "IronBroadblade", "Iron Broadblade",
         "Balanced Sanctum vanguard steel issued to sworn bladebearers.",
@@ -1500,6 +1532,12 @@ def main() -> None:
         unreal.BattleGearSlotType.ARMOR, "", (80, 0, 12, 0, 15),
         ward_element=unreal.BattleElementType.ASTRAL,
     )
+    astral_crown = seed_gear(
+        "DA_Gear_AstralCrown", "AstralCrown", "Astral Crown",
+        "Sovereign diadem woven from astral light, elevating every strike and spell.",
+        unreal.BattleGearSlotType.RELIC, "", (50, 6, 6, 2, 20),
+        spirit_gain_bonus=0.25, spell_power_bonus=0.25,
+    )
 
     # Campaign Definition (DA_Campaign_Sanctum)
     campaign = load_or_create_data_asset(
@@ -1521,7 +1559,7 @@ def main() -> None:
         iron_broadblade, zephyr_foil, quarry_maul, wayfarer_brigandine,
         vanguard_crest, cinderward_talisman, ironwill_anklet, stoneward_hauberk,
         sunforged_broadblade, aethergrace_lance, starweaver_charm,
-        monolith_warhammer, astral_aegis_plate,
+        monolith_warhammer, astral_aegis_plate, astral_crown,
     ):
         campaign.add_gear(gear)
 
@@ -1563,9 +1601,18 @@ def main() -> None:
         [sanctum_mist, starwell_elixir],
         [1, 1],
     )
+    campaign.add_encounter_entry(
+        unreal.Name("SanctumSovereign"),
+        unreal.Text("Sanctum Sovereign"),
+        5,
+        encounter_sovereign,
+        [starwell_elixir, dawnspark_balm, moondew_phial],
+        [2, 1, 1],
+    )
     campaign.set_encounter_first_clear_gear(0, [cinderward_talisman, ironwill_anklet])
     campaign.set_encounter_first_clear_gear(1, [sunforged_broadblade, aethergrace_lance])
     campaign.set_encounter_first_clear_gear(2, [monolith_warhammer, astral_aegis_plate])
+    campaign.set_encounter_first_clear_gear(3, [astral_crown])
     save_asset_checked(campaign, "/Game/Battle/Campaign/DA_Campaign_Sanctum")
 
     seed_arena_map()
