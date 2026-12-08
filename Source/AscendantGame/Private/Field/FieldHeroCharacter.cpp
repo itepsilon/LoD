@@ -182,7 +182,7 @@ void AFieldHeroCharacter::InitializeHeroVisuals()
 	FName WeaponSocket(TEXT("weapon_r"));
 	FTransform WeaponRelXf = FTransform::Identity;
 
-	LoadedHeroDef = FieldActorHelpers::ResolveAssetQuietly<UCombatantDefinition>(TEXT("/Game/Battle/Heroes/DA_Hero_Rhen.DA_Hero_Rhen"));
+	LoadedHeroDef = FieldActorHelpers::ResolveAssetQuietly<UCombatantDefinition>(TEXT("/Game/Battle/Heroes/DA_Hero_Dart.DA_Hero_Dart"));
 	if (LoadedHeroDef)
 	{
 		BodyTint = LoadedHeroDef->Visual.Tint;
@@ -231,7 +231,15 @@ void AFieldHeroCharacter::InitializeHeroVisuals()
 			PreloadedClips);
 		bUsingSkeletalAnim = (ActiveAnimInstance != nullptr);
 
-		FieldActorHelpers::PopulateMeshMaterialSlots(this, MeshComp, BaseMat, BodyTint, CharacterMaterials);
+		bUseAuthoredMeshMaterials = (LoadedHeroDef != nullptr && LoadedHeroDef->Visual.bUseAuthoredMeshMaterials);
+		if (bUseAuthoredMeshMaterials)
+		{
+			FieldActorHelpers::PopulateAuthoredMeshMaterialSlots(this, MeshComp, BaseMat, CharacterMaterials);
+		}
+		else
+		{
+			FieldActorHelpers::PopulateMeshMaterialSlots(this, MeshComp, BaseMat, BodyTint, CharacterMaterials);
+		}
 
 		if (bUsingSkeletalAnim)
 		{
@@ -260,6 +268,7 @@ void AFieldHeroCharacter::InitializeHeroVisuals()
 	else
 	{
 		bUsingSkeletalAnim = false;
+		bUseAuthoredMeshMaterials = false;
 		if (MeshComp)
 		{
 			MeshComp->SetVisibility(false);

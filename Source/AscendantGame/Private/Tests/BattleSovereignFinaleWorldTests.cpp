@@ -172,8 +172,8 @@ namespace
 		using namespace AscendantTestFixtures;
 
 		UBattleEncounterDefinition* BossEnc = MakeTransientEncounter(2, 1, 77);
-		BossEnc->Party[0]->CombatantId = TEXT("Rhen");
-		BossEnc->Party[0]->DisplayName = FText::FromString(TEXT("Rhen"));
+		BossEnc->Party[0]->CombatantId = TEXT("Dart");
+		BossEnc->Party[0]->DisplayName = FText::FromString(TEXT("Dart"));
 		BossEnc->Party[0]->MaxHP = 2000;
 		BossEnc->Party[0]->MaxMP = 80;
 		BossEnc->Party[0]->Attack = 65;

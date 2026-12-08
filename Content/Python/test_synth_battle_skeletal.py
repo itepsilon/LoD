@@ -177,6 +177,7 @@ class TestSynthBattleSkeletal(unittest.TestCase):
             paths = synth_battle_skeletal.generate_all(tmpdir)
             expected_keys = {
                 "Humanoid",
+                "Dart",
                 "Brute",
                 "Wisp",
                 "SM_Weapon_Broadblade",
@@ -191,10 +192,12 @@ class TestSynthBattleSkeletal(unittest.TestCase):
 
             expected_anim_counts = {
                 "Humanoid": len(synth_battle_skeletal.HUMANOID_CUES),
+                "Dart": len(synth_battle_skeletal.HUMANOID_CUES),
                 "Brute": len(synth_battle_skeletal.BRUTE_CUES),
                 "Wisp": len(synth_battle_skeletal.WISP_CUES),
             }
             self.assertEqual(expected_anim_counts["Humanoid"], 19)
+            self.assertEqual(expected_anim_counts["Dart"], 19)
             self.assertEqual(expected_anim_counts["Brute"], 11)
             self.assertEqual(expected_anim_counts["Wisp"], 10)
 
@@ -220,25 +223,36 @@ class TestSynthBattleSkeletal(unittest.TestCase):
                     self.assertAlmostEqual(mat[10], 1.0, places=5)
                     self.assertAlmostEqual(mat[15], 1.0, places=5)
 
-                # Verify normalized vertex weights, valid indices, and outward CCW normals
-                prim = gltf["meshes"][0]["primitives"][0]
-                positions = read_accessor(gltf, blob, prim["attributes"]["POSITION"])
-                normals = read_accessor(gltf, blob, prim["attributes"]["NORMAL"])
-                weights = read_accessor(gltf, blob, prim["attributes"]["WEIGHTS_0"])
-                indices = read_accessor(gltf, blob, prim["indices"])
-                self.assertGreater(len(positions), 100)
-                self.assertEqual(len(indices) % 3, 0)
-                for w in weights:
-                    self.assertAlmostEqual(sum(w), 1.0, places=4)
-                for t in range(0, len(indices), 3):
-                    p0, p1, p2 = positions[indices[t]], positions[indices[t + 1]], positions[indices[t + 2]]
-                    e1 = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
-                    e2 = (p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2])
-                    cx = e1[1] * e2[2] - e1[2] * e2[1]
-                    cy = e1[2] * e2[0] - e1[0] * e2[2]
-                    cz = e1[0] * e2[1] - e1[1] * e2[0]
-                    n = normals[indices[t]]
-                    self.assertGreater(cx * n[0] + cy * n[1] + cz * n[2], 0.0, f"{archetype} triangle {t // 3} inverted")
+                # Verify normalized vertex weights, valid indices, and outward CCW normals across all primitives
+                primitives = gltf["meshes"][0]["primitives"]
+                self.assertGreaterEqual(len(primitives), 1)
+                total_positions = 0
+                for prim_idx, prim in enumerate(primitives):
+                    positions = read_accessor(gltf, blob, prim["attributes"]["POSITION"])
+                    normals = read_accessor(gltf, blob, prim["attributes"]["NORMAL"])
+                    weights = read_accessor(gltf, blob, prim["attributes"]["WEIGHTS_0"])
+                    indices = read_accessor(gltf, blob, prim["indices"])
+                    self.assertGreater(len(positions), 12, f"{archetype} prim {prim_idx} too sparse")
+                    total_positions += len(positions)
+                    self.assertEqual(len(indices) % 3, 0)
+                    for w in weights:
+                        self.assertAlmostEqual(sum(w), 1.0, places=4)
+                    for t in range(0, len(indices), 3):
+                        i0, i1, i2 = indices[t], indices[t + 1], indices[t + 2]
+                        p0, p1, p2 = positions[i0], positions[i1], positions[i2]
+                        e1 = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
+                        e2 = (p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2])
+                        cx = e1[1] * e2[2] - e1[2] * e2[1]
+                        cy = e1[2] * e2[0] - e1[0] * e2[2]
+                        cz = e1[0] * e2[1] - e1[1] * e2[0]
+                        for corner_idx, v_idx in enumerate((i0, i1, i2)):
+                            n = normals[v_idx]
+                            self.assertGreater(
+                                cx * n[0] + cy * n[1] + cz * n[2],
+                                0.0,
+                                f"{archetype} prim {prim_idx} triangle {t // 3} corner {corner_idx} inverted",
+                            )
+                self.assertGreater(total_positions, 100)
 
                 # Verify animation clips and unit quaternions
                 anims = gltf["animations"]
@@ -282,7 +296,6 @@ class TestSynthBattleSkeletal(unittest.TestCase):
     def test_ue_forward_kinematics_directions_and_floor_clearance(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             paths = synth_battle_skeletal.generate_all(tmpdir)
-            humanoid_gltf, humanoid_blob = parse_glb(paths["Humanoid"])
 
             strike_checks = [
                 ("SlashA", 0.45),
@@ -293,50 +306,52 @@ class TestSynthBattleSkeletal(unittest.TestCase):
                 ("EnemyHeavyAttack", 0.48),
                 ("CounterAttack", 0.45),
             ]
-            for cue, norm_t in strike_checks:
-                pose = evaluate_glb_pose_ue(humanoid_gltf, humanoid_blob, f"Anim_{cue}", norm_t)
-                hand_pos = pose["hand_r"][0]
-                wr_pos, wr_rot = pose["weapon_r"]
-                blade_off = ue_quat_rotate_vec(wr_rot, (0.0, 0.0, 80.0))
-                blade_tip = (wr_pos[0] + blade_off[0], wr_pos[1] + blade_off[1], wr_pos[2] + blade_off[2])
-                self.assertGreater(hand_pos[1], 20.0, f"{cue}@{norm_t} hand_r not forward: {hand_pos}")
-                self.assertGreater(blade_tip[1], 45.0, f"{cue}@{norm_t} blade tip not forward: {blade_tip}")
+            for archetype in ("Humanoid", "Dart"):
+                rig_gltf, rig_blob = parse_glb(paths[archetype])
+                for cue, norm_t in strike_checks:
+                    pose = evaluate_glb_pose_ue(rig_gltf, rig_blob, f"Anim_{cue}", norm_t)
+                    hand_pos = pose["hand_r"][0]
+                    wr_pos, wr_rot = pose["weapon_r"]
+                    blade_off = ue_quat_rotate_vec(wr_rot, (0.0, 0.0, 80.0))
+                    blade_tip = (wr_pos[0] + blade_off[0], wr_pos[1] + blade_off[1], wr_pos[2] + blade_off[2])
+                    self.assertGreater(hand_pos[1], 20.0, f"{archetype} {cue}@{norm_t} hand_r not forward: {hand_pos}")
+                    self.assertGreater(blade_tip[1], 45.0, f"{archetype} {cue}@{norm_t} blade tip not forward: {blade_tip}")
 
-            defend_pose = evaluate_glb_pose_ue(humanoid_gltf, humanoid_blob, "Anim_DefendLoop", 0.50)
-            defend_hand = defend_pose["hand_r"][0]
-            defend_wr_pos, defend_wr_rot = defend_pose["weapon_r"]
-            defend_tip_off = ue_quat_rotate_vec(defend_wr_rot, (0.0, 0.0, 80.0))
-            defend_tip = (
-                defend_wr_pos[0] + defend_tip_off[0],
-                defend_wr_pos[1] + defend_tip_off[1],
-                defend_wr_pos[2] + defend_tip_off[2],
-            )
-            self.assertGreater(defend_hand[1], 15.0, f"DefendLoop hand_r not forward: {defend_hand}")
-            self.assertGreater(defend_tip[1], 15.0, f"DefendLoop blade tip not forward: {defend_tip}")
-            for side in ("l", "r"):
-                calf_pos = defend_pose[f"calf_{side}"][0]
-                foot_pos = defend_pose[f"foot_{side}"][0]
-                self.assertGreaterEqual(calf_pos[1], foot_pos[1], f"DefendLoop {side} knee not forward of foot")
-                self.assertLess(foot_pos[2], calf_pos[2], f"DefendLoop {side} foot not below knee")
-
-            for u in (0.0, 0.25, 0.50, 0.75):
-                run_pose = evaluate_glb_pose_ue(humanoid_gltf, humanoid_blob, "Anim_RunForward", u)
-                self.assertGreater(
-                    run_pose["head"][0][1],
-                    run_pose["pelvis"][0][1],
-                    f"RunForward@{u} torso not leaning forward",
+                defend_pose = evaluate_glb_pose_ue(rig_gltf, rig_blob, "Anim_DefendLoop", 0.50)
+                defend_hand = defend_pose["hand_r"][0]
+                defend_wr_pos, defend_wr_rot = defend_pose["weapon_r"]
+                defend_tip_off = ue_quat_rotate_vec(defend_wr_rot, (0.0, 0.0, 80.0))
+                defend_tip = (
+                    defend_wr_pos[0] + defend_tip_off[0],
+                    defend_wr_pos[1] + defend_tip_off[1],
+                    defend_wr_pos[2] + defend_tip_off[2],
                 )
+                self.assertGreater(defend_hand[1], 15.0, f"{archetype} DefendLoop hand_r not forward: {defend_hand}")
+                self.assertGreater(defend_tip[1], 15.0, f"{archetype} DefendLoop blade tip not forward: {defend_tip}")
                 for side in ("l", "r"):
-                    calf_pos = run_pose[f"calf_{side}"][0]
-                    foot_pos = run_pose[f"foot_{side}"][0]
-                    self.assertLessEqual(
-                        foot_pos[1],
-                        calf_pos[1] + 12.0,
-                        f"RunForward@{u} {side} shin bent forward",
-                    )
-                    self.assertLess(foot_pos[2], calf_pos[2], f"RunForward@{u} {side} foot above knee")
+                    calf_pos = defend_pose[f"calf_{side}"][0]
+                    foot_pos = defend_pose[f"foot_{side}"][0]
+                    self.assertGreaterEqual(calf_pos[1], foot_pos[1], f"{archetype} DefendLoop {side} knee not forward of foot")
+                    self.assertLess(foot_pos[2], calf_pos[2], f"{archetype} DefendLoop {side} foot not below knee")
 
-            for archetype in ("Humanoid", "Brute", "Wisp"):
+                for u in (0.0, 0.25, 0.50, 0.75):
+                    run_pose = evaluate_glb_pose_ue(rig_gltf, rig_blob, "Anim_RunForward", u)
+                    self.assertGreater(
+                        run_pose["head"][0][1],
+                        run_pose["pelvis"][0][1],
+                        f"{archetype} RunForward@{u} torso not leaning forward",
+                    )
+                    for side in ("l", "r"):
+                        calf_pos = run_pose[f"calf_{side}"][0]
+                        foot_pos = run_pose[f"foot_{side}"][0]
+                        self.assertLessEqual(
+                            foot_pos[1],
+                            calf_pos[1] + 12.0,
+                            f"{archetype} RunForward@{u} {side} shin bent forward",
+                        )
+                        self.assertLess(foot_pos[2], calf_pos[2], f"{archetype} RunForward@{u} {side} foot above knee")
+
+            for archetype in ("Humanoid", "Dart", "Brute", "Wisp"):
                 gltf, blob = parse_glb(paths[archetype])
                 for cue, norm_t in (("HitLight", 0.30), ("HitHeavy", 0.35)):
                     hit_pose = evaluate_glb_pose_ue(gltf, blob, f"Anim_{cue}", norm_t)
@@ -369,6 +384,53 @@ class TestSynthBattleSkeletal(unittest.TestCase):
             for key in paths_a:
                 with open(paths_a[key], "rb") as fa, open(paths_b[key], "rb") as fb:
                     self.assertEqual(fa.read(), fb.read(), f"Non-deterministic GLB bytes for {key}")
+
+    def test_dart_turnaround_six_slots_and_asymmetry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            paths = synth_battle_skeletal.generate_all(tmpdir)
+            gltf, blob = parse_glb(paths["Dart"])
+
+            expected_slots = list(synth_battle_skeletal.DART_MATERIAL_SLOTS)
+            self.assertEqual(len(expected_slots), 6)
+            mat_names = [m["name"] for m in gltf["materials"]]
+            self.assertEqual(mat_names, expected_slots)
+
+            primitives = gltf["meshes"][0]["primitives"]
+            self.assertEqual(len(primitives), 6)
+            self.assertEqual([p["material"] for p in primitives], list(range(6)))
+
+            total_tris = 0
+            slot_positions_ue: dict[str, list[tuple[float, float, float]]] = {}
+            for slot_idx, prim in enumerate(primitives):
+                positions_gltf = read_accessor(gltf, blob, prim["attributes"]["POSITION"])
+                indices = read_accessor(gltf, blob, prim["indices"])
+                self.assertGreater(len(positions_gltf), 12, f"Slot {expected_slots[slot_idx]} too sparse")
+                self.assertGreater(len(indices), 12, f"Slot {expected_slots[slot_idx]} missing triangles")
+                total_tris += len(indices) // 3
+                slot_positions_ue[expected_slots[slot_idx]] = [ue_convert_vec3(p) for p in positions_gltf]
+
+            self.assertGreaterEqual(total_tris, 1800, f"Expected polished Dart mesh >= 1800 tris, got {total_tris}")
+
+            # Ground contact floor clearance across all slots
+            min_z = min(v[2] for verts in slot_positions_ue.values() for v in verts)
+            self.assertGreaterEqual(min_z, -0.05)
+            self.assertLessEqual(min_z, 1.0)
+
+            # Spiky blonde hair extends above head crown; red headband tails trail behind (-Y)
+            max_hair_z = max(v[2] for v in slot_positions_ue["Slot_1_HairBlonde"])
+            self.assertGreater(max_hair_z, 184.0, f"Expected tall spiky hair > 184 cm, got {max_hair_z}")
+            min_headband_y = min(v[1] for v in slot_positions_ue["Slot_2_HeadbandRed"])
+            self.assertLess(min_headband_y, -14.0, f"Expected trailing headband tails Y < -14 cm, got {min_headband_y}")
+
+            # Signature turnaround asymmetry:
+            # Left shoulder/arm (+X > 20 cm, Z 100..160 cm) has CrimsonArmor (3-tier pauldron + vambrace)
+            # Right shoulder/arm (-X < -20 cm, Z 100..155 cm) has bare muscular Skin and ZERO CrimsonArmor
+            left_arm_armor = [v for v in slot_positions_ue["Slot_0_CrimsonArmor"] if v[0] > 20.0 and 95.0 <= v[2] <= 162.0]
+            right_arm_armor = [v for v in slot_positions_ue["Slot_0_CrimsonArmor"] if v[0] < -20.0 and 95.0 <= v[2] <= 162.0]
+            right_arm_skin = [v for v in slot_positions_ue["Slot_3_Skin"] if v[0] < -20.0 and 100.0 <= v[2] <= 155.0]
+            self.assertGreater(len(left_arm_armor), 40, "Expected left arm 3-tier pauldron and vambrace in CrimsonArmor")
+            self.assertEqual(len(right_arm_armor), 0, "Right arm must stay unarmored (no right pauldron/vambrace)")
+            self.assertGreater(len(right_arm_skin), 40, "Expected bare muscular right arm in Skin slot")
 
 
 if __name__ == "__main__":

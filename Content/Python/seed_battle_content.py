@@ -610,6 +610,77 @@ def seed_arena_materials() -> dict[str, unreal.Material]:
     }
 
 
+def seed_character_pbr_material(
+    package_path: str,
+    asset_name: str,
+    base_rgb: tuple[float, float, float],
+    metallic_val: float,
+    roughness_val: float,
+) -> unreal.Material:
+    mat = load_or_create_material(package_path, asset_name)
+    mel = unreal.MaterialEditingLibrary
+    mel.delete_all_material_expressions(mat)
+    mel.set_base_material_usage(mat, unreal.MaterialUsage.MATUSAGE_SKELETAL_MESH, True)
+    mel.set_base_material_usage(mat, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES, True)
+
+    base_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter.static_class(), -620, -200)
+    base_col.set_editor_property("parameter_name", unreal.Name("BaseColor"))
+    base_col.set_editor_property("default_value", unreal.LinearColor(r=base_rgb[0], g=base_rgb[1], b=base_rgb[2], a=1.0))
+
+    white_col = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector.static_class(), -620, -40)
+    white_col.set_editor_property("constant", unreal.LinearColor(r=1.0, g=1.0, b=1.0, a=1.0))
+
+    flash_alpha = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter.static_class(), -620, 100)
+    flash_alpha.set_editor_property("parameter_name", unreal.Name("HitFlashAlpha"))
+    flash_alpha.set_editor_property("default_value", 0.0)
+
+    base_lerp = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate.static_class(), -280, -120)
+    mel.connect_material_expressions(base_col, "RGB", base_lerp, "A")
+    mel.connect_material_expressions(white_col, "", base_lerp, "B")
+    mel.connect_material_expressions(flash_alpha, "", base_lerp, "Alpha")
+    mel.connect_material_property(base_lerp, "", unreal.MaterialProperty.MP_BASE_COLOR)
+
+    metal = mel.create_material_expression(mat, unreal.MaterialExpressionConstant.static_class(), -360, 120)
+    metal.set_editor_property("r", metallic_val)
+    mel.connect_material_property(metal, "", unreal.MaterialProperty.MP_METALLIC)
+
+    rough = mel.create_material_expression(mat, unreal.MaterialExpressionConstant.static_class(), -360, 220)
+    rough.set_editor_property("r", roughness_val)
+    mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+
+    em_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter.static_class(), -620, 320)
+    em_col.set_editor_property("parameter_name", unreal.Name("EmissiveColor"))
+    em_col.set_editor_property("default_value", unreal.LinearColor(r=0.0, g=0.0, b=0.0, a=1.0))
+
+    em_str = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter.static_class(), -620, 480)
+    em_str.set_editor_property("parameter_name", unreal.Name("EmissiveStrength"))
+    em_str.set_editor_property("default_value", 0.0)
+
+    em_mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply.static_class(), -280, 380)
+    mel.connect_material_expressions(em_col, "RGB", em_mul, "A")
+    mel.connect_material_expressions(em_str, "", em_mul, "B")
+    mel.connect_material_property(em_mul, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+    errs = list(mel.recompile_material(mat))
+    if errs:
+        raise RuntimeError(f"{asset_name} compile errors: {errs}")
+    save_asset_checked(mat, f"{package_path}/{asset_name}")
+    return mat
+
+
+def seed_dart_materials() -> list[unreal.Material]:
+    pkg = "/Game/Characters/Dart/Materials"
+    recipes = [
+        ("M_Dart_CrimsonArmor", (0.62, 0.11, 0.10), 0.72, 0.30),
+        ("M_Dart_HairBlonde",   (0.82, 0.63, 0.38), 0.05, 0.44),
+        ("M_Dart_HeadbandRed",  (0.58, 0.10, 0.11), 0.00, 0.74),
+        ("M_Dart_Skin",         (0.84, 0.62, 0.50), 0.00, 0.54),
+        ("M_Dart_DarkCloth",    (0.11, 0.12, 0.16), 0.02, 0.84),
+        ("M_Dart_BrownLeather", (0.26, 0.15, 0.09), 0.08, 0.56),
+    ]
+    return [seed_character_pbr_material(pkg, name, rgb, metal, rough) for name, rgb, metal, rough in recipes]
+
+
 def sha256_file(file_path: str) -> str:
     h = hashlib.sha256()
     with open(file_path, "rb") as f:
@@ -621,6 +692,7 @@ def sha256_file(file_path: str) -> str:
 def make_interchange_import_params(
     use_source_name: bool,
     build_nanite: bool = False,
+    import_materials: bool = False,
 ) -> tuple[unreal.ImportAssetParameters, unreal.InterchangeGenericAssetsPipeline]:
     pipeline = unreal.InterchangeGenericAssetsPipeline()
     pipeline.set_editor_property("use_source_name_for_asset", use_source_name)
@@ -629,7 +701,7 @@ def make_interchange_import_params(
     mesh_pipeline.set_editor_property("build_nanite", build_nanite)
     mesh_pipeline.set_editor_property("collision", False)
     mat_pipeline = pipeline.get_editor_property("material_pipeline")
-    mat_pipeline.set_editor_property("import_materials", False)
+    mat_pipeline.set_editor_property("import_materials", import_materials)
 
     params = unreal.ImportAssetParameters()
     params.set_editor_property("is_automated", True)
@@ -638,22 +710,68 @@ def make_interchange_import_params(
     return params, pipeline
 
 
-def assign_greybox_to_skeletal_mesh(skel_mesh: unreal.SkeletalMesh, greybox_mat: unreal.Material) -> None:
+def assign_materials_to_skeletal_mesh(
+    skel_mesh: unreal.SkeletalMesh,
+    slot_materials: list[unreal.Material],
+    expected_slot_names: tuple[str, ...] = (),
+) -> None:
     mats = list(skel_mesh.get_editor_property("materials"))
-    if not mats:
-        slot = unreal.SkeletalMaterial()
-        slot.set_editor_property("material_interface", greybox_mat)
-        slot.set_editor_property("material_slot_name", unreal.Name("Greybox"))
-        mats = [slot]
+    if len(slot_materials) == 1:
+        if not mats:
+            slot = unreal.SkeletalMaterial()
+            slot.set_editor_property("material_interface", slot_materials[0])
+            slot.set_editor_property("material_slot_name", unreal.Name("Greybox"))
+            mats = [slot]
+        else:
+            for slot in mats:
+                slot.set_editor_property("material_interface", slot_materials[0])
     else:
-        for slot in mats:
-            slot.set_editor_property("material_interface", greybox_mat)
+        if len(mats) != len(slot_materials):
+            raise RuntimeError(
+                f"{skel_mesh.get_name()} imported {len(mats)} material slots, expected {len(slot_materials)}"
+            )
+        if expected_slot_names and len(expected_slot_names) != len(slot_materials):
+            raise RuntimeError(
+                f"{skel_mesh.get_name()} expected_slot_names count {len(expected_slot_names)} "
+                f"does not match slot_materials count {len(slot_materials)}"
+            )
+        slot_name_to_mat = {
+            slot_name: mat for slot_name, mat in zip(expected_slot_names, slot_materials)
+        }
+        assigned_summary = []
+        assigned_mat_paths: set[str] = set()
+        for idx, slot in enumerate(mats):
+            raw_name = str(slot.get_editor_property("material_slot_name"))
+            imported_name = str(slot.get_editor_property("imported_material_slot_name"))
+            matched_mat = None
+            for candidate_name in (raw_name, imported_name):
+                if candidate_name in slot_name_to_mat:
+                    matched_mat = slot_name_to_mat[candidate_name]
+                    break
+                for expected_name, mat in slot_name_to_mat.items():
+                    if expected_name in candidate_name:
+                        matched_mat = mat
+                        break
+                if matched_mat is not None:
+                    break
+            if matched_mat is None:
+                matched_mat = slot_materials[idx]
+            slot.set_editor_property("material_interface", matched_mat)
+            assigned_mat_paths.add(matched_mat.get_path_name())
+            assigned_summary.append(f"[{idx}] {raw_name} ({imported_name}) -> {matched_mat.get_name()}")
+        if len(assigned_mat_paths) != len(slot_materials):
+            raise RuntimeError(
+                f"{skel_mesh.get_name()} assigned {len(assigned_mat_paths)} distinct materials, "
+                f"expected {len(slot_materials)}: {'; '.join(assigned_summary)}"
+            )
+        unreal.log(f"{skel_mesh.get_name()} material slot mapping: " + "; ".join(assigned_summary))
+
     skel_mesh.set_editor_property("materials", mats)
     save_asset_checked(skel_mesh, skel_mesh.get_path_name())
 
 
 def collect_character_assets(dest_dir: str, expected_mesh_name: str, expected_cues: list[str]) -> tuple[unreal.SkeletalMesh | None, dict[str, unreal.AnimSequence]]:
-    asset_paths = ASSET_SUBSYSTEM.list_assets(dest_dir, recursive=True, include_folder=False)
+    asset_paths = ASSET_SUBSYSTEM.list_assets(dest_dir, recursive=False, include_folder=False)
     found_mesh: unreal.SkeletalMesh | None = None
     found_anims: dict[str, unreal.AnimSequence] = {}
     for asset_path in asset_paths:
@@ -669,43 +787,81 @@ def collect_character_assets(dest_dir: str, expected_mesh_name: str, expected_cu
     return found_mesh, found_anims
 
 
+def _delete_top_level_assets(dest_dir: str) -> None:
+    if not ASSET_SUBSYSTEM.does_directory_exist(dest_dir):
+        return
+    for asset_path in ASSET_SUBSYSTEM.list_assets(dest_dir, recursive=False, include_folder=False):
+        ASSET_SUBSYSTEM.delete_asset(asset_path)
+
+
+def _delete_top_level_materials(dest_dir: str) -> None:
+    if not ASSET_SUBSYSTEM.does_directory_exist(dest_dir):
+        return
+    for asset_path in ASSET_SUBSYSTEM.list_assets(dest_dir, recursive=False, include_folder=False):
+        obj = ASSET_SUBSYSTEM.load_asset(asset_path)
+        if isinstance(obj, unreal.MaterialInterface):
+            ASSET_SUBSYSTEM.delete_asset(asset_path)
+
+
 def import_character_pack(
     archetype: str,
     glb_path: str,
     expected_cues: list[str],
-    greybox_mat: unreal.Material,
+    slot_materials: list[unreal.Material],
+    expected_slot_names: tuple[str, ...] = (),
 ) -> tuple[unreal.SkeletalMesh, dict[str, unreal.AnimSequence]]:
     dest_dir = f"/Game/Characters/{archetype}"
     expected_mesh_name = f"SKM_{archetype}"
     stamp_path = f"{glb_path}.sha256"
     digest = sha256_file(glb_path)
+    slot_names = ",".join(m.get_name() for m in slot_materials)
+    stamp_value = f"{digest}:{slot_names}"
 
     cached_ok = False
     if os.path.isfile(stamp_path):
         with open(stamp_path, "r", encoding="utf-8") as f:
-            if f.read().strip() == digest:
+            if f.read().strip() == stamp_value:
                 cached_mesh, cached_anims = collect_character_assets(dest_dir, expected_mesh_name, expected_cues)
                 if cached_mesh is not None and cached_mesh.get_name() == expected_mesh_name and len(cached_anims) == len(expected_cues):
                     cached_ok = True
                     return cached_mesh, cached_anims
 
     if not cached_ok and ASSET_SUBSYSTEM.does_directory_exist(dest_dir):
-        ASSET_SUBSYSTEM.delete_directory(dest_dir)
+        _delete_top_level_assets(dest_dir)
 
     manager = unreal.InterchangeManager.get_interchange_manager_scripted()
     source_data = unreal.InterchangeManager.create_source_data(glb_path)
-    params, _keep_pipeline_alive = make_interchange_import_params(use_source_name=False)
+    params, _keep_pipeline_alive = make_interchange_import_params(use_source_name=False, import_materials=False)
     imported_objects = manager.import_asset(dest_dir, source_data, params)
     if not imported_objects:
         raise RuntimeError(f"Interchange failed importing character {glb_path} into {dest_dir}")
 
-    for obj in imported_objects:
-        if obj is not None:
-            save_asset_checked(obj, obj.get_path_name())
-
     skel_mesh, anims = collect_character_assets(dest_dir, expected_mesh_name, expected_cues)
     if skel_mesh is None:
         raise RuntimeError(f"No SkeletalMesh imported for {archetype} in {dest_dir}")
+
+    # Fallback: if Interchange with import_materials=False collapses multi-slot SkeletalMesh materials,
+    # re-import with import_materials=True so all skeletal material slots are preserved, then remove temp materials.
+    imported_temp_materials = False
+    if len(slot_materials) > 1 and len(list(skel_mesh.get_editor_property("materials"))) < len(slot_materials):
+        unreal.log(
+            f"{archetype} import_materials=False produced "
+            f"{len(list(skel_mesh.get_editor_property('materials')))} slots (< {len(slot_materials)}); "
+            f"re-importing with import_materials=True"
+        )
+        _delete_top_level_assets(dest_dir)
+        params, _keep_pipeline_alive = make_interchange_import_params(use_source_name=False, import_materials=True)
+        imported_objects = manager.import_asset(dest_dir, source_data, params)
+        if not imported_objects:
+            raise RuntimeError(f"Interchange failed re-importing multi-slot character {glb_path} into {dest_dir}")
+        imported_temp_materials = True
+        skel_mesh, anims = collect_character_assets(dest_dir, expected_mesh_name, expected_cues)
+        if skel_mesh is None:
+            raise RuntimeError(f"No SkeletalMesh re-imported for {archetype} in {dest_dir}")
+
+    for obj in imported_objects:
+        if obj is not None and not isinstance(obj, unreal.MaterialInterface):
+            save_asset_checked(obj, obj.get_path_name())
 
     desired_mesh_path = f"{dest_dir}/{expected_mesh_name}"
     if skel_mesh.get_name() != expected_mesh_name:
@@ -714,13 +870,16 @@ def import_character_pack(
             raise RuntimeError(f"Failed renaming {current_path} -> {desired_mesh_path}")
         skel_mesh = ASSET_SUBSYSTEM.load_asset(desired_mesh_path)
 
-    assign_greybox_to_skeletal_mesh(skel_mesh, greybox_mat)
+    assign_materials_to_skeletal_mesh(skel_mesh, slot_materials, expected_slot_names)
+    if imported_temp_materials:
+        _delete_top_level_materials(dest_dir)
+
     missing = [c for c in expected_cues if c not in anims]
     if missing:
         raise RuntimeError(f"Missing imported clips for {archetype}: {missing}")
 
     with open(stamp_path, "w", encoding="utf-8") as f:
-        f.write(digest)
+        f.write(stamp_value)
     return skel_mesh, anims
 
 
@@ -761,18 +920,20 @@ def import_weapon_mesh(weapon_name: str, glb_path: str, greybox_mat: unreal.Mate
 
 def seed_anim_sets_and_weapons(
     greybox_mat: unreal.Material,
+    dart_materials: list[unreal.Material],
 ) -> tuple[dict[str, unreal.CombatantAnimSet], dict[str, unreal.StaticMesh]]:
     seed_dir = os.path.join(unreal.Paths.project_intermediate_dir(), "SkeletalSeed")
     glb_paths = synth_battle_skeletal.generate_all(seed_dir)
 
-    archetype_cues = [
-        ("Humanoid", synth_battle_skeletal.HUMANOID_CUES),
-        ("Brute", synth_battle_skeletal.BRUTE_CUES),
-        ("Wisp", synth_battle_skeletal.WISP_CUES),
+    archetype_specs: list[tuple[str, list[str], list[unreal.Material], tuple[str, ...]]] = [
+        ("Humanoid", synth_battle_skeletal.HUMANOID_CUES, [greybox_mat], ()),
+        ("Dart", synth_battle_skeletal.HUMANOID_CUES, dart_materials, synth_battle_skeletal.DART_MATERIAL_SLOTS),
+        ("Brute", synth_battle_skeletal.BRUTE_CUES, [greybox_mat], ()),
+        ("Wisp", synth_battle_skeletal.WISP_CUES, [greybox_mat], ()),
     ]
     anim_sets: dict[str, unreal.CombatantAnimSet] = {}
-    for archetype, cues in archetype_cues:
-        skel_mesh, clips = import_character_pack(archetype, glb_paths[archetype], cues, greybox_mat)
+    for archetype, cues, slot_mats, slot_names in archetype_specs:
+        skel_mesh, clips = import_character_pack(archetype, glb_paths[archetype], cues, slot_mats, slot_names)
         anim_set = load_or_create_data_asset(
             "/Game/Battle/AnimSets",
             f"DA_AnimSet_{archetype}",
@@ -926,7 +1087,7 @@ def seed_ascend_sequences() -> dict[str, unreal.LevelSequence]:
     pkg = "/Game/Cinematics"
     specs = [
         ("LS_Ascend_Default", unreal.BattleAscendCameraProfile.DEFAULT),
-        ("LS_Ascend_Rhen", unreal.BattleAscendCameraProfile.RHEN),
+        ("LS_Ascend_Dart", unreal.BattleAscendCameraProfile.DART),
         ("LS_Ascend_Iselle", unreal.BattleAscendCameraProfile.ISELLE),
         ("LS_Ascend_Brannoc", unreal.BattleAscendCameraProfile.BRANNOC),
     ]
@@ -976,9 +1137,10 @@ def seed_field_map() -> None:
 
 def main() -> None:
     greybox_mat = seed_greybox_material()
-    anim_sets, weapons = seed_anim_sets_and_weapons(greybox_mat)
+    dart_materials = seed_dart_materials()
+    anim_sets, weapons = seed_anim_sets_and_weapons(greybox_mat, dart_materials)
 
-    # Rhen Chain Strikes (3, 4, 5 beats)
+    # Dart Chain Strikes (3, 4, 5 beats)
     ember_rush = seed_chain_strike(
         "DA_Chain_EmberRush",
         "EmberRush",
@@ -1163,11 +1325,11 @@ def main() -> None:
         2,
     )
 
-    # Heroes: Rhen (warm red, Ember), Iselle (teal, Gale), Brannoc (ochre, Stone)
-    rhen = seed_hero(
-        "DA_Hero_Rhen",
-        "Rhen",
-        "Rhen",
+    # Heroes: Dart (6-slot Lumen PBR, Ember), Iselle (teal, Gale), Brannoc (ochre, Stone)
+    dart = seed_hero(
+        "DA_Hero_Dart",
+        "Dart",
+        "Dart",
         (420, 46, 18, 11),
         [ember_rush, twin_fang, skyfall_edge],
         make_dial(1.2, [(0.20, 0.30), (0.65, 0.75)], 5, 0.85),
@@ -1300,15 +1462,16 @@ def main() -> None:
 
     weapon_socket = unreal.Name("weapon_r")
     weapon_transform = unreal.Transform()
-    rhen.set_visual_anim_set(anim_sets["Humanoid"])
-    rhen.set_visual_weapon(
+    dart.set_visual_anim_set(anim_sets["Dart"])
+    dart.set_visual_use_authored_mesh_materials(True)
+    dart.set_visual_weapon(
         weapons["SM_Weapon_Broadblade"],
         weapon_socket,
         weapon_transform,
         unreal.LinearColor(r=0.86, g=0.88, b=0.94, a=1.0),
     )
-    rhen.set_ascend_sequence_override(ascend_seqs["LS_Ascend_Rhen"])
-    save_asset_checked(rhen, "/Game/Battle/Heroes/DA_Hero_Rhen")
+    dart.set_ascend_sequence_override(ascend_seqs["LS_Ascend_Dart"])
+    save_asset_checked(dart, "/Game/Battle/Heroes/DA_Hero_Dart")
 
     iselle.set_visual_anim_set(anim_sets["Humanoid"])
     iselle.set_visual_weapon(
@@ -1379,28 +1542,28 @@ def main() -> None:
     # Escalating Sanctum Encounters (200 XP / 320 XP / 520 XP / 900 XP Boss Finale)
     encounter = seed_encounter(
         "DA_Encounter_Prologue",
-        [rhen, iselle, brannoc],
+        [dart, iselle, brannoc],
         [husk_sentry, ironhide_brute, mirror_wisp],
         juice_theme,
         arena_theme,
     )
     encounter_wardens = seed_encounter(
         "DA_Encounter_SanctumWardens",
-        [rhen, iselle, brannoc],
+        [dart, iselle, brannoc],
         [ashen_halberdier, obsidian_juggernaut, ashen_halberdier],
         juice_theme,
         arena_theme,
     )
     encounter_vanguard = seed_encounter(
         "DA_Encounter_AstralVanguard",
-        [rhen, iselle, brannoc],
+        [dart, iselle, brannoc],
         [obsidian_juggernaut, astral_archon, eclipse_wisp],
         juice_theme,
         arena_theme,
     )
     encounter_sovereign = seed_encounter(
         "DA_Encounter_SanctumSovereign",
-        [rhen, iselle, brannoc],
+        [dart, iselle, brannoc],
         [sanctum_sovereign],
         juice_theme,
         arena_theme,
@@ -1460,7 +1623,7 @@ def main() -> None:
     iron_broadblade = seed_gear(
         "DA_Gear_IronBroadblade", "IronBroadblade", "Iron Broadblade",
         "Balanced Sanctum vanguard steel issued to sworn bladebearers.",
-        unreal.BattleGearSlotType.WEAPON, "Rhen",
+        unreal.BattleGearSlotType.WEAPON, "Dart",
     )
     zephyr_foil = seed_gear(
         "DA_Gear_ZephyrFoil", "ZephyrFoil", "Zephyr Foil",
@@ -1505,7 +1668,7 @@ def main() -> None:
     sunforged_broadblade = seed_gear(
         "DA_Gear_SunforgedBroadblade", "SunforgedBroadblade", "Sunforged Broadblade",
         "Solar-tempered greatsword that surges with golden heat on every beat.",
-        unreal.BattleGearSlotType.WEAPON, "Rhen", (40, 14, 0, 0, 0),
+        unreal.BattleGearSlotType.WEAPON, "Dart", (40, 14, 0, 0, 0),
         spirit_gain_bonus=0.10, weapon_tint=(1.00, 0.72, 0.22),
     )
     aethergrace_lance = seed_gear(
@@ -1565,7 +1728,7 @@ def main() -> None:
 
     campaign.add_starting_gear(vanguard_crest, 1)
 
-    campaign.add_hero_entry(rhen, [ember_rush, twin_fang, skyfall_edge], [1, 2, 4])
+    campaign.add_hero_entry(dart, [ember_rush, twin_fang, skyfall_edge], [1, 2, 4])
     campaign.add_hero_entry(iselle, [needle_dance, gale_thread, aether_spiral], [1, 2, 4])
     campaign.add_hero_entry(brannoc, [anvil_drop, quarry_breaker, titan_sunder], [1, 2, 4])
 
@@ -1614,6 +1777,15 @@ def main() -> None:
     campaign.set_encounter_first_clear_gear(2, [monolith_warhammer, astral_aegis_plate])
     campaign.set_encounter_first_clear_gear(3, [astral_crown])
     save_asset_checked(campaign, "/Game/Battle/Campaign/DA_Campaign_Sanctum")
+
+    # Retire legacy Rhen assets now that DA_Hero_Dart, LS_Ascend_Dart, encounters, and campaign are saved.
+    for retired_path in (
+        "/Game/Battle/Heroes/DA_Hero_Rhen",
+        "/Game/Cinematics/LS_Ascend_Rhen",
+    ):
+        if ASSET_SUBSYSTEM.does_asset_exist(retired_path):
+            if not ASSET_SUBSYSTEM.delete_asset(retired_path):
+                raise RuntimeError(f"Failed deleting retired asset {retired_path}")
 
     seed_arena_map()
     seed_field_map()

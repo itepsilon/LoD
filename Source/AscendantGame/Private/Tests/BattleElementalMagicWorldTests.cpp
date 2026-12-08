@@ -168,8 +168,8 @@ void FBattleElementalMagicWorldSpec::Define()
 		}
 
 		UBattleEncounterDefinition* Enc = AscendantTestFixtures::MakeTransientEncounter(2, 1, 13);
-		Enc->Party[0]->CombatantId = TEXT("Rhen");
-		Enc->Party[0]->DisplayName = FText::FromString(TEXT("Rhen"));
+		Enc->Party[0]->CombatantId = TEXT("Dart");
+		Enc->Party[0]->DisplayName = FText::FromString(TEXT("Dart"));
 		Enc->Party[0]->MaxMP = 60;
 		Enc->Party[0]->Speed = 20;
 		Enc->Party[0]->Element = EBattleElementType::Ember;
@@ -242,16 +242,16 @@ void FBattleElementalMagicWorldSpec::Define()
 		TestWorld.Tick(0.05f);
 
 		// Verify mouse strike ignored outside Striking (AwaitingCommand and Options modal)
-		TestEqual(TEXT("AwaitingCommand on Rhen"), Director->GetFlowState(), EBattleFlowState::AwaitingCommand);
+		TestEqual(TEXT("AwaitingCommand on Dart"), Director->GetFlowState(), EBattleFlowState::AwaitingCommand);
 		PC->OnMouseStrike();
 		TestEqual(TEXT("OnMouseStrike ignored while AwaitingCommand"), Director->GetFlowState(), EBattleFlowState::AwaitingCommand);
 
 		UBattleHUDWidget* HUD = PC->GetHUDWidget();
 		if (TestNotNull(TEXT("HUD valid"), HUD))
 		{
-			if (const UBattleCombatantStatusWidget* RhenRow = HUD->GetPartyRowWidget(0))
+			if (const UBattleCombatantStatusWidget* DartRow = HUD->GetPartyRowWidget(0))
 			{
-				TestEqual(TEXT("Rhen starts at 60/60 MP"), RhenRow->GetMPText().ToString(), FString(TEXT("60/60")));
+				TestEqual(TEXT("Dart starts at 60/60 MP"), DartRow->GetMPText().ToString(), FString(TEXT("60/60")));
 			}
 			PC->OnOptions();
 			TestEqual(TEXT("Options modal opened"), HUD->GetOptionsWidget()->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
@@ -262,8 +262,8 @@ void FBattleElementalMagicWorldSpec::Define()
 			TestEqual(TEXT("Options modal closed"), HUD->GetOptionsWidget()->GetVisibility(), ESlateVisibility::Collapsed);
 		}
 
-		// Ascend Rhen via Director, Defend Iselle -> back to Ascended Rhen
-		TestEqual(TEXT("Rhen ascends"), Director->SubmitCommand(EBattleCommand::Ascend), ECommandResult::Ok);
+		// Ascend Dart via Director, Defend Iselle -> back to Ascended Dart
+		TestEqual(TEXT("Dart ascends"), Director->SubmitCommand(EBattleCommand::Ascend), ECommandResult::Ok);
 		TestWorld.Tick(0.05f);
 		TestEqual(TEXT("Iselle defends"), Director->SubmitCommand(EBattleCommand::Defend), ECommandResult::Ok);
 		TestWorld.Tick(0.05f);
@@ -282,10 +282,10 @@ void FBattleElementalMagicWorldSpec::Define()
 		// Verify HUD status widgets + popups
 		if (HUD)
 		{
-			if (const UBattleCombatantStatusWidget* RhenRow = HUD->GetPartyRowWidget(0))
+			if (const UBattleCombatantStatusWidget* DartRow = HUD->GetPartyRowWidget(0))
 			{
-				TestEqual(TEXT("Rhen element badge is EMB"), RhenRow->GetElementBadgeText().ToString(), FString(TEXT("EMB")));
-				TestEqual(TEXT("Rhen MP text reflects 40/60"), RhenRow->GetMPText().ToString(), FString(TEXT("40/60")));
+				TestEqual(TEXT("Dart element badge is EMB"), DartRow->GetElementBadgeText().ToString(), FString(TEXT("EMB")));
+				TestEqual(TEXT("Dart MP text reflects 40/60"), DartRow->GetMPText().ToString(), FString(TEXT("40/60")));
 			}
 			if (const UBattleCombatantStatusWidget* EnemyRow = HUD->GetEnemyRowWidget(0))
 			{
@@ -319,15 +319,15 @@ void FBattleElementalMagicWorldSpec::Define()
 			}
 		}
 
-		// Use Moondew Phial on Rhen on Iselle's turn -> MP 40 -> 60 + "+20 MP" popup
-		TestEqual(TEXT("Iselle uses Moondew Phial on Rhen"), Director->SubmitItemCommand(0, 0), ECommandResult::Ok);
+		// Use Moondew Phial on Dart on Iselle's turn -> MP 40 -> 60 + "+20 MP" popup
+		TestEqual(TEXT("Iselle uses Moondew Phial on Dart"), Director->SubmitItemCommand(0, 0), ECommandResult::Ok);
 		TestWorld.Tick(0.05f);
-		TestEqual(TEXT("Rhen MP restored to 60"), Director->GetSimulation().GetCombatant(0).MP, 60);
+		TestEqual(TEXT("Dart MP restored to 60"), Director->GetSimulation().GetCombatant(0).MP, 60);
 		if (HUD)
 		{
-			if (const UBattleCombatantStatusWidget* RhenRow = HUD->GetPartyRowWidget(0))
+			if (const UBattleCombatantStatusWidget* DartRow = HUD->GetPartyRowWidget(0))
 			{
-				TestEqual(TEXT("Rhen HUD MP restored to 60/60"), RhenRow->GetMPText().ToString(), FString(TEXT("60/60")));
+				TestEqual(TEXT("Dart HUD MP restored to 60/60"), DartRow->GetMPText().ToString(), FString(TEXT("60/60")));
 			}
 			if (const UBattlePopupLayerWidget* Popups = HUD->GetPopupLayerWidget())
 			{
@@ -343,10 +343,10 @@ void FBattleElementalMagicWorldSpec::Define()
 			}
 		}
 
-		// Verify OnMouseStrike registers a hit during Chain Strike (Rhen defends -> Iselle non-Ascended Chain Strike)
-		if (TestEqual(TEXT("Back to AwaitingCommand on Rhen"), Director->GetFlowState(), EBattleFlowState::AwaitingCommand))
+		// Verify OnMouseStrike registers a hit during Chain Strike (Dart defends -> Iselle non-Ascended Chain Strike)
+		if (TestEqual(TEXT("Back to AwaitingCommand on Dart"), Director->GetFlowState(), EBattleFlowState::AwaitingCommand))
 		{
-			TestEqual(TEXT("Rhen defends to hand turn to Iselle"), Director->SubmitCommand(EBattleCommand::Defend), ECommandResult::Ok);
+			TestEqual(TEXT("Dart defends to hand turn to Iselle"), Director->SubmitCommand(EBattleCommand::Defend), ECommandResult::Ok);
 			TestWorld.Tick(0.05f);
 			TestEqual(TEXT("Iselle is active for Chain Strike"), Director->GetSimulation().GetActiveCombatant(), 1);
 			TestEqual(TEXT("Iselle starts Chain Strike"), Director->SubmitCommand(EBattleCommand::Attack, 2), ECommandResult::Ok);
@@ -379,22 +379,22 @@ void FBattleElementalMagicWorldSpec::Define()
 		{
 			CampWdg->ShowCamp(CampModel, *Sub);
 			TestEqual(
-				TEXT("Camp PouchRest shows Restore MP target button for Rhen"),
+				TEXT("Camp PouchRest shows Restore MP target button for Dart"),
 				CampWdg->GetSubActionLabelText(0).ToString(),
-				FString(TEXT("Restore Rhen (15/60 MP)")));
+				FString(TEXT("Restore Dart (15/60 MP)")));
 		}
 
 		const FBattleCampAction CampAction = CampModel.Confirm(Sub->GetState(), HeroSpecs, Catalog, EncSpecs);
 		TestEqual(TEXT("Camp confirm produces UseCampItem"), CampAction.Type, EBattleCampActionType::UseCampItem);
 		TestTrue(TEXT("Subsystem UseCampItem restores MP"), Sub->UseCampItem(CampAction.PrimaryIndex, CampAction.SecondaryIndex));
-		TestEqual(TEXT("Rhen Camp MP restored from 15 to 55"), Sub->GetState().Party[0].CurrentMP, 55);
+		TestEqual(TEXT("Dart Camp MP restored from 15 to 55"), Sub->GetState().Party[0].CurrentMP, 55);
 
 		if (CampWdg)
 		{
 			CampModel.SetTab(EBattleCampTab::PartyChains);
 			CampWdg->ShowCamp(CampModel, *Sub);
 			TestTrue(
-				TEXT("Camp PartyChains badge shows Rhen MP 55/60"),
+				TEXT("Camp PartyChains badge shows Dart MP 55/60"),
 				CampWdg->GetRowBadgeText(0).ToString().Contains(TEXT("55/60 MP")));
 			const FString CampDetail = CampWdg->GetDetailText().ToString();
 			TestTrue(TEXT("Camp PartyChains detail shows Ascended Spells header"), CampDetail.Contains(TEXT("Ascended Spells")));
@@ -406,7 +406,7 @@ void FBattleElementalMagicWorldSpec::Define()
 		FVictorySummary MockSummary;
 		MockSummary.EarnedXP = 400;
 		FHeroVictoryDelta& D0 = MockSummary.HeroDeltas.AddDefaulted_GetRef();
-		D0.HeroId = TEXT("Rhen");
+		D0.HeroId = TEXT("Dart");
 		D0.OldLevel = 2;
 		D0.NewLevel = 3;
 		D0.UnlockedSpells.Add(TEXT("SolarTempest"));
@@ -416,7 +416,7 @@ void FBattleElementalMagicWorldSpec::Define()
 			ResultsWdg->ShowCampaignVictory(MockSummary, Campaign, false, 0, false);
 			TestTrue(
 				TEXT("Victory results display Lv 3 spell unlock line"),
-				ResultsWdg->GetDetailsText().ToString().Contains(TEXT("Rhen learned Solar Tempest!")));
+				ResultsWdg->GetDetailsText().ToString().Contains(TEXT("Dart learned Solar Tempest!")));
 		}
 
 		UFieldHUDWidget* FieldHUD = CreateWidget<UFieldHUDWidget>(TestWorld.World, UFieldHUDWidget::StaticClass());
@@ -424,7 +424,7 @@ void FBattleElementalMagicWorldSpec::Define()
 		{
 			FieldHUD->RefreshPartyStrip(*Sub);
 			TestEqual(TEXT("FieldHUD renders 2 party rows"), FieldHUD->GetPartyRowCount(), 2);
-			TestEqual(TEXT("FieldHUD row 0 shows Rhen MP"), FieldHUD->GetPartyMPText(0).ToString(), FString(TEXT("55/60 MP")));
+			TestEqual(TEXT("FieldHUD row 0 shows Dart MP"), FieldHUD->GetPartyMPText(0).ToString(), FString(TEXT("55/60 MP")));
 			TestEqual(TEXT("FieldHUD row 1 shows Iselle MP"), FieldHUD->GetPartyMPText(1).ToString(), FString(TEXT("80/80 MP")));
 		}
 	});

@@ -125,6 +125,35 @@ namespace FieldActorHelpers
 		}
 	}
 
+	inline void PopulateAuthoredMeshMaterialSlots(
+		UObject* InOuter,
+		UMeshComponent* InMeshComp,
+		UMaterialInterface* InFallbackMaterial,
+		TArray<TObjectPtr<UMaterialInstanceDynamic>>& OutMids)
+	{
+		if (!InMeshComp)
+		{
+			return;
+		}
+		InMeshComp->EmptyOverrideMaterials();
+		const int32 NumSlots = FMath::Max(1, InMeshComp->GetNumMaterials());
+		for (int32 SlotIdx = 0; SlotIdx < NumSlots; ++SlotIdx)
+		{
+			UMaterialInterface* SourceMat = InMeshComp->GetMaterial(SlotIdx);
+			if (!SourceMat)
+			{
+				SourceMat = InFallbackMaterial;
+			}
+			if (UMaterialInstanceDynamic* Mid = CreateAndAssignMid(InOuter, InMeshComp, SlotIdx, SourceMat))
+			{
+				Mid->SetScalarParameterValue(TEXT("HitFlashAlpha"), 0.0f);
+				Mid->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor::Black);
+				Mid->SetScalarParameterValue(TEXT("EmissiveStrength"), 0.0f);
+				OutMids.Add(Mid);
+			}
+		}
+	}
+
 	inline FName FindBestWeaponSocket(const USkeletalMeshComponent* InSkelComp, FName InPreferredSocket)
 	{
 		if (!InSkelComp)

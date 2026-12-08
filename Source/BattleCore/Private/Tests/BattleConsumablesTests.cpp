@@ -39,7 +39,7 @@ namespace
 	{
 		FBattleSetup Setup;
 		Setup.Settings.Seed = 11;
-		Setup.Combatants.Add(MakeTestHero(TEXT("Rhen"), 300, 30));
+		Setup.Combatants.Add(MakeTestHero(TEXT("Dart"), 300, 30));
 		Setup.Combatants.Add(MakeTestHero(TEXT("Iselle"), 240, 25));
 		Setup.Combatants.Add(MakeTestEnemy(TEXT("Sentinel"), 600, 4));
 		Setup.ItemCatalog = {
@@ -104,28 +104,28 @@ void FBattleConsumablesSpec::Define()
 		TestEqual(TEXT("Out-of-range slot returns InvalidItem"), Sim.UseItem(9, 0), ECommandResult::InvalidItem);
 		TestEqual(TEXT("SunleafTonic stock unchanged at 2"), Sim.GetInventory()[0].Quantity, 2);
 
-		TestEqual(TEXT("HealHP succeeds on injured Rhen"), Sim.UseItem(0, 0), ECommandResult::Ok);
-		TestEqual(TEXT("Rhen healed to 280 HP"), Sim.GetCombatant(0).HP, 280);
+		TestEqual(TEXT("HealHP succeeds on injured Dart"), Sim.UseItem(0, 0), ECommandResult::Ok);
+		TestEqual(TEXT("Dart healed to 280 HP"), Sim.GetCombatant(0).HP, 280);
 		TestEqual(TEXT("SunleafTonic stock decremented to 1"), Sim.GetInventory()[0].Quantity, 1);
 		const TArray<FBattleEvent> HealEvents = Sim.ConsumeEvents();
 		TestTrue(TEXT("emitted ItemUsed"), HealEvents.ContainsByPredicate([](const FBattleEvent& E) { return E.Type == EBattleEventType::ItemUsed && E.Index == 0; }));
 		TestTrue(TEXT("emitted Healed 180"), HealEvents.ContainsByPredicate([](const FBattleEvent& E) { return E.Type == EBattleEventType::Healed && E.Target == 0 && E.Amount == 180; }));
 		TestEqual(TEXT("Turn advanced to Iselle"), Sim.GetActiveCombatant(), 1);
 
-		TestEqual(TEXT("RestoreSpirit succeeds on Rhen"), Sim.UseItem(1, 0), ECommandResult::Ok);
-		TestEqual(TEXT("Rhen Spirit clamped to 100"), Sim.GetCombatant(0).Spirit, 100);
+		TestEqual(TEXT("RestoreSpirit succeeds on Dart"), Sim.UseItem(1, 0), ECommandResult::Ok);
+		TestEqual(TEXT("Dart Spirit clamped to 100"), Sim.GetCombatant(0).Spirit, 100);
 		TestEqual(TEXT("Depleted CinderDraught slot pruned from inventory"), Sim.GetInventory().Num(), 3);
 		Sim.ConsumeEvents();
 
-		TestEqual(TEXT("PartyHealHP heals injured Rhen to full 300"), Sim.UseItem(2, INDEX_NONE), ECommandResult::Ok);
-		TestEqual(TEXT("Rhen reached 300 MaxHP"), Sim.GetCombatant(0).HP, 300);
+		TestEqual(TEXT("PartyHealHP heals injured Dart to full 300"), Sim.UseItem(2, INDEX_NONE), ECommandResult::Ok);
+		TestEqual(TEXT("Dart reached 300 MaxHP"), Sim.GetCombatant(0).HP, 300);
 	});
 
 	It(TEXT("revives a fallen ally with DawnsparkBalm at 50 percent MaxHP and restores turn timeline eligibility at zero initiative"), [this]()
 	{
 		FBattleSetup KoSetup = MakePartyConsumableSetup();
 		KoSetup.Settings.Seed = 3;
-		KoSetup.Combatants[0] = MakeTestHero(TEXT("Rhen"), 400, 12);
+		KoSetup.Combatants[0] = MakeTestHero(TEXT("Dart"), 400, 12);
 		KoSetup.Combatants[1] = MakeTestHero(TEXT("Iselle"), 20, 40);
 		KoSetup.Combatants[2] = MakeTestEnemy(TEXT("Executioner"), 600, 35);
 		KoSetup.Combatants[2].Stats.Attack = 200;

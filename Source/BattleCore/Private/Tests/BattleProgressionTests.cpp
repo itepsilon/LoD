@@ -7,10 +7,10 @@ namespace
 {
 	TArray<FHeroCampaignSpec> MakeTestHeroSpecs()
 	{
-		FHeroCampaignSpec Rhen;
-		Rhen.HeroId = TEXT("Rhen");
-		Rhen.BaseStats = { 420, 46, 18, 11 };
-		Rhen.Chains = {
+		FHeroCampaignSpec Dart;
+		Dart.HeroId = TEXT("Dart");
+		Dart.BaseStats = { 420, 46, 18, 11 };
+		Dart.Chains = {
 			{ TEXT("EmberRush"), 1 },
 			{ TEXT("TwinFang"), 2 },
 			{ TEXT("SkyfallEdge"), 4 }
@@ -24,7 +24,7 @@ namespace
 			{ TEXT("GaleThread"), 2 },
 			{ TEXT("AetherSpiral"), 4 }
 		};
-		return { Rhen, Iselle };
+		return { Dart, Iselle };
 	}
 
 	TArray<FBattleItemSpec> MakeTestCatalog()
@@ -64,7 +64,7 @@ void FBattleProgressionSpec::Define()
 		FCampaignState State = FBattleProgression::MakeInitialState(Specs, { { TEXT("SunleafTonic"), 4 } });
 
 		TestEqual(TEXT("Party has 2 heroes"), State.Party.Num(), 2);
-		TestEqual(TEXT("Rhen starts equipped with EmberRush"), State.Party[0].EquippedChainId, FName(TEXT("EmberRush")));
+		TestEqual(TEXT("Dart starts equipped with EmberRush"), State.Party[0].EquippedChainId, FName(TEXT("EmberRush")));
 		TestFalse(TEXT("Cannot equip Lv 2 TwinFang at Lv 1"), FBattleProgression::EquipChainStrike(State, Specs, 0, TEXT("TwinFang")));
 
 		State.Party[0].Level = 2;
@@ -84,16 +84,16 @@ void FBattleProgressionSpec::Define()
 		Setup.ItemCatalog = MakeTestCatalog();
 		Setup.Inventory = State.Inventory;
 
-		FCombatantSetup RhenSetup;
-		RhenSetup.Id = TEXT("Rhen");
-		RhenSetup.Side = EBattleSide::Party;
-		RhenSetup.Stats = Specs[0].BaseStats;
-		RhenSetup.ChainStrike.Id = TEXT("EmberRush");
-		RhenSetup.ChainStrike.Beats = { { 0.50, 0.05, 0.12, 5.0f, 35 } };
-		RhenSetup.ChainStrikeCompletions = 9;
-		RhenSetup.AscendedStrike.Zones = { { 0.2f, 0.4f } };
+		FCombatantSetup DartSetup;
+		DartSetup.Id = TEXT("Dart");
+		DartSetup.Side = EBattleSide::Party;
+		DartSetup.Stats = Specs[0].BaseStats;
+		DartSetup.ChainStrike.Id = TEXT("EmberRush");
+		DartSetup.ChainStrike.Beats = { { 0.50, 0.05, 0.12, 5.0f, 35 } };
+		DartSetup.ChainStrikeCompletions = 9;
+		DartSetup.AscendedStrike.Zones = { { 0.2f, 0.4f } };
 
-		FCombatantSetup IselleSetup = RhenSetup;
+		FCombatantSetup IselleSetup = DartSetup;
 		IselleSetup.Id = TEXT("Iselle");
 		IselleSetup.Stats = Specs[1].BaseStats;
 		IselleSetup.InitialHP = 1;
@@ -107,7 +107,7 @@ void FBattleProgressionSpec::Define()
 		EnemySetup.Behavior = { 1.0f, 0.0f, 0.0f, 0.0f };
 		EnemySetup.XPReward = 200;
 
-		Setup.Combatants = { RhenSetup, IselleSetup, EnemySetup };
+		Setup.Combatants = { DartSetup, IselleSetup, EnemySetup };
 
 		FBattleSimulation Sim;
 		TestEqual(TEXT("Sim started"), Sim.Start(Setup), ECommandResult::Ok);
@@ -119,9 +119,9 @@ void FBattleProgressionSpec::Define()
 			Sim.ConsumeEvents();
 		}
 		TestFalse(TEXT("Iselle is KO'd before Victory"), Sim.GetCombatant(1).IsAlive());
-		TestEqual(TEXT("Rhen holds active turn for finishing blow"), Sim.GetActiveCombatant(), 0);
+		TestEqual(TEXT("Dart holds active turn for finishing blow"), Sim.GetActiveCombatant(), 0);
 
-		TestEqual(TEXT("Rhen attacks Warden"), Sim.Attack(2), ECommandResult::Ok);
+		TestEqual(TEXT("Dart attacks Warden"), Sim.Attack(2), ECommandResult::Ok);
 		Sim.AdvanceTime(2.0);
 		Sim.ConsumeEvents();
 		TestEqual(TEXT("Battle reached Victory"), Sim.GetPhase(), EBattlePhase::Victory);
@@ -135,9 +135,9 @@ void FBattleProgressionSpec::Define()
 
 		TestEqual(TEXT("Summary records 200 XP"), Summary.EarnedXP, 200);
 		TestTrue(TEXT("OuterSteps marked cleared"), State.ClearedEncounters.Contains(TEXT("OuterSteps")));
-		TestEqual(TEXT("Rhen leveled to Lv 2"), State.Party[0].Level, 2);
+		TestEqual(TEXT("Dart leveled to Lv 2"), State.Party[0].Level, 2);
 		TestEqual(TEXT("Iselle leveled to Lv 2"), State.Party[1].Level, 2);
-		TestEqual(TEXT("Rhen EmberRush completions persisted at 10"), State.Party[0].ChainCompletions[TEXT("EmberRush")], 10);
+		TestEqual(TEXT("Dart EmberRush completions persisted at 10"), State.Party[0].ChainCompletions[TEXT("EmberRush")], 10);
 		TestEqual(TEXT("Mastery rank for 10 completions is 2"), FBattleProgression::GetMasteryRank(10), 2);
 		if (TestEqual(TEXT("Summary records two hero deltas"), Summary.HeroDeltas.Num(), 2))
 		{
@@ -163,11 +163,11 @@ void FBattleProgressionSpec::Define()
 
 		TestFalse(TEXT("RestoreSpirit disallowed in Camp"), FBattleProgression::UseCampItem(State, Specs, Catalog, 1, 0));
 		TestFalse(TEXT("HealHP disallowed on full-HP Iselle"), FBattleProgression::UseCampItem(State, Specs, Catalog, 0, 1));
-		TestTrue(TEXT("HealHP succeeds on injured Rhen"), FBattleProgression::UseCampItem(State, Specs, Catalog, 0, 0));
-		TestEqual(TEXT("Rhen healed from 100 to 280 in Camp"), State.Party[0].CurrentHP, 280);
+		TestTrue(TEXT("HealHP succeeds on injured Dart"), FBattleProgression::UseCampItem(State, Specs, Catalog, 0, 0));
+		TestEqual(TEXT("Dart healed from 100 to 280 in Camp"), State.Party[0].CurrentHP, 280);
 
 		FBattleProgression::RestAtCamp(State, Specs);
-		TestEqual(TEXT("Camp Rest restores Rhen to 420"), State.Party[0].CurrentHP, 420);
+		TestEqual(TEXT("Camp Rest restores Dart to 420"), State.Party[0].CurrentHP, 420);
 
 		TArray<FEncounterCampaignSpec> Encounters = {
 			{ TEXT("OuterSteps"), 1, {} },
@@ -194,17 +194,17 @@ void FBattleProgressionSpec::Define()
 
 	It(TEXT("scales MaxMP unlocks Lv 3 spells carries MP across Victory restores MP in Camp and sanitizes legacy MP"), [this]()
 	{
-		FHeroCampaignSpec RhenSpec;
-		RhenSpec.HeroId = TEXT("Rhen");
-		RhenSpec.BaseStats = FCombatantStats{ 420, 46, 18, 11, 60 };
-		RhenSpec.Chains = { { TEXT("EmberRush"), 1 }, { TEXT("TwinFang"), 2 } };
-		RhenSpec.Spells = { { TEXT("CinderFlare"), 1 }, { TEXT("SolarTempest"), 3 } };
+		FHeroCampaignSpec DartSpec;
+		DartSpec.HeroId = TEXT("Dart");
+		DartSpec.BaseStats = FCombatantStats{ 420, 46, 18, 11, 60 };
+		DartSpec.Chains = { { TEXT("EmberRush"), 1 }, { TEXT("TwinFang"), 2 } };
+		DartSpec.Spells = { { TEXT("CinderFlare"), 1 }, { TEXT("SolarTempest"), 3 } };
 
 		const FCombatantStats ZeroMPBase{ 100, 10, 10, 10, 0 };
 		TestEqual(TEXT("Zero base MaxMP stays 0 at Lv 5"), FBattleProgression::ComputeScaledStats(ZeroMPBase, 5).MaxMP, 0);
 
-		const FCombatantStats Lv1Stats = FBattleProgression::ComputeScaledStats(RhenSpec.BaseStats, 1);
-		const FCombatantStats Lv3Stats = FBattleProgression::ComputeScaledStats(RhenSpec.BaseStats, 3);
+		const FCombatantStats Lv1Stats = FBattleProgression::ComputeScaledStats(DartSpec.BaseStats, 1);
+		const FCombatantStats Lv3Stats = FBattleProgression::ComputeScaledStats(DartSpec.BaseStats, 3);
 		TestEqual(TEXT("Lv 1 MaxMP is 60"), Lv1Stats.MaxMP, 60);
 		TestEqual(TEXT("Lv 3 MaxMP scales +16% to 70"), Lv3Stats.MaxMP, 70);
 
@@ -212,21 +212,21 @@ void FBattleProgressionSpec::Define()
 			FBattleItemSpec{ TEXT("MoondewPhial"), EBattleItemEffect::RestoreMP, 40 }
 		};
 		FCampaignState State = FBattleProgression::MakeInitialState(
-			{ RhenSpec },
+			{ DartSpec },
 			{ { TEXT("MoondewPhial"), 2 } });
 
 		TestEqual(TEXT("Initial CurrentMP equals Lv 1 MaxMP"), State.Party[0].CurrentMP, 60);
-		TestTrue(TEXT("CinderFlare unlocked at Lv 1"), FBattleProgression::IsSpellUnlocked(RhenSpec, State.Party[0], TEXT("CinderFlare")));
-		TestFalse(TEXT("SolarTempest locked at Lv 1"), FBattleProgression::IsSpellUnlocked(RhenSpec, State.Party[0], TEXT("SolarTempest")));
+		TestTrue(TEXT("CinderFlare unlocked at Lv 1"), FBattleProgression::IsSpellUnlocked(DartSpec, State.Party[0], TEXT("CinderFlare")));
+		TestFalse(TEXT("SolarTempest locked at Lv 1"), FBattleProgression::IsSpellUnlocked(DartSpec, State.Party[0], TEXT("SolarTempest")));
 
 		// Camp RestoreMP rejected at full MP, succeeds when MP spent, clamps to MaxMP
-		TestFalse(TEXT("MoondewPhial rejected at full MP"), FBattleProgression::CanUseCampItem(State, { RhenSpec }, Catalog, 0, 0));
+		TestFalse(TEXT("MoondewPhial rejected at full MP"), FBattleProgression::CanUseCampItem(State, { DartSpec }, Catalog, 0, 0));
 		State.Party[0].CurrentMP = 15;
-		TestTrue(TEXT("MoondewPhial usable at 15/60 MP"), FBattleProgression::CanUseCampItem(State, { RhenSpec }, Catalog, 0, 0));
-		TestTrue(TEXT("UseCampItem MoondewPhial succeeds"), FBattleProgression::UseCampItem(State, { RhenSpec }, Catalog, 0, 0));
+		TestTrue(TEXT("MoondewPhial usable at 15/60 MP"), FBattleProgression::CanUseCampItem(State, { DartSpec }, Catalog, 0, 0));
+		TestTrue(TEXT("UseCampItem MoondewPhial succeeds"), FBattleProgression::UseCampItem(State, { DartSpec }, Catalog, 0, 0));
 		TestEqual(TEXT("MP restored from 15 to 55"), State.Party[0].CurrentMP, 55);
 		TestEqual(TEXT("Pouch quantity decremented to 1"), State.Inventory[0].Quantity, 1);
-		TestTrue(TEXT("UseCampItem second MoondewPhial succeeds at 55/60 MP"), FBattleProgression::UseCampItem(State, { RhenSpec }, Catalog, 0, 0));
+		TestTrue(TEXT("UseCampItem second MoondewPhial succeeds at 55/60 MP"), FBattleProgression::UseCampItem(State, { DartSpec }, Catalog, 0, 0));
 		TestEqual(TEXT("MP clamped to 60 on second MoondewPhial"), State.Party[0].CurrentMP, 60);
 		TestEqual(TEXT("Depleted MoondewPhial slot removed"), State.Inventory.Num(), 0);
 
@@ -240,7 +240,7 @@ void FBattleProgressionSpec::Define()
 		// RestAtCamp restores full HP and full MP
 		State.Party[0].CurrentHP = 100;
 		State.Party[0].CurrentMP = 10;
-		FBattleProgression::RestAtCamp(State, { RhenSpec });
+		FBattleProgression::RestAtCamp(State, { DartSpec });
 		TestEqual(TEXT("RestAtCamp restored full HP"), State.Party[0].CurrentHP, 420);
 		TestEqual(TEXT("RestAtCamp restored full MP"), State.Party[0].CurrentMP, 60);
 
@@ -249,7 +249,7 @@ void FBattleProgressionSpec::Define()
 		BattleSetup.Settings.Seed = 5;
 		BattleSetup.Settings.bAutoStrike = true;
 		FCombatantSetup HeroSetup;
-		HeroSetup.Id = TEXT("Rhen");
+		HeroSetup.Id = TEXT("Dart");
 		HeroSetup.Side = EBattleSide::Party;
 		HeroSetup.Stats = Lv1Stats;
 		HeroSetup.InitialHP = 420;
@@ -275,8 +275,8 @@ void FBattleProgressionSpec::Define()
 		TestEqual(TEXT("Battle won"), Sim.GetPhase(), EBattlePhase::Victory);
 
 		FVictorySummary Summary;
-		FBattleProgression::ApplyBattleVictory(State, { RhenSpec }, Sim, 400, {}, TEXT("OuterSteps"), Summary);
-		TestEqual(TEXT("Rhen reached Lv 3"), State.Party[0].Level, 3);
+		FBattleProgression::ApplyBattleVictory(State, { DartSpec }, Sim, 400, {}, TEXT("OuterSteps"), Summary);
+		TestEqual(TEXT("Dart reached Lv 3"), State.Party[0].Level, 3);
 		TestEqual(TEXT("CurrentMP carried 25 + 10 level-up delta = 35"), State.Party[0].CurrentMP, 35);
 		TestEqual(TEXT("Unlocked 1 spell at Lv 3"), Summary.HeroDeltas[0].UnlockedSpells.Num(), 1);
 		if (Summary.HeroDeltas[0].UnlockedSpells.Num() == 1)
@@ -290,10 +290,10 @@ void FBattleProgressionSpec::Define()
 		IselleSpec.BaseStats = FCombatantStats{ 330, 38, 12, 15, 75 };
 		IselleSpec.Chains = { { TEXT("NeedleDance"), 1 } };
 		IselleSpec.Spells = { { TEXT("GaleBlade"), 1 }, { TEXT("TempestHymn"), 3 } };
-		FCampaignState TwoHeroState = FBattleProgression::MakeInitialState({ RhenSpec, IselleSpec }, {});
+		FCampaignState TwoHeroState = FBattleProgression::MakeInitialState({ DartSpec, IselleSpec }, {});
 		TwoHeroState.Party[1].CurrentMP = 20;
 		FVictorySummary TwoHeroSummary;
-		FBattleProgression::ApplyBattleVictory(TwoHeroState, { RhenSpec, IselleSpec }, Sim, 400, {}, TEXT("OuterSteps"), TwoHeroSummary);
+		FBattleProgression::ApplyBattleVictory(TwoHeroState, { DartSpec, IselleSpec }, Sim, 400, {}, TEXT("OuterSteps"), TwoHeroSummary);
 		const int32 IselleLv1MaxMP = FBattleProgression::ComputeScaledStats(IselleSpec.BaseStats, 1).MaxMP;
 		const int32 IselleLv3MaxMP = FBattleProgression::ComputeScaledStats(IselleSpec.BaseStats, 3).MaxMP;
 		TestEqual(TEXT("Bench hero Iselle kept 20 MP plus level-up MaxMP delta"), TwoHeroState.Party[1].CurrentMP, 20 + (IselleLv3MaxMP - IselleLv1MaxMP));
@@ -301,15 +301,15 @@ void FBattleProgressionSpec::Define()
 
 		// SanitizeLoadedState fills -1 MP to 100% MaxMP, clamps >MaxMP, and initializes missing heroes to Lv 1 MaxMP
 		State.Party[0].CurrentMP = -1;
-		FBattleProgression::SanitizeLoadedState(State, { RhenSpec }, Catalog, { { TEXT("OuterSteps"), 1, {} } });
+		FBattleProgression::SanitizeLoadedState(State, { DartSpec }, Catalog, { { TEXT("OuterSteps"), 1, {} } });
 		TestEqual(TEXT("Negative CurrentMP sanitized to 100% Lv 3 MaxMP"), State.Party[0].CurrentMP, Lv3Stats.MaxMP);
 
 		State.Party[0].CurrentMP = 9999;
-		FBattleProgression::SanitizeLoadedState(State, { RhenSpec }, Catalog, { { TEXT("OuterSteps"), 1, {} } });
+		FBattleProgression::SanitizeLoadedState(State, { DartSpec }, Catalog, { { TEXT("OuterSteps"), 1, {} } });
 		TestEqual(TEXT("Excessive CurrentMP clamped to MaxMP"), State.Party[0].CurrentMP, Lv3Stats.MaxMP);
 
 		FCampaignState MissingHeroState;
-		FBattleProgression::SanitizeLoadedState(MissingHeroState, { RhenSpec }, Catalog, { { TEXT("OuterSteps"), 1, {} } });
+		FBattleProgression::SanitizeLoadedState(MissingHeroState, { DartSpec }, Catalog, { { TEXT("OuterSteps"), 1, {} } });
 		TestEqual(TEXT("Missing hero initialized with Lv 1 MaxMP"), MissingHeroState.Party[0].CurrentMP, Lv1Stats.MaxMP);
 	});
 
@@ -322,13 +322,13 @@ void FBattleProgressionSpec::Define()
 			FBattleGearSpec IronBlade;
 			IronBlade.Id = TEXT("IronBroadblade");
 			IronBlade.Slot = EBattleGearSlot::Weapon;
-			IronBlade.RestrictedHeroId = TEXT("Rhen");
+			IronBlade.RestrictedHeroId = TEXT("Dart");
 			Gear.Add(IronBlade);
 
 			FBattleGearSpec SunBlade;
 			SunBlade.Id = TEXT("SunforgedBroadblade");
 			SunBlade.Slot = EBattleGearSlot::Weapon;
-			SunBlade.RestrictedHeroId = TEXT("Rhen");
+			SunBlade.RestrictedHeroId = TEXT("Dart");
 			SunBlade.StatBonus = { 40, 14, 0, 0, 0 };
 			SunBlade.SpiritGainBonus = 0.10f;
 			Gear.Add(SunBlade);
@@ -372,12 +372,12 @@ void FBattleProgressionSpec::Define()
 
 		auto MakeTwoHeroes = []() -> TArray<FHeroCampaignSpec>
 		{
-			FHeroCampaignSpec Rhen;
-			Rhen.HeroId = TEXT("Rhen");
-			Rhen.BaseStats = { 420, 46, 18, 11, 60 };
-			Rhen.Chains = { { TEXT("EmberRush"), 1 } };
-			Rhen.StarterGear.WeaponId = TEXT("IronBroadblade");
-			Rhen.StarterGear.ArmorId = TEXT("WayfarerBrigandine");
+			FHeroCampaignSpec Dart;
+			Dart.HeroId = TEXT("Dart");
+			Dart.BaseStats = { 420, 46, 18, 11, 60 };
+			Dart.Chains = { { TEXT("EmberRush"), 1 } };
+			Dart.StarterGear.WeaponId = TEXT("IronBroadblade");
+			Dart.StarterGear.ArmorId = TEXT("WayfarerBrigandine");
 
 			FHeroCampaignSpec Iselle;
 			Iselle.HeroId = TEXT("Iselle");
@@ -386,7 +386,7 @@ void FBattleProgressionSpec::Define()
 			Iselle.StarterGear.WeaponId = TEXT("ZephyrFoil");
 			Iselle.StarterGear.ArmorId = TEXT("WayfarerBrigandine");
 
-			return { Rhen, Iselle };
+			return { Dart, Iselle };
 		};
 
 		It(TEXT("tracks Owned minus Equipped stock enforces hero weapon restrictions and supports Relic unequip"), [this, MakeGearCatalog, MakeTwoHeroes]()
@@ -400,7 +400,7 @@ void FBattleProgressionSpec::Define()
 				Gear,
 				{ { TEXT("VanguardCrest"), 1 } });
 
-			TestEqual(TEXT("Rhen starts with IronBroadblade"), State.Party[0].EquippedGear.WeaponId, FName(TEXT("IronBroadblade")));
+			TestEqual(TEXT("Dart starts with IronBroadblade"), State.Party[0].EquippedGear.WeaponId, FName(TEXT("IronBroadblade")));
 			TestEqual(TEXT("Iselle starts with ZephyrFoil"), State.Party[1].EquippedGear.WeaponId, FName(TEXT("ZephyrFoil")));
 			TestEqual(TEXT("Starter armor stock covers both heroes"), FBattleProgression::GetOwnedGearCount(State.Armory, TEXT("WayfarerBrigandine")), 2);
 			TestEqual(TEXT("Starter armor available is 0 while both wear it"), FBattleProgression::GetAvailableGearCount(State, TEXT("WayfarerBrigandine")), 0);
@@ -410,15 +410,15 @@ void FBattleProgressionSpec::Define()
 			// Hero restriction check
 			FBattleProgression::AddGearToArmory(State.Armory, TEXT("SunforgedBroadblade"), 1);
 			TestFalse(
-				TEXT("Iselle cannot equip Rhen broadblade"),
+				TEXT("Iselle cannot equip Dart broadblade"),
 				FBattleProgression::CanEquipGear(State, Heroes, Gear, 1, EBattleGearSlot::Weapon, TEXT("SunforgedBroadblade")));
 			TestTrue(
-				TEXT("Rhen equips SunforgedBroadblade"),
+				TEXT("Dart equips SunforgedBroadblade"),
 				FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Weapon, TEXT("SunforgedBroadblade")));
-			TestEqual(TEXT("Rhen full HP grows from 420 to 460"), State.Party[0].CurrentHP, 460);
+			TestEqual(TEXT("Dart full HP grows from 420 to 460"), State.Party[0].CurrentHP, 460);
 
 			// Shared single-copy Relic lock across party
-			TestTrue(TEXT("Rhen equips VanguardCrest"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Relic, TEXT("VanguardCrest")));
+			TestTrue(TEXT("Dart equips VanguardCrest"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Relic, TEXT("VanguardCrest")));
 			TestEqual(TEXT("VanguardCrest available for Iselle is 0"), FBattleProgression::GetAvailableGearCount(State, TEXT("VanguardCrest"), 1), 0);
 			TestFalse(
 				TEXT("Iselle blocked from equipping VanguardCrest in use"),
@@ -427,14 +427,14 @@ void FBattleProgressionSpec::Define()
 			// Cannot unequip Weapon or Armor; can unequip Relic
 			TestFalse(TEXT("Cannot unequip Weapon"), FBattleProgression::CanEquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Weapon, NAME_None));
 			TestFalse(TEXT("Cannot unequip Armor"), FBattleProgression::CanEquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Armor, NAME_None));
-			TestTrue(TEXT("Rhen unequips Relic"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Relic, NAME_None));
+			TestTrue(TEXT("Dart unequips Relic"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Relic, NAME_None));
 			TestTrue(TEXT("Iselle now equips VanguardCrest"), FBattleProgression::EquipGear(State, Heroes, Gear, 1, EBattleGearSlot::Relic, TEXT("VanguardCrest")));
 
 			// Composable passives & HP/MP clamping when removing bonus HP/MP gear
 			FBattleProgression::AddGearToArmory(State.Armory, TEXT("StonewardHauberk"), 1);
 			FBattleProgression::AddGearToArmory(State.Armory, TEXT("CinderwardTalisman"), 1);
-			TestTrue(TEXT("Rhen equips StonewardHauberk"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Armor, TEXT("StonewardHauberk")));
-			TestTrue(TEXT("Rhen equips CinderwardTalisman"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Relic, TEXT("CinderwardTalisman")));
+			TestTrue(TEXT("Dart equips StonewardHauberk"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Armor, TEXT("StonewardHauberk")));
+			TestTrue(TEXT("Dart equips CinderwardTalisman"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Relic, TEXT("CinderwardTalisman")));
 
 			const FCombatantStats EffStats = FBattleProgression::ComputeEffectiveStats(Heroes[0].BaseStats, 1, State.Party[0].EquippedGear, Gear);
 			TestEqual(TEXT("Effective MaxHP 420+40+50 = 510"), EffStats.MaxHP, 510);
@@ -449,9 +449,9 @@ void FBattleProgressionSpec::Define()
 			TestNearlyEqual(TEXT("SpiritGainMultiplier 1x10"), EffPassives.SpiritGainMultiplier, 1.10f, 1e-4f);
 			TestNearlyEqual(TEXT("SpellPowerMultiplier 1x25"), EffPassives.SpellPowerMultiplier, 1.25f, 1e-4f);
 
-			TestEqual(TEXT("Rhen full MP scaled to 85"), State.Party[0].CurrentMP, 85);
-			TestTrue(TEXT("Rhen unequips CinderwardTalisman"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Relic, NAME_None));
-			TestEqual(TEXT("Rhen MP clamped down to 60"), State.Party[0].CurrentMP, 60);
+			TestEqual(TEXT("Dart full MP scaled to 85"), State.Party[0].CurrentMP, 85);
+			TestTrue(TEXT("Dart unequips CinderwardTalisman"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Relic, NAME_None));
+			TestEqual(TEXT("Dart MP clamped down to 60"), State.Party[0].CurrentMP, 60);
 
 			// Non-full HP/MP behavior: equipping +MaxHP/+MaxMP leaves partial HP/MP unchanged; unequipping clamps only when exceeding new max
 			FCampaignState PartialState = FBattleProgression::MakeInitialState(Heroes, {}, Gear, {});
@@ -499,7 +499,7 @@ void FBattleProgressionSpec::Define()
 			TestTrue(TEXT("Equip SunforgedBroadblade"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Weapon, TEXT("SunforgedBroadblade")));
 			TestTrue(TEXT("Equip StonewardHauberk"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Armor, TEXT("StonewardHauberk")));
 			TestTrue(TEXT("Equip CinderwardTalisman"), FBattleProgression::EquipGear(State, Heroes, Gear, 0, EBattleGearSlot::Relic, TEXT("CinderwardTalisman")));
-			// Geared Lv 1 Rhen MaxHP = 510, MaxMP = 85
+			// Geared Lv 1 Dart MaxHP = 510, MaxMP = 85
 
 			// At baseline full (420 HP / 60 MP), Camp items are usable because geared max is 510 / 85
 			State.Party[0].CurrentHP = 420;
@@ -508,11 +508,11 @@ void FBattleProgressionSpec::Define()
 			TestTrue(TEXT("CanUseCampItem RestoreMP allowed at 60 of 85 geared MaxMP"), FBattleProgression::CanUseCampItem(State, Heroes, ItemCatalog, 1, 0, Gear));
 
 			TestTrue(TEXT("UseCampItem HealHP caps at geared 510 MaxHP"), FBattleProgression::UseCampItem(State, Heroes, ItemCatalog, 0, 0, Gear));
-			TestEqual(TEXT("Rhen HP healed to geared 510"), State.Party[0].CurrentHP, 510);
+			TestEqual(TEXT("Dart HP healed to geared 510"), State.Party[0].CurrentHP, 510);
 			TestFalse(TEXT("CanUseCampItem HealHP rejected at full geared 510"), FBattleProgression::CanUseCampItem(State, Heroes, ItemCatalog, 0, 0, Gear));
 
 			TestTrue(TEXT("UseCampItem RestoreMP caps at geared 85 MaxMP"), FBattleProgression::UseCampItem(State, Heroes, ItemCatalog, 1, 0, Gear));
-			TestEqual(TEXT("Rhen MP restored to geared 85"), State.Party[0].CurrentMP, 85);
+			TestEqual(TEXT("Dart MP restored to geared 85"), State.Party[0].CurrentMP, 85);
 			TestFalse(TEXT("CanUseCampItem RestoreMP rejected at full geared 85"), FBattleProgression::CanUseCampItem(State, Heroes, ItemCatalog, 1, 0, Gear));
 
 			// RestAtCamp restores to geared MaxHP and MaxMP
@@ -529,16 +529,16 @@ void FBattleProgressionSpec::Define()
 				State, Heroes, DummySim, 200, {}, TEXT("OuterSteps"), Summary, Gear, {});
 			if (TestTrue(TEXT("Victory summary includes hero 0 delta"), !Summary.HeroDeltas.IsEmpty()))
 			{
-				const FHeroVictoryDelta& RhenDelta = Summary.HeroDeltas[0];
+				const FHeroVictoryDelta& DartDelta = Summary.HeroDeltas[0];
 				const FCombatantStats ExpectedLv1 = FBattleProgression::ComputeEffectiveStats(Heroes[0].BaseStats, 1, State.Party[0].EquippedGear, Gear);
 				const FCombatantStats ExpectedLv2 = FBattleProgression::ComputeEffectiveStats(Heroes[0].BaseStats, 2, State.Party[0].EquippedGear, Gear);
-				TestEqual(TEXT("Rhen leveled from 1 to 2"), RhenDelta.NewLevel, 2);
-				TestEqual(TEXT("OldStats MaxHP reflects geared Lv 1"), RhenDelta.OldStats.MaxHP, ExpectedLv1.MaxHP);
-				TestEqual(TEXT("OldStats MaxMP reflects geared Lv 1"), RhenDelta.OldStats.MaxMP, ExpectedLv1.MaxMP);
-				TestEqual(TEXT("NewStats MaxHP reflects geared Lv 2"), RhenDelta.NewStats.MaxHP, ExpectedLv2.MaxHP);
-				TestEqual(TEXT("NewStats MaxMP reflects geared Lv 2"), RhenDelta.NewStats.MaxMP, ExpectedLv2.MaxMP);
-				TestEqual(TEXT("NewStats Attack reflects geared Lv 2"), RhenDelta.NewStats.Attack, ExpectedLv2.Attack);
-				TestEqual(TEXT("NewStats Defense reflects geared Lv 2"), RhenDelta.NewStats.Defense, ExpectedLv2.Defense);
+				TestEqual(TEXT("Dart leveled from 1 to 2"), DartDelta.NewLevel, 2);
+				TestEqual(TEXT("OldStats MaxHP reflects geared Lv 1"), DartDelta.OldStats.MaxHP, ExpectedLv1.MaxHP);
+				TestEqual(TEXT("OldStats MaxMP reflects geared Lv 1"), DartDelta.OldStats.MaxMP, ExpectedLv1.MaxMP);
+				TestEqual(TEXT("NewStats MaxHP reflects geared Lv 2"), DartDelta.NewStats.MaxHP, ExpectedLv2.MaxHP);
+				TestEqual(TEXT("NewStats MaxMP reflects geared Lv 2"), DartDelta.NewStats.MaxMP, ExpectedLv2.MaxMP);
+				TestEqual(TEXT("NewStats Attack reflects geared Lv 2"), DartDelta.NewStats.Attack, ExpectedLv2.Attack);
+				TestEqual(TEXT("NewStats Defense reflects geared Lv 2"), DartDelta.NewStats.Defense, ExpectedLv2.Defense);
 			}
 		});
 

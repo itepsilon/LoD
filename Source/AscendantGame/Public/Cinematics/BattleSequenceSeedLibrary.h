@@ -10,7 +10,7 @@ UENUM(BlueprintType)
 enum class EBattleAscendCameraProfile : uint8
 {
 	Default,
-	Rhen,
+	Dart,
 	Iselle,
 	Brannoc
 };

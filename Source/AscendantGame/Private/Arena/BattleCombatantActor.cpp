@@ -137,6 +137,7 @@ void ABattleCombatantActor::ClearLoadedVisualAssets()
 	WeaponMaterials.Reset();
 	ActiveAnimInstance = nullptr;
 	bUsingAnimSet = false;
+	bUseAuthoredMeshMaterials = false;
 	AnimPlanner.Reset();
 }
 
@@ -144,6 +145,7 @@ void ABattleCombatantActor::BuildVisualGeometry(const FCombatantVisualSpec& Visu
 {
 	ClearLoadedVisualAssets();
 	DynamicMaterials.Reset();
+	bUseAuthoredMeshMaterials = Visual.bUseAuthoredMeshMaterials;
 	VisualRoot->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
 	VisualRoot->SetRelativeScale3D(FVector(BaseScale));
 	ShieldMesh->SetVisibility(false);
@@ -199,15 +201,23 @@ void ABattleCombatantActor::BuildVisualGeometry(const FCombatantVisualSpec& Visu
 		LoadedSkeletalMesh = ResolvedSkel;
 		BodyMesh->SetVisibility(false);
 		HeadMesh->SetVisibility(false);
+		SkeletalComp->EmptyOverrideMaterials();
 		SkeletalComp->SetSkeletalMeshAsset(LoadedSkeletalMesh);
 		SkeletalComp->SetVisibility(true);
 
 		const int32 NumSkelSlots = FMath::Max(1, SkeletalComp->GetNumMaterials());
 		for (int32 SlotIdx = 0; SlotIdx < NumSkelSlots; ++SlotIdx)
 		{
-			if (BaseMaterial)
+			UMaterialInterface* SourceMat = bUseAuthoredMeshMaterials
+				? SkeletalComp->GetMaterial(SlotIdx)
+				: BaseMaterial;
+			if (!SourceMat)
 			{
-				if (UMaterialInstanceDynamic* SkelMid = UMaterialInstanceDynamic::Create(BaseMaterial, this))
+				SourceMat = BaseMaterial;
+			}
+			if (SourceMat)
+			{
+				if (UMaterialInstanceDynamic* SkelMid = UMaterialInstanceDynamic::Create(SourceMat, this))
 				{
 					SkeletalComp->SetMaterial(SlotIdx, SkelMid);
 					DynamicMaterials.Add(SkelMid);
@@ -290,6 +300,7 @@ void ABattleCombatantActor::BuildVisualGeometry(const FCombatantVisualSpec& Visu
 		return;
 	}
 
+	bUseAuthoredMeshMaterials = false;
 	SkeletalComp->SetVisibility(false);
 	BodyMesh->SetVisibility(true);
 	HeadMesh->SetVisibility(true);
@@ -383,8 +394,15 @@ void ABattleCombatantActor::RefreshMaterialParameters()
 	{
 		if (Mid)
 		{
-			Mid->SetVectorParameterValue(TEXT("BaseColor"), DisplayColor);
-			Mid->SetVectorParameterValue(TEXT("Color"), DisplayColor);
+			if (bUseAuthoredMeshMaterials)
+			{
+				Mid->SetScalarParameterValue(TEXT("HitFlashAlpha"), bFlashing ? 1.0f : 0.0f);
+			}
+			else
+			{
+				Mid->SetVectorParameterValue(TEXT("BaseColor"), DisplayColor);
+				Mid->SetVectorParameterValue(TEXT("Color"), DisplayColor);
+			}
 			Mid->SetVectorParameterValue(TEXT("EmissiveColor"), EmissiveColor);
 			Mid->SetScalarParameterValue(TEXT("EmissiveStrength"), EmissiveStrength);
 		}
@@ -842,6 +860,14 @@ void ABattleCombatantActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ABattleCombatantActor::SetPhaseTintOverride(const FLinearColor& InBodyTint, const FLinearColor& InWeaponTint)
 {
+	bUseAuthoredMeshMaterials = false;
+	for (UMaterialInstanceDynamic* Mid : DynamicMaterials)
+	{
+		if (Mid)
+		{
+			Mid->SetScalarParameterValue(TEXT("HitFlashAlpha"), 0.0f);
+		}
+	}
 	BaseTint = InBodyTint;
 	WeaponTint = InWeaponTint;
 	RefreshMaterialParameters();

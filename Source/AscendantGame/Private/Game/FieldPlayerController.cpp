@@ -383,7 +383,7 @@ void AFieldPlayerController::SyncFieldHudAndHeroState()
 			if (const UCampaignDefinition* CampaignDef = Sub->GetCampaignDefinition())
 			{
 				FLinearColor DesiredTint(0.86f, 0.88f, 0.94f, 1.0f);
-				FName LeaderHeroId(TEXT("Rhen"));
+				FName LeaderHeroId(TEXT("Dart"));
 				if (!CampaignDef->Heroes.IsEmpty() && CampaignDef->Heroes[0].Hero)
 				{
 					DesiredTint = CampaignDef->Heroes[0].Hero->Visual.WeaponTint;

@@ -152,6 +152,10 @@ struct ASCENDANTGAME_API FCombatantVisualSpec
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
 	FLinearColor WeaponTint = FLinearColor(0.78f, 0.80f, 0.85f);
 
+	/** When true, runtime actors create per-slot MIDs from each skeletal mesh slot's authored material instead of tinting with M_Greybox. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visual")
+	bool bUseAuthoredMeshMaterials = false;
+
 	UCombatantAnimSet* ResolveAnimSet() const;
 	USkeletalMesh* ResolveSkeletalMesh() const;
 	UAnimSequence* ResolveIdleAnimation() const;
@@ -292,6 +296,9 @@ public:
 		FName InSocketName,
 		const FTransform& InRelativeTransform,
 		const FLinearColor& InWeaponTint);
+
+	UFUNCTION(BlueprintCallable, Category="Visual")
+	void SetVisualUseAuthoredMeshMaterials(bool bInUseAuthored);
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;

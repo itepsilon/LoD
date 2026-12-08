@@ -88,7 +88,7 @@ namespace
 	{
 		using namespace AscendantTestFixtures;
 		UBattleEncounterDefinition* Enc0 = MakeTransientEncounter(2, 1, 53);
-		Enc0->Party[0]->CombatantId = TEXT("Rhen");
+		Enc0->Party[0]->CombatantId = TEXT("Dart");
 		Enc0->Party[0]->MaxHP = 420;
 		Enc0->Party[0]->MaxMP = 60;
 		Enc0->Party[1]->CombatantId = TEXT("Iselle");
@@ -101,8 +101,8 @@ namespace
 		Tonic->Effect = EBattleConsumableEffect::HealHP;
 		Tonic->Potency = 180;
 
-		UBattleGearDefinition* IronBlade = MakeTransientGear(TEXT("IronBroadblade"), TEXT("Iron Broadblade"), EBattleGearSlotType::Weapon, TEXT("Rhen"));
-		UBattleGearDefinition* SunBlade = MakeTransientGear(TEXT("SunforgedBroadblade"), TEXT("Sunforged Broadblade"), EBattleGearSlotType::Weapon, TEXT("Rhen"), 40, 14, 0, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.10f, 0.0f);
+		UBattleGearDefinition* IronBlade = MakeTransientGear(TEXT("IronBroadblade"), TEXT("Iron Broadblade"), EBattleGearSlotType::Weapon, TEXT("Dart"));
+		UBattleGearDefinition* SunBlade = MakeTransientGear(TEXT("SunforgedBroadblade"), TEXT("Sunforged Broadblade"), EBattleGearSlotType::Weapon, TEXT("Dart"), 40, 14, 0, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.10f, 0.0f);
 		SunBlade->bOverrideWeaponTint = true;
 		SunBlade->WeaponTint = FLinearColor(1.0f, 0.72f, 0.22f, 1.0f);
 		UBattleGearDefinition* ZephyrFoil = MakeTransientGear(TEXT("ZephyrFoil"), TEXT("Zephyr Foil"), EBattleGearSlotType::Weapon, TEXT("Iselle"));
@@ -156,9 +156,9 @@ void FAscendantSaveV4AndGearSpec::Define()
 			UCampaignDefinition* Campaign = MakeSaveV4TestCampaign();
 			Sub->InitializeWithDefinition(Campaign);
 
-			TestEqual(TEXT("Rhen starts with IronBroadblade"), Sub->GetState().Party[0].EquippedGear.WeaponId, FName(TEXT("IronBroadblade")));
+			TestEqual(TEXT("Dart starts with IronBroadblade"), Sub->GetState().Party[0].EquippedGear.WeaponId, FName(TEXT("IronBroadblade")));
 			TestEqual(TEXT("Starting Armory has 1 VanguardCrest"), FBattleProgression::GetOwnedGearCount(Sub->GetState().Armory, TEXT("VanguardCrest")), 1);
-			TestTrue(TEXT("Rhen equips VanguardCrest"), Sub->EquipHeroGear(0, EBattleGearSlot::Relic, TEXT("VanguardCrest")));
+			TestTrue(TEXT("Dart equips VanguardCrest"), Sub->EquipHeroGear(0, EBattleGearSlot::Relic, TEXT("VanguardCrest")));
 
 			// Reliquary_Colonnade grants StonewardHauberk and Reliquary_Overlook grants StarweaverCharm
 			int32 NeededSlots = 0;
@@ -166,23 +166,23 @@ void FAscendantSaveV4AndGearSpec::Define()
 				TEXT("Reliquary_Colonnade grants StonewardHauberk"),
 				Sub->GrantFieldReliquaryLoot(TEXT("Reliquary_Colonnade"), {}, NeededSlots, { TEXT("StonewardHauberk") }));
 			TestEqual(TEXT("Armory owns StonewardHauberk"), FBattleProgression::GetOwnedGearCount(Sub->GetState().Armory, TEXT("StonewardHauberk")), 1);
-			TestTrue(TEXT("Rhen equips StonewardHauberk"), Sub->EquipHeroGear(0, EBattleGearSlot::Armor, TEXT("StonewardHauberk")));
+			TestTrue(TEXT("Dart equips StonewardHauberk"), Sub->EquipHeroGear(0, EBattleGearSlot::Armor, TEXT("StonewardHauberk")));
 
 			// FBattleSetupBuilder populates effective stats & passives
 			FBattleSetup Setup;
 			TArray<FString> Errors;
 			TestTrue(TEXT("BuildActiveBattleSetup succeeds"), Sub->BuildActiveBattleSetup(FBattleSettings(), Setup, Errors));
-			TestEqual(TEXT("Rhen battle MaxHP includes +50 Stoneward"), Setup.Combatants[0].Stats.MaxHP, 470);
-			TestTrue(TEXT("Rhen battle has Stone ward"), Setup.Combatants[0].Passives.HasElementWard(EBattleElement::Stone));
-			TestNearlyEqual(TEXT("Rhen battle has 1x25 Spirit Surge"), Setup.Combatants[0].Passives.SpiritGainMultiplier, 1.25f, 1e-4f);
+			TestEqual(TEXT("Dart battle MaxHP includes +50 Stoneward"), Setup.Combatants[0].Stats.MaxHP, 470);
+			TestTrue(TEXT("Dart battle has Stone ward"), Setup.Combatants[0].Passives.HasElementWard(EBattleElement::Stone));
+			TestNearlyEqual(TEXT("Dart battle has 1x25 Spirit Surge"), Setup.Combatants[0].Passives.SpiritGainMultiplier, 1.25f, 1e-4f);
 
 			// SaveGame v4 round-trip
 			TestTrue(TEXT("SaveToSlot 0 writes v4"), Sub->SaveToSlot(0));
 			Sub->StartNewCampaign();
-			TestEqual(TEXT("NewCampaign resets Rhen Armor to WayfarerBrigandine"), Sub->GetState().Party[0].EquippedGear.ArmorId, FName(TEXT("WayfarerBrigandine")));
+			TestEqual(TEXT("NewCampaign resets Dart Armor to WayfarerBrigandine"), Sub->GetState().Party[0].EquippedGear.ArmorId, FName(TEXT("WayfarerBrigandine")));
 			TestTrue(TEXT("LoadFromSlot 0 restores v4"), Sub->LoadFromSlot(0));
-			TestEqual(TEXT("Restored Rhen Armor StonewardHauberk"), Sub->GetState().Party[0].EquippedGear.ArmorId, FName(TEXT("StonewardHauberk")));
-			TestEqual(TEXT("Restored Rhen Relic VanguardCrest"), Sub->GetState().Party[0].EquippedGear.RelicId, FName(TEXT("VanguardCrest")));
+			TestEqual(TEXT("Restored Dart Armor StonewardHauberk"), Sub->GetState().Party[0].EquippedGear.ArmorId, FName(TEXT("StonewardHauberk")));
+			TestEqual(TEXT("Restored Dart Relic VanguardCrest"), Sub->GetState().Party[0].EquippedGear.RelicId, FName(TEXT("VanguardCrest")));
 
 			// Synthetic v3 -> v4 migration retroactively grants cleared encounter + opened reliquary gear
 			UAscendantSaveGame* LegacyV3 = Cast<UAscendantSaveGame>(UGameplayStatics::CreateSaveGameObject(UAscendantSaveGame::StaticClass()));
@@ -190,7 +190,7 @@ void FAscendantSaveV4AndGearSpec::Define()
 			LegacyV3->ClearedEncounters = { TEXT("OuterSteps") };
 			LegacyV3->OpenedReliquaries = { TEXT("Reliquary_Colonnade"), TEXT("Reliquary_Overlook") };
 			FAscendantSavedHeroState H0;
-			H0.HeroId = TEXT("Rhen");
+			H0.HeroId = TEXT("Dart");
 			H0.Level = 1;
 			H0.CurrentHP = 400;
 			H0.CurrentMP = 45;
@@ -255,7 +255,7 @@ void FAscendantSaveV4AndGearSpec::Define()
 
 			// Gearless campaign migrating v2/v3 save never injects uncataloged Sanctum gear IDs into Armory
 			UBattleEncounterDefinition* GearlessEnc = AscendantTestFixtures::MakeTransientEncounter(1, 1, 61);
-			GearlessEnc->Party[0]->CombatantId = TEXT("Rhen");
+			GearlessEnc->Party[0]->CombatantId = TEXT("Dart");
 			GearlessEnc->Party[0]->MaxHP = 420;
 			GearlessEnc->Party[0]->MaxMP = 60;
 			UCampaignDefinition* GearlessCampaign = NewObject<UCampaignDefinition>(GetTransientPackage());
@@ -381,6 +381,111 @@ void FAscendantSaveV4AndGearSpec::Define()
 			TestFalse(TEXT("NewCampaign clears bCampaignCleared"), Sub->IsCampaignCleared());
 			TestTrue(TEXT("LoadFromSlot 0 restores Campaign Clear"), Sub->LoadFromSlot(0));
 			TestTrue(TEXT("Restored campaign reports IsCampaignCleared"), Sub->IsCampaignCleared());
+		}
+
+		GI->Shutdown();
+	});
+
+	It(TEXT("migrates legacy Rhen hero save entries to Dart in GetSlotSummary and LoadFromSlot"), [this]()
+	{
+		if (!GEngine)
+		{
+			return;
+		}
+		UGameInstance* GI = NewObject<UGameInstance>(GEngine);
+		GI->Init();
+		UAscendantCampaignSubsystem* Sub = GI->GetSubsystem<UAscendantCampaignSubsystem>();
+		if (!TestNotNull(TEXT("CampaignSubsystem valid"), Sub))
+		{
+			GI->Shutdown();
+			return;
+		}
+
+		const FString Prefix = TEXT("AscendantTest_LegacyRhenToDart_");
+		{
+			FScopedSaveV4SlotCleanup SlotCleanup(Sub, Prefix);
+
+			using namespace AscendantTestFixtures;
+			UBattleEncounterDefinition* Enc0 = MakeTransientEncounter(2, 1, 79);
+			Enc0->Party[0]->CombatantId = TEXT("Dart");
+			Enc0->Party[0]->DisplayName = FText::FromString(TEXT("Dart"));
+			Enc0->Party[0]->MaxHP = 420;
+			Enc0->Party[0]->MaxMP = 60;
+			FChainStrikeDefinition EmberRushCore = MakeThreeBeatChain();
+			EmberRushCore.Id = TEXT("EmberRush");
+			FChainStrikeDefinition TwinFangCore = MakeThreeBeatChain();
+			TwinFangCore.Id = TEXT("TwinFang");
+			UChainStrikeDefinition* EmberRushChain = MakeTransientChain(EmberRushCore);
+			UChainStrikeDefinition* TwinFangChain = MakeTransientChain(TwinFangCore);
+			Enc0->Party[0]->ChainStrikes = { EmberRushChain, TwinFangChain };
+			Enc0->Party[1]->CombatantId = TEXT("Iselle");
+			Enc0->Party[1]->MaxHP = 330;
+			Enc0->Party[1]->MaxMP = 80;
+
+			UBattleGearDefinition* IronBlade = MakeTransientGear(TEXT("IronBroadblade"), TEXT("Iron Broadblade"), EBattleGearSlotType::Weapon, TEXT("Dart"));
+			UBattleGearDefinition* SunBlade = MakeTransientGear(TEXT("SunforgedBroadblade"), TEXT("Sunforged Broadblade"), EBattleGearSlotType::Weapon, TEXT("Dart"), 40, 14, 0, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.10f, 0.0f);
+			UBattleGearDefinition* ZephyrFoil = MakeTransientGear(TEXT("ZephyrFoil"), TEXT("Zephyr Foil"), EBattleGearSlotType::Weapon, TEXT("Iselle"));
+			UBattleGearDefinition* Wayfarer = MakeTransientGear(TEXT("WayfarerBrigandine"), TEXT("Wayfarer Brigandine"), EBattleGearSlotType::Armor);
+
+			UCampaignDefinition* DartCampaign = NewObject<UCampaignDefinition>(GetTransientPackage());
+			for (UBattleGearDefinition* G : { IronBlade, SunBlade, ZephyrFoil, Wayfarer })
+			{
+				DartCampaign->AddGear(G);
+			}
+			DartCampaign->AddHeroEntry(Enc0->Party[0], { EmberRushChain, TwinFangChain }, { 1, 2 });
+			DartCampaign->AddHeroEntry(Enc0->Party[1], { Enc0->Party[1]->ChainStrikes[0] }, { 1 });
+			DartCampaign->SetHeroStarterGear(0, IronBlade, Wayfarer, nullptr);
+			DartCampaign->SetHeroStarterGear(1, ZephyrFoil, Wayfarer, nullptr);
+			DartCampaign->AddEncounterEntry(TEXT("OuterSteps"), FText::FromString(TEXT("Outer Steps")), 1, Enc0, {}, {});
+
+			Sub->InitializeWithDefinition(DartCampaign);
+
+			// Level 4 starts at 650 XP (next level at 1020 XP), so 800 XP is 150 XP into Level 4
+			const int32 SavedLevel4XP = FBattleProgression::XPForLevel(4) + 150;
+			UAscendantSaveGame* LegacyRhenSave = Cast<UAscendantSaveGame>(
+				UGameplayStatics::CreateSaveGameObject(UAscendantSaveGame::StaticClass()));
+			LegacyRhenSave->SaveVersion = UAscendantSaveGame::CurrentSaveVersion;
+			LegacyRhenSave->SavedTimestampUtc = TEXT("2026-12-07T00:00:00Z");
+
+			FAscendantSavedHeroState SavedRhen;
+			SavedRhen.HeroId = TEXT("Rhen");
+			SavedRhen.Level = 4;
+			SavedRhen.XP = SavedLevel4XP;
+			SavedRhen.CurrentHP = 390;
+			SavedRhen.CurrentMP = 55;
+			SavedRhen.EquippedChainId = TEXT("TwinFang");
+			FAscendantSavedChainMastery TwinFangMastery;
+			TwinFangMastery.ChainId = TEXT("TwinFang");
+			TwinFangMastery.Completions = 12;
+			SavedRhen.ChainMastery.Add(TwinFangMastery);
+			SavedRhen.EquippedWeaponId = TEXT("SunforgedBroadblade");
+			SavedRhen.EquippedArmorId = TEXT("WayfarerBrigandine");
+			LegacyRhenSave->Party.Add(SavedRhen);
+
+			FAscendantSavedGearSlot SavedSunBlade;
+			SavedSunBlade.GearId = TEXT("SunforgedBroadblade");
+			SavedSunBlade.Quantity = 1;
+			LegacyRhenSave->Armory.Add(SavedSunBlade);
+
+			TestTrue(TEXT("Saved legacy Rhen v4 slot 0"), UGameplayStatics::SaveGameToSlot(LegacyRhenSave, Prefix + TEXT("0"), 0));
+
+			const FAscendantSaveSlotSummary Summary = Sub->GetSlotSummary(0);
+			TestTrue(TEXT("Legacy Rhen slot 0 summary reports bOccupied"), Summary.bOccupied);
+			TestEqual(TEXT("Legacy Rhen slot 0 summary migrates LeadHeroLevel to 4"), Summary.LeadHeroLevel, 4);
+
+			TestTrue(TEXT("LoadFromSlot 0 migrates legacy Rhen save"), Sub->LoadFromSlot(0));
+			if (TestTrue(TEXT("Loaded party has Dart at index 0"), Sub->GetState().Party.Num() >= 1))
+			{
+				const FHeroProgressState& DartState = Sub->GetState().Party[0];
+				TestEqual(TEXT("Migrated HeroId is Dart"), DartState.HeroId, FName(TEXT("Dart")));
+				TestEqual(TEXT("Migrated Level preserved at 4"), DartState.Level, 4);
+				TestEqual(TEXT("Migrated XP preserved"), DartState.XP, SavedLevel4XP);
+				TestEqual(TEXT("Migrated CurrentHP preserved at 390"), DartState.CurrentHP, 390);
+				TestEqual(TEXT("Migrated CurrentMP preserved at 55"), DartState.CurrentMP, 55);
+				TestEqual(TEXT("Migrated EquippedChainId preserved as TwinFang"), DartState.EquippedChainId, FName(TEXT("TwinFang")));
+				TestEqual(TEXT("Migrated TwinFang completions preserved at 12"), DartState.ChainCompletions.FindRef(TEXT("TwinFang")), 12);
+				TestEqual(TEXT("Migrated EquippedGear WeaponId preserved as SunforgedBroadblade"), DartState.EquippedGear.WeaponId, FName(TEXT("SunforgedBroadblade")));
+			}
 		}
 
 		GI->Shutdown();

@@ -50,11 +50,11 @@ namespace
 			return Enemy;
 		};
 
-		FCombatantSetup Rhen = MakeHero(TEXT("Rhen"), 400, 60, 50, 15, 20, EBattleElement::Ember);
-		Rhen.Spells.Add(FBattleSpellSpec{
+		FCombatantSetup Dart = MakeHero(TEXT("Dart"), 400, 60, 50, 15, 20, EBattleElement::Ember);
+		Dart.Spells.Add(FBattleSpellSpec{
 			TEXT("CinderFlare"), EBattleElement::Ember, EBattleSpellTarget::SingleEnemy, 20, 1.85f, 0, EBattleStatus::Burn, 2
 		});
-		Rhen.Spells.Add(FBattleSpellSpec{
+		Dart.Spells.Add(FBattleSpellSpec{
 			TEXT("SolarTempest"), EBattleElement::Ember, EBattleSpellTarget::AllEnemies, 35, 1.55f, 0, EBattleStatus::None, 2
 		});
 
@@ -74,10 +74,10 @@ namespace
 			TEXT("EarthenAegis"), EBattleElement::Stone, EBattleSpellTarget::AllAllies, 20, 0.0f, 90, EBattleStatus::Barrier, 2
 		});
 
-		Setup.Combatants.Add(Rhen);
+		Setup.Combatants.Add(Dart);
 		Setup.Combatants.Add(Iselle);
 		Setup.Combatants.Add(Brannoc);
-		// Speed 9 ensures Iselle (18) acts before GaleFoe so Burn turns remain 2 immediately after Rhen casts.
+		// Speed 9 ensures Iselle (18) acts before GaleFoe so Burn turns remain 2 immediately after Dart casts.
 		Setup.Combatants.Add(MakeEnemy(TEXT("GaleFoe"), 600, 40, 10, 9, EBattleElement::Gale, EBattleStatus::None));
 		Setup.Combatants.Add(MakeEnemy(TEXT("EmberFoe"), 600, 40, 10, 8, EBattleElement::Ember, EBattleStatus::Burn));
 		Setup.ItemCatalog.Add(FBattleItemSpec{ TEXT("MoondewPhial"), EBattleItemEffect::RestoreMP, 40 });
@@ -130,19 +130,19 @@ void FBattleElementsAndMagicSpec::Define()
 			TestEqual(TEXT("Start ok"), Sim.Start(Setup), ECommandResult::Ok);
 			Sim.ConsumeEvents();
 
-			TestEqual(TEXT("Rhen acts first"), Sim.GetActiveCombatant(), 0);
+			TestEqual(TEXT("Dart acts first"), Sim.GetActiveCombatant(), 0);
 			TestEqual(TEXT("CastSpell before Ascend returns NotAscended"), Sim.CastSpell(0, 3), ECommandResult::NotAscended);
 			TestFalse(TEXT("HasAnyCastableSpell false when not Ascended"), Sim.HasAnyCastableSpell());
 
-			// Ascend Rhen, Iselle, Brannoc on their turns
-			TestEqual(TEXT("Rhen ascends"), Sim.Ascend(), ECommandResult::Ok);
+			// Ascend Dart, Iselle, Brannoc on their turns
+			TestEqual(TEXT("Dart ascends"), Sim.Ascend(), ECommandResult::Ok);
 			TestEqual(TEXT("Iselle ascends"), Sim.Ascend(), ECommandResult::Ok);
 			TestEqual(TEXT("Brannoc ascends"), Sim.Ascend(), ECommandResult::Ok);
 			Sim.ConsumeEvents();
 
-			// Advance until Rhen acts again while Ascended
-			TestEqual(TEXT("Rhen active while Ascended"), Sim.GetActiveCombatant(), 0);
-			TestTrue(TEXT("Rhen HasAnyCastableSpell while Ascended"), Sim.HasAnyCastableSpell());
+			// Advance until Dart acts again while Ascended
+			TestEqual(TEXT("Dart active while Ascended"), Sim.GetActiveCombatant(), 0);
+			TestTrue(TEXT("Dart HasAnyCastableSpell while Ascended"), Sim.HasAnyCastableSpell());
 			TestTrue(TEXT("CanCastSpell returns true for valid single-enemy spell"), Sim.CanCastSpell(0, 3));
 			TestTrue(TEXT("CanCastSpell default target returns true when enemies alive"), Sim.CanCastSpell(0));
 			TestFalse(TEXT("CanCastSpell rejects ally target for enemy spell"), Sim.CanCastSpell(0, 1));
@@ -155,7 +155,7 @@ void FBattleElementsAndMagicSpec::Define()
 			TestEqual(TEXT("Cinder Flare cast ok"), Sim.CastSpell(0, 3), ECommandResult::Ok);
 			const TArray<FBattleEvent> FlareEvents = Sim.ConsumeEvents();
 
-			TestEqual(TEXT("Rhen MP deducted to 40"), Sim.GetCombatant(0).MP, 40);
+			TestEqual(TEXT("Dart MP deducted to 40"), Sim.GetCombatant(0).MP, 40);
 			TestTrue(TEXT("GaleFoe took heavy weak damage"), Sim.GetCombatant(3).HP < GaleHPBefore - 150);
 			TestTrue(TEXT("GaleFoe afflicted with Burn"), Sim.GetCombatant(3).HasStatus(EBattleStatus::Burn));
 			TestEqual(TEXT("GaleFoe Burn turns is 2"), Sim.GetCombatant(3).GetStatusTurns(EBattleStatus::Burn), 2);
@@ -196,22 +196,22 @@ void FBattleElementsAndMagicSpec::Define()
 			TestEqual(TEXT("Zephyr Mend ok"), Sim.CastSpell(0, INDEX_NONE), ECommandResult::Ok);
 			Sim.ConsumeEvents();
 			TestEqual(TEXT("Iselle kept full 2 turns of Haste via bSkipNextEndTick"), Sim.GetCombatant(1).GetStatusTurns(EBattleStatus::Haste), 2);
-			TestEqual(TEXT("Rhen received Haste 2 turns"), Sim.GetCombatant(0).GetStatusTurns(EBattleStatus::Haste), 2);
+			TestEqual(TEXT("Dart received Haste 2 turns"), Sim.GetCombatant(0).GetStatusTurns(EBattleStatus::Haste), 2);
 			TestTrue(TEXT("EffectiveSpeed boosted by Haste"), Sim.EffectiveSpeed(1) > BaseSpeedIselle);
 
-			// Brannoc uses Moondew Phial on Rhen (MP 40 -> 60 capped)
+			// Brannoc uses Moondew Phial on Dart (MP 40 -> 60 capped)
 			TestEqual(TEXT("Brannoc active"), Sim.GetActiveCombatant(), 2);
-			TestTrue(TEXT("CanUseItemOnTarget RestoreMP on Rhen"), Sim.CanUseItemOnTarget(0, 0));
+			TestTrue(TEXT("CanUseItemOnTarget RestoreMP on Dart"), Sim.CanUseItemOnTarget(0, 0));
 			TestFalse(TEXT("CanUseItemOnTarget RestoreMP rejected on full-MP Brannoc"), Sim.CanUseItemOnTarget(0, 2));
 			TestEqual(TEXT("UseItem MoondewPhial ok"), Sim.UseItem(0, 0), ECommandResult::Ok);
-			TestEqual(TEXT("Rhen MP restored to 60"), Sim.GetCombatant(0).MP, 60);
+			TestEqual(TEXT("Dart MP restored to 60"), Sim.GetCombatant(0).MP, 60);
 
-			// Next Rhen turn: Solar Tempest (AllEnemies, 35 MP) hits GaleFoe (Weak) AND EmberFoe (Resist)
+			// Next Dart turn: Solar Tempest (AllEnemies, 35 MP) hits GaleFoe (Weak) AND EmberFoe (Resist)
 			for (int32 Guard = 0; Guard < 32 && Sim.GetActiveCombatant() != 0 && !Sim.IsOver(); ++Guard)
 			{
 				Sim.Defend();
 			}
-			TestEqual(TEXT("Rhen active for Solar Tempest"), Sim.GetActiveCombatant(), 0);
+			TestEqual(TEXT("Dart active for Solar Tempest"), Sim.GetActiveCombatant(), 0);
 			Sim.ConsumeEvents();
 			TestEqual(TEXT("Solar Tempest AoE ok"), Sim.CastSpell(1, INDEX_NONE), ECommandResult::Ok);
 			const TArray<FBattleEvent> AoEEvents = Sim.ConsumeEvents();
@@ -241,21 +241,21 @@ void FBattleElementsAndMagicSpec::Define()
 
 			FBattleSimulation Sim;
 			TestEqual(TEXT("Start ok"), Sim.Start(Setup), ECommandResult::Ok);
-			TestEqual(TEXT("Rhen started with InitialMP 10"), Sim.GetCombatant(0).MP, 10);
+			TestEqual(TEXT("Dart started with InitialMP 10"), Sim.GetCombatant(0).MP, 10);
 
-			// Ascend Rhen and Iselle
-			TestEqual(TEXT("Rhen ascends"), Sim.Ascend(), ECommandResult::Ok);
+			// Ascend Dart and Iselle
+			TestEqual(TEXT("Dart ascends"), Sim.Ascend(), ECommandResult::Ok);
 			TestEqual(TEXT("Iselle ascends"), Sim.Ascend(), ECommandResult::Ok);
 			TestEqual(TEXT("Brannoc defends"), Sim.Defend(), ECommandResult::Ok);
 			Sim.ConsumeEvents();
 
-			// Rhen is Ascended but has only 10 MP -> InsufficientMP
-			TestEqual(TEXT("Rhen active"), Sim.GetActiveCombatant(), 0);
-			TestFalse(TEXT("Rhen HasAnyCastableSpell false with 10 MP"), Sim.HasAnyCastableSpell());
+			// Dart is Ascended but has only 10 MP -> InsufficientMP
+			TestEqual(TEXT("Dart active"), Sim.GetActiveCombatant(), 0);
+			TestFalse(TEXT("Dart HasAnyCastableSpell false with 10 MP"), Sim.HasAnyCastableSpell());
 			TestEqual(TEXT("CastSpell with 10 MP returns InsufficientMP"), Sim.CastSpell(0, 3), ECommandResult::InsufficientMP);
 
-			// Rhen uses Ascended Strike against GaleFoe (Ember vs Gale -> Weak)
-			TestEqual(TEXT("Rhen Ascended Strike ok"), Sim.Attack(3), ECommandResult::Ok);
+			// Dart uses Ascended Strike against GaleFoe (Ember vs Gale -> Weak)
+			TestEqual(TEXT("Dart Ascended Strike ok"), Sim.Attack(3), ECommandResult::Ok);
 			Sim.AdvanceTime(5.0);
 			const TArray<FBattleEvent> AscendedEvents = Sim.ConsumeEvents();
 			bool bSawElementalDialHit = false;
@@ -269,14 +269,14 @@ void FBattleElementsAndMagicSpec::Define()
 			}
 			TestTrue(TEXT("Ascended Strike dealt Weak Ember damage"), bSawElementalDialHit);
 
-			// Iselle casts SingleAlly SoothingBreeze (index 2) on injured Rhen (0)
+			// Iselle casts SingleAlly SoothingBreeze (index 2) on injured Dart (0)
 			TestEqual(TEXT("Iselle active"), Sim.GetActiveCombatant(), 1);
 			TestEqual(TEXT("SingleAlly rejects enemy target"), Sim.CastSpell(2, 3), ECommandResult::InvalidTarget);
 			TestEqual(TEXT("SingleAlly rejects INDEX_NONE"), Sim.CastSpell(2, INDEX_NONE), ECommandResult::InvalidTarget);
-			const int32 RhenHPBefore = Sim.GetCombatant(0).HP;
-			TestEqual(TEXT("Iselle casts SoothingBreeze on Rhen"), Sim.CastSpell(2, 0), ECommandResult::Ok);
-			TestTrue(TEXT("Rhen healed by SingleAlly spell"), Sim.GetCombatant(0).HP > RhenHPBefore);
-			TestTrue(TEXT("Rhen received Barrier from SingleAlly spell"), Sim.GetCombatant(0).HasStatus(EBattleStatus::Barrier));
+			const int32 DartHPBefore = Sim.GetCombatant(0).HP;
+			TestEqual(TEXT("Iselle casts SoothingBreeze on Dart"), Sim.CastSpell(2, 0), ECommandResult::Ok);
+			TestTrue(TEXT("Dart healed by SingleAlly spell"), Sim.GetCombatant(0).HP > DartHPBefore);
+			TestTrue(TEXT("Dart received Barrier from SingleAlly spell"), Sim.GetCombatant(0).HasStatus(EBattleStatus::Barrier));
 		});
 	});
 
@@ -294,15 +294,15 @@ void FBattleElementsAndMagicSpec::Define()
 
 			FBattleSimulation LethalSim;
 			TestEqual(TEXT("LethalSim start ok"), LethalSim.Start(ExactLethalSetup), ECommandResult::Ok);
-			LethalSim.Ascend(); // Rhen
+			LethalSim.Ascend(); // Dart
 			LethalSim.ConsumeEvents();
 			for (int32 Guard = 0; Guard < 32 && LethalSim.GetActiveCombatant() != 0 && !LethalSim.IsOver(); ++Guard)
 			{
 				LethalSim.Defend();
 			}
-			TestEqual(TEXT("Rhen active to cast Burn spell"), LethalSim.GetActiveCombatant(), 0);
+			TestEqual(TEXT("Dart active to cast Burn spell"), LethalSim.GetActiveCombatant(), 0);
 			LethalSim.ConsumeEvents();
-			TestEqual(TEXT("Rhen casts Burn spell"), LethalSim.CastSpell(0, 3), ECommandResult::Ok);
+			TestEqual(TEXT("Dart casts Burn spell"), LethalSim.CastSpell(0, 3), ECommandResult::Ok);
 			TArray<FBattleEvent> Events = LethalSim.ConsumeEvents();
 			for (int32 Guard = 0; Guard < 32 && !LethalSim.IsOver() && LethalSim.GetPhase() == EBattlePhase::AwaitingCommand; ++Guard)
 			{
@@ -386,7 +386,7 @@ void FBattleElementsAndMagicSpec::Define()
 			SunderSetup.Combatants[3].Stats.MaxHP = 2000;
 			SunderSetup.Combatants[0].Stats.Attack = 150;
 
-			auto MeasureRhenAttackAfterIselleAction = [this](const FBattleSetup& BaseSetup, bool bApplySunder, bool& OutTargetHadSunder) -> int32
+			auto MeasureDartAttackAfterIselleAction = [this](const FBattleSetup& BaseSetup, bool bApplySunder, bool& OutTargetHadSunder) -> int32
 			{
 				FBattleSetup RunSetup = BaseSetup;
 				if (!bApplySunder)
@@ -396,10 +396,10 @@ void FBattleElementsAndMagicSpec::Define()
 
 				FBattleSimulation SunderSim;
 				TestEqual(TEXT("SunderSim start ok"), SunderSim.Start(RunSetup), ECommandResult::Ok);
-				TestEqual(TEXT("Rhen defends"), SunderSim.Defend(), ECommandResult::Ok);
+				TestEqual(TEXT("Dart defends"), SunderSim.Defend(), ECommandResult::Ok);
 				TestEqual(TEXT("Iselle ascends"), SunderSim.Ascend(), ECommandResult::Ok);
 				TestEqual(TEXT("Brannoc defends"), SunderSim.Defend(), ECommandResult::Ok);
-				TestEqual(TEXT("Rhen defends before Iselle spell"), SunderSim.Defend(), ECommandResult::Ok);
+				TestEqual(TEXT("Dart defends before Iselle spell"), SunderSim.Defend(), ECommandResult::Ok);
 				SunderSim.ConsumeEvents();
 				TestEqual(TEXT("Iselle active to cast TempestLance"), SunderSim.GetActiveCombatant(), 1);
 				// Both control and Sunder runs cast TempestLance (1, 3) so RNG variance rolls stay identical
@@ -408,10 +408,10 @@ void FBattleElementsAndMagicSpec::Define()
 				{
 					SunderSim.Defend();
 				}
-				TestEqual(TEXT("Rhen active for follow-up attack"), SunderSim.GetActiveCombatant(), 0);
+				TestEqual(TEXT("Dart active for follow-up attack"), SunderSim.GetActiveCombatant(), 0);
 				OutTargetHadSunder = SunderSim.GetCombatant(3).HasStatus(EBattleStatus::Sunder);
 				SunderSim.ConsumeEvents();
-				TestEqual(TEXT("Rhen attacks target"), SunderSim.Attack(3), ECommandResult::Ok);
+				TestEqual(TEXT("Dart attacks target"), SunderSim.Attack(3), ECommandResult::Ok);
 				SunderSim.AdvanceTime(3.0);
 				for (const FBattleEvent& SunderEv : SunderSim.ConsumeEvents())
 				{
@@ -425,10 +425,10 @@ void FBattleElementsAndMagicSpec::Define()
 
 			bool bControlHadSunder = true;
 			bool bSunderedHadSunder = false;
-			const int32 UnSunderedDmg = MeasureRhenAttackAfterIselleAction(SunderSetup, false, bControlHadSunder);
-			const int32 SunderedDmg = MeasureRhenAttackAfterIselleAction(SunderSetup, true, bSunderedHadSunder);
+			const int32 UnSunderedDmg = MeasureDartAttackAfterIselleAction(SunderSetup, false, bControlHadSunder);
+			const int32 SunderedDmg = MeasureDartAttackAfterIselleAction(SunderSetup, true, bSunderedHadSunder);
 			TestFalse(TEXT("Control target does not have Sunder"), bControlHadSunder);
-			TestTrue(TEXT("Sundered target has Sunder before Rhen attacks"), bSunderedHadSunder);
+			TestTrue(TEXT("Sundered target has Sunder before Dart attacks"), bSunderedHadSunder);
 			TestTrue(TEXT("Un-sundered control attack dealt positive damage"), UnSunderedDmg > 0);
 			TestTrue(TEXT("Sunder increased physical damage against high-defense target"), SunderedDmg > UnSunderedDmg);
 
@@ -437,7 +437,7 @@ void FBattleElementsAndMagicSpec::Define()
 			FBattleSimulation HasteSim;
 			HasteSim.Start(HasteSetup);
 			const int32 BaseSpeedIselle = HasteSim.GetCombatant(1).Setup.Stats.Speed;
-			HasteSim.Defend(); // Rhen
+			HasteSim.Defend(); // Dart
 			HasteSim.Ascend(); // Iselle
 			HasteSim.Defend(); // Brannoc
 			for (int32 Guard = 0; Guard < 32 && HasteSim.GetActiveCombatant() != 1 && !HasteSim.IsOver(); ++Guard)

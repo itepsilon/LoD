@@ -64,7 +64,7 @@ namespace
 		Shot2.EndSeconds = 1.85;
 		switch (InProfile)
 		{
-		case EBattleAscendCameraProfile::Rhen:
+		case EBattleAscendCameraProfile::Dart:
 			// Blazing low-to-high rising cleave reveal
 			Shot2.Keys = {
 				{ 0.85, FVector(190.0, -145.0, 68.0), FVector(15.0, 0.0, 126.0) },

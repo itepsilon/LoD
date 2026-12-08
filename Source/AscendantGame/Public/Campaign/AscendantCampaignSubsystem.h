@@ -220,6 +220,7 @@ private:
 	FString SlotPrefix = TEXT("AscendantSaveSlot_");
 
 	void RebuildCoreSpecs();
+	void MigrateLegacyHeroIdsIfNeeded(FCampaignState& InOutState) const;
 	void MigrateLegacyGearIfNeeded(const UAscendantSaveGame& InSaveGame, FCampaignState& InOutState) const;
 	bool IsValidSlotIndex(int32 InSlotIndex) const;
 	FString MakeSlotName(int32 InSlotIndex) const;

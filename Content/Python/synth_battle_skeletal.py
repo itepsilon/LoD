@@ -101,6 +101,62 @@ IMPACT_NORMALIZED_TIMES: dict[str, float] = {
     "CounterAttack": 0.45,
 }
 
+DART_MATERIAL_SLOTS: tuple[str, ...] = (
+    "Slot_0_CrimsonArmor",
+    "Slot_1_HairBlonde",
+    "Slot_2_HeadbandRed",
+    "Slot_3_Skin",
+    "Slot_4_DarkCloth",
+    "Slot_5_BrownLeather",
+)
+
+DART_GLTF_MATERIALS: list[dict] = [
+    {"name": "Slot_0_CrimsonArmor", "pbrMetallicRoughness": {"baseColorFactor": [0.62, 0.11, 0.10, 1.0], "metallicFactor": 0.72, "roughnessFactor": 0.30}},
+    {"name": "Slot_1_HairBlonde",   "pbrMetallicRoughness": {"baseColorFactor": [0.82, 0.63, 0.38, 1.0], "metallicFactor": 0.05, "roughnessFactor": 0.44}},
+    {"name": "Slot_2_HeadbandRed",  "pbrMetallicRoughness": {"baseColorFactor": [0.58, 0.10, 0.11, 1.0], "metallicFactor": 0.00, "roughnessFactor": 0.74}},
+    {"name": "Slot_3_Skin",         "pbrMetallicRoughness": {"baseColorFactor": [0.84, 0.62, 0.50, 1.0], "metallicFactor": 0.00, "roughnessFactor": 0.54}},
+    {"name": "Slot_4_DarkCloth",    "pbrMetallicRoughness": {"baseColorFactor": [0.11, 0.12, 0.16, 1.0], "metallicFactor": 0.02, "roughnessFactor": 0.84}},
+    {"name": "Slot_5_BrownLeather", "pbrMetallicRoughness": {"baseColorFactor": [0.26, 0.15, 0.09, 1.0], "metallicFactor": 0.08, "roughnessFactor": 0.56}},
+]
+
+
+def _v3_add(a: tuple[float, float, float], b: tuple[float, float, float]) -> tuple[float, float, float]:
+    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+
+
+def _v3_sub(a: tuple[float, float, float], b: tuple[float, float, float]) -> tuple[float, float, float]:
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _v3_scale(v: tuple[float, float, float], s: float) -> tuple[float, float, float]:
+    return (v[0] * s, v[1] * s, v[2] * s)
+
+
+def _v3_dot(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _v3_cross(a: tuple[float, float, float], b: tuple[float, float, float]) -> tuple[float, float, float]:
+    return (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+
+
+def _v3_len(v: tuple[float, float, float]) -> float:
+    return math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+
+
+def _v3_norm(
+    v: tuple[float, float, float],
+    fallback: tuple[float, float, float] = (0.0, 0.0, 1.0),
+) -> tuple[float, float, float]:
+    mag = _v3_len(v)
+    if mag < 1e-8:
+        return fallback
+    return (v[0] / mag, v[1] / mag, v[2] / mag)
+
 
 def ue_cm_to_gltf_m(p: tuple[float, float, float]) -> tuple[float, float, float]:
     return (p[0] / 100.0, p[2] / 100.0, p[1] / 100.0)
@@ -291,6 +347,259 @@ class MeshBuilder:
             self.add_face_ue([ring0[0], ring0[s + 1], ring0[s]], (-ax, -ay, -az), bone_idx)
             self.add_face_ue([ring1[0], ring1[s], ring1[s + 1]], (ax, ay, az), bone_idx)
 
+    def add_lofted_tube_ue(
+        self,
+        rings: list[tuple[tuple[float, float, float], float, float, int, int, float]],
+        sides: int = 12,
+        cap_bottom: bool = False,
+        cap_top: bool = False,
+    ) -> None:
+        """Lofts an elliptical tube with smooth outward normals and isolated flat end caps."""
+        num_rings = len(rings)
+        if num_rings < 2 or sides < 3:
+            return
+
+        centers = [r[0] for r in rings]
+        tangents: list[tuple[float, float, float]] = []
+        for i in range(num_rings):
+            if i == 0:
+                t_raw = _v3_sub(centers[1], centers[0])
+            elif i == num_rings - 1:
+                t_raw = _v3_sub(centers[num_rings - 1], centers[num_rings - 2])
+            else:
+                t_raw = _v3_sub(centers[i + 1], centers[i - 1])
+            tangents.append(_v3_norm(t_raw, (0.0, 0.0, 1.0)))
+
+        ring_pts_ue: list[list[tuple[float, float, float]]] = []
+        pts_gltf: list[tuple[float, float, float]] = []
+        rad_gltf: list[tuple[float, float, float]] = []
+        uvs_grid: list[tuple[float, float]] = []
+        joints_grid: list[tuple[int, int, int, int]] = []
+        weights_grid: list[tuple[float, float, float, float]] = []
+
+        for i, (center_ue, rx, ry, bone_a, bone_b, w_b_raw) in enumerate(rings):
+            t = tangents[i]
+            if abs(t[0]) < 0.9:
+                u = _v3_norm(_v3_sub((1.0, 0.0, 0.0), _v3_scale(t, t[0])), (1.0, 0.0, 0.0))
+                v = _v3_norm(_v3_cross(t, u), (0.0, 1.0, 0.0))
+            else:
+                v = _v3_norm(_v3_sub((0.0, 1.0, 0.0), _v3_scale(t, t[1])), (0.0, 1.0, 0.0))
+                u = _v3_norm(_v3_cross(v, t), (0.0, 0.0, 1.0))
+
+            safe_rx = max(rx, 0.1)
+            safe_ry = max(ry, 0.1)
+            w_b = max(0.0, min(1.0, w_b_raw))
+            w_a = 1.0 - w_b
+            v_coord = i / float(num_rings - 1)
+
+            cur_ring_ue: list[tuple[float, float, float]] = []
+            for s in range(sides):
+                ang = 2.0 * math.pi * s / float(sides)
+                ca, sa = math.cos(ang), math.sin(ang)
+                pt_ue = _v3_add(
+                    center_ue,
+                    _v3_add(_v3_scale(u, safe_rx * ca), _v3_scale(v, safe_ry * sa)),
+                )
+                rad_ue = _v3_norm(
+                    _v3_add(_v3_scale(u, ca / safe_rx), _v3_scale(v, sa / safe_ry)),
+                    (1.0, 0.0, 0.0),
+                )
+                cur_ring_ue.append(pt_ue)
+                pts_gltf.append(ue_cm_to_gltf_m(pt_ue))
+                rad_gltf.append(ue_dir_to_gltf(rad_ue))
+                uvs_grid.append((s / float(sides), v_coord))
+                joints_grid.append((bone_a, bone_b, 0, 0))
+                weights_grid.append((w_a, w_b, 0.0, 0.0))
+            ring_pts_ue.append(cur_ring_ue)
+
+        num_grid = num_rings * sides
+        accum_n: list[list[float]] = [[0.0, 0.0, 0.0] for _ in range(num_grid)]
+        side_tris: list[tuple[int, int, int, tuple[float, float, float]]] = []
+
+        for i in range(num_rings - 1):
+            row0 = i * sides
+            row1 = (i + 1) * sides
+            for s in range(sides):
+                sn = (s + 1) % sides
+                v00, v01 = row0 + s, row0 + sn
+                v11, v10 = row1 + sn, row1 + s
+                hint = _v3_norm(
+                    _v3_add(
+                        _v3_add(rad_gltf[v00], rad_gltf[v01]),
+                        _v3_add(rad_gltf[v11], rad_gltf[v10]),
+                    ),
+                    rad_gltf[v00],
+                )
+                for a, b, c in ((v00, v01, v11), (v00, v11, v10)):
+                    e1 = _v3_sub(pts_gltf[b], pts_gltf[a])
+                    e2 = _v3_sub(pts_gltf[c], pts_gltf[a])
+                    fc = _v3_cross(e1, e2)
+                    mag = _v3_len(fc)
+                    if mag < 1e-12:
+                        continue
+                    if _v3_dot(fc, hint) < 0.0:
+                        b, c = c, b
+                        fc = (-fc[0], -fc[1], -fc[2])
+                    tri_n = (fc[0] / mag, fc[1] / mag, fc[2] / mag)
+                    side_tris.append((a, b, c, tri_n))
+                    for idx in (a, b, c):
+                        accum_n[idx][0] += fc[0]
+                        accum_n[idx][1] += fc[1]
+                        accum_n[idx][2] += fc[2]
+
+        smooth_n: list[tuple[float, float, float]] = [
+            _v3_norm((accum_n[k][0], accum_n[k][1], accum_n[k][2]), rad_gltf[k])
+            for k in range(num_grid)
+        ]
+
+        base = len(self.positions)
+        for k in range(num_grid):
+            self.positions.append(pts_gltf[k])
+            self.normals.append(smooth_n[k])
+            self.uvs.append(uvs_grid[k])
+            if self.skinned:
+                self.joints.append(joints_grid[k])
+                self.weights.append(weights_grid[k])
+
+        for a, b, c, tri_n in side_tris:
+            tri_indices: list[int] = []
+            for local_v in (a, b, c):
+                sn_v = smooth_n[local_v]
+                if _v3_dot(tri_n, sn_v) >= 0.15:
+                    tri_indices.append(base + local_v)
+                else:
+                    blended = _v3_norm(
+                        _v3_add(_v3_scale(sn_v, 0.25), _v3_scale(tri_n, 0.75)),
+                        tri_n,
+                    )
+                    if _v3_dot(tri_n, blended) < 0.15:
+                        blended = tri_n
+                    split_idx = len(self.positions)
+                    self.positions.append(pts_gltf[local_v])
+                    self.normals.append(blended)
+                    self.uvs.append(uvs_grid[local_v])
+                    if self.skinned:
+                        self.joints.append(joints_grid[local_v])
+                        self.weights.append(weights_grid[local_v])
+                    tri_indices.append(split_idx)
+            self.indices.extend(tri_indices)
+
+        # Emit flat end caps with isolated vertices so cap normals never pollute smooth side walls
+        if cap_bottom:
+            c0, _rx0, _ry0, b0_a, b0_b, w0_b = rings[0]
+            cap_out = _v3_scale(tangents[0], -1.0)
+            r0 = ring_pts_ue[0]
+            for s in range(sides):
+                sn = (s + 1) % sides
+                self.add_face_ue([c0, r0[sn], r0[s]], cap_out, b0_a, b0_b, w0_b)
+
+        if cap_top:
+            c1, _rx1, _ry1, b1_a, b1_b, w1_b = rings[-1]
+            cap_out = tangents[-1]
+            r1 = ring_pts_ue[-1]
+            for s in range(sides):
+                sn = (s + 1) % sides
+                self.add_face_ue([c1, r1[s], r1[sn]], cap_out, b1_a, b1_b, w1_b)
+
+    def add_oriented_box_ue(
+        self,
+        center_ue: tuple[float, float, float],
+        axis_x_ue: tuple[float, float, float],
+        axis_y_ue: tuple[float, float, float],
+        axis_z_ue: tuple[float, float, float],
+        hx: float,
+        hy: float,
+        hz: float,
+        bone_idx: int = 0,
+        secondary_bone: int = 0,
+        secondary_weight: float = 0.0,
+    ) -> None:
+        ex = _v3_norm(axis_x_ue, (1.0, 0.0, 0.0))
+        ey_raw = _v3_sub(axis_y_ue, _v3_scale(ex, _v3_dot(axis_y_ue, ex)))
+        if _v3_len(ey_raw) < 1e-6:
+            ref = (0.0, 1.0, 0.0) if abs(ex[1]) < 0.9 else (0.0, 0.0, 1.0)
+            ey_raw = _v3_sub(ref, _v3_scale(ex, _v3_dot(ref, ex)))
+        ey = _v3_norm(ey_raw, (0.0, 1.0, 0.0))
+        ez_raw = _v3_sub(
+            _v3_sub(axis_z_ue, _v3_scale(ex, _v3_dot(axis_z_ue, ex))),
+            _v3_scale(ey, _v3_dot(axis_z_ue, ey)),
+        )
+        ez = _v3_norm(ez_raw, _v3_norm(_v3_cross(ex, ey), (0.0, 0.0, 1.0)))
+
+        def corner(sx: float, sy: float, sz: float) -> tuple[float, float, float]:
+            return (
+                center_ue[0] + ex[0] * (sx * hx) + ey[0] * (sy * hy) + ez[0] * (sz * hz),
+                center_ue[1] + ex[1] * (sx * hx) + ey[1] * (sy * hy) + ez[1] * (sz * hz),
+                center_ue[2] + ex[2] * (sx * hx) + ey[2] * (sy * hy) + ez[2] * (sz * hz),
+            )
+
+        c000 = corner(-1.0, -1.0, -1.0)
+        c100 = corner(1.0, -1.0, -1.0)
+        c110 = corner(1.0, 1.0, -1.0)
+        c010 = corner(-1.0, 1.0, -1.0)
+        c001 = corner(-1.0, -1.0, 1.0)
+        c101 = corner(1.0, -1.0, 1.0)
+        c111 = corner(1.0, 1.0, 1.0)
+        c011 = corner(-1.0, 1.0, 1.0)
+
+        self.add_face_ue([c000, c100, c110, c010], _v3_scale(ez, -1.0), bone_idx, secondary_bone, secondary_weight)
+        self.add_face_ue([c001, c011, c111, c101], ez, bone_idx, secondary_bone, secondary_weight)
+        self.add_face_ue([c010, c110, c111, c011], ey, bone_idx, secondary_bone, secondary_weight)
+        self.add_face_ue([c100, c000, c001, c101], _v3_scale(ey, -1.0), bone_idx, secondary_bone, secondary_weight)
+        self.add_face_ue([c110, c100, c101, c111], ex, bone_idx, secondary_bone, secondary_weight)
+        self.add_face_ue([c000, c010, c011, c001], _v3_scale(ex, -1.0), bone_idx, secondary_bone, secondary_weight)
+
+    def add_spike_ue(
+        self,
+        base_center_ue: tuple[float, float, float],
+        tip_ue: tuple[float, float, float],
+        base_rx: float,
+        base_ry: float,
+        up_hint_ue: tuple[float, float, float],
+        bone_idx: int = 0,
+        secondary_bone: int = 0,
+        secondary_weight: float = 0.0,
+    ) -> None:
+        axis = _v3_sub(tip_ue, base_center_ue)
+        if _v3_len(axis) < 1e-4:
+            return
+        d = _v3_norm(axis)
+        v_raw = _v3_sub(up_hint_ue, _v3_scale(d, _v3_dot(up_hint_ue, d)))
+        if _v3_len(v_raw) < 1e-4:
+            ref = (0.0, 0.0, 1.0) if abs(d[2]) < 0.9 else (1.0, 0.0, 0.0)
+            v_raw = _v3_sub(ref, _v3_scale(d, _v3_dot(ref, d)))
+        v = _v3_norm(v_raw)
+        u = _v3_norm(_v3_cross(v, d))
+
+        base_ring = [
+            _v3_add(base_center_ue, _v3_scale(u, base_rx)),
+            _v3_add(base_center_ue, _v3_scale(v, base_ry)),
+            _v3_add(base_center_ue, _v3_scale(u, -base_rx)),
+            _v3_add(base_center_ue, _v3_scale(v, -base_ry)),
+        ]
+        self.add_face_ue(base_ring, _v3_scale(d, -1.0), bone_idx, secondary_bone, secondary_weight)
+
+        for i in range(4):
+            a = base_ring[i]
+            b = base_ring[(i + 1) % 4]
+            face_n = _v3_cross(_v3_sub(b, a), _v3_sub(tip_ue, a))
+            mid_out = _v3_sub(_v3_scale(_v3_add(a, b), 0.5), base_center_ue)
+            if _v3_dot(face_n, mid_out) < 0.0:
+                face_n = _v3_scale(face_n, -1.0)
+            self.add_face_ue([a, b, tip_ue], face_n, bone_idx, secondary_bone, secondary_weight)
+
+
+class MultiSlotMeshBuilder:
+    """Manages ordered material slots, each backed by a skinned MeshBuilder."""
+
+    def __init__(self, slot_names: tuple[str, ...], materials: list[dict], skinned: bool = True) -> None:
+        self.slot_names = slot_names
+        self.materials = materials
+        self.builders: dict[str, MeshBuilder] = {name: MeshBuilder(skinned=skinned) for name in slot_names}
+
+    def slot(self, name: str) -> MeshBuilder:
+        return self.builders[name]
+
 
 def build_humanoid_skeleton_ue() -> dict[str, tuple[float, float, float]]:
     return {
@@ -395,6 +704,1065 @@ def build_humanoid_mesh(bones: dict[str, tuple[float, float, float]]) -> MeshBui
         mb.add_limb_ue(bones[f"calf_{side}"], bones[f"foot_{side}"], 6.5, 5.0, BONE_INDEX[f"calf_{side}"])
         mb.add_tapered_box_ue((bones[f"foot_{side}"][0], bones[f"foot_{side}"][1] + 5.0, 0.0), 10.0, 5.5, 11.0, 5.0, 8.0, BONE_INDEX[f"foot_{side}"])
     return mb
+
+
+def _add_ribbon_chain_ue(
+    mb: MeshBuilder,
+    waypoints: list[tuple[float, float, float]],
+    tip_ue: tuple[float, float, float],
+    half_widths: list[float],
+    half_thickness: float,
+    bone_weights: list[tuple[int, int, float]],
+) -> None:
+    """Emits a smooth overlapping chain of oriented ribbon segments ending in a tapered spike tip."""
+    for i in range(len(waypoints) - 1):
+        p0, p1 = waypoints[i], waypoints[i + 1]
+        seg = _v3_sub(p1, p0)
+        seg_len = _v3_len(seg)
+        if seg_len < 1e-4:
+            continue
+        az = _v3_norm(seg)
+        ax = _v3_norm(_v3_sub((1.0, 0.0, 0.0), _v3_scale(az, az[0])), (1.0, 0.0, 0.0))
+        ay = _v3_norm(_v3_cross(az, ax), (0.0, 1.0, 0.0))
+        center = _v3_scale(_v3_add(p0, p1), 0.5)
+        b_a, b_b, w_b = bone_weights[i]
+        mb.add_oriented_box_ue(
+            center,
+            ax,
+            ay,
+            az,
+            half_widths[i],
+            half_thickness,
+            seg_len * 0.5 + 0.4,
+            b_a,
+            b_b,
+            w_b,
+        )
+    last_base = waypoints[-1]
+    b_a, b_b, w_b = bone_weights[-1]
+    mb.add_spike_ue(
+        last_base,
+        tip_ue,
+        half_widths[-1],
+        half_thickness * 1.1,
+        (0.0, 1.0, 0.0),
+        b_a,
+        b_b,
+        w_b,
+    )
+
+
+def build_dart_mesh(bones: dict[str, tuple[float, float, float]]) -> MultiSlotMeshBuilder:
+    """Sculpts Dart's turnaround-accurate 6-slot 21-bone heroic rig in UE mesh space (cm)."""
+    multi = MultiSlotMeshBuilder(DART_MATERIAL_SLOTS, DART_GLTF_MATERIALS, skinned=True)
+    armor = multi.slot("Slot_0_CrimsonArmor")
+    hair = multi.slot("Slot_1_HairBlonde")
+    headband = multi.slot("Slot_2_HeadbandRed")
+    skin = multi.slot("Slot_3_Skin")
+    cloth = multi.slot("Slot_4_DarkCloth")
+    leather = multi.slot("Slot_5_BrownLeather")
+
+    b_pelvis = BONE_INDEX["pelvis"]
+    b_sp1 = BONE_INDEX["spine_01"]
+    b_sp2 = BONE_INDEX["spine_02"]
+    b_neck = BONE_INDEX["neck_01"]
+    b_head = BONE_INDEX["head"]
+    b_clav_l = BONE_INDEX["clavicle_l"]
+    b_ua_l = BONE_INDEX["upperarm_l"]
+    b_la_l = BONE_INDEX["lowerarm_l"]
+    b_hand_l = BONE_INDEX["hand_l"]
+    b_clav_r = BONE_INDEX["clavicle_r"]
+    b_ua_r = BONE_INDEX["upperarm_r"]
+    b_la_r = BONE_INDEX["lowerarm_r"]
+    b_hand_r = BONE_INDEX["hand_r"]
+    b_thigh_l = BONE_INDEX["thigh_l"]
+    b_calf_l = BONE_INDEX["calf_l"]
+    b_foot_l = BONE_INDEX["foot_l"]
+    b_thigh_r = BONE_INDEX["thigh_r"]
+    b_calf_r = BONE_INDEX["calf_r"]
+    b_foot_r = BONE_INDEX["foot_r"]
+
+    # ------------------------------------------------------------------
+    # 1. Head, Sculpted Face/Jaw/Nose/Brow/Ears, Stand-Up Collar,
+    #    Red Forehead Headband + Trailing Tails & Layered Spiky Blonde Hair
+    # ------------------------------------------------------------------
+    # High stand-up charcoal turtleneck collar (DarkCloth)
+    cloth.add_lofted_tube_ue(
+        [
+            ((0.0, 0.0, 146.0), 10.4, 9.2, b_sp2, b_neck, 0.30),
+            ((0.0, 0.2, 150.0), 8.2, 7.8, b_neck, b_sp2, 0.30),
+            ((0.0, 0.4, 154.0), 7.5, 7.3, b_neck, b_head, 0.15),
+            ((0.0, 0.5, 157.8), 7.4, 7.2, b_neck, b_head, 0.30),
+        ],
+        sides=12,
+        cap_bottom=True,
+        cap_top=True,
+    )
+
+    # Sculpted neck (Skin)
+    skin.add_lofted_tube_ue(
+        [
+            ((0.0, 0.0, 148.0), 6.2, 6.0, b_neck, b_sp2, 0.35),
+            ((0.0, 0.2, 153.5), 5.8, 5.6, b_neck, b_head, 0.20),
+            ((0.0, 0.5, 158.5), 5.6, 5.6, b_neck, b_head, 0.60),
+            ((0.0, 0.8, 161.5), 6.0, 6.2, b_head, b_neck, 0.20),
+        ],
+        sides=12,
+        cap_bottom=True,
+        cap_top=True,
+    )
+
+    # Smooth contoured cranium / jaw / chin / cheekbones (Skin)
+    skin.add_lofted_tube_ue(
+        [
+            ((0.0, 3.0, 157.0), 3.4, 3.2, b_head, b_neck, 0.15),
+            ((0.0, 2.5, 159.5), 5.8, 6.8, b_head, b_neck, 0.10),
+            ((0.0, 1.8, 163.0), 7.8, 8.8, b_head, b_head, 0.0),
+            ((0.0, 1.4, 167.0), 8.6, 9.7, b_head, b_head, 0.0),
+            ((0.0, 1.0, 171.5), 8.9, 10.0, b_head, b_head, 0.0),
+            ((0.0, 0.6, 175.5), 8.4, 9.4, b_head, b_head, 0.0),
+            ((0.0, 0.2, 178.8), 5.4, 6.0, b_head, b_head, 0.0),
+        ],
+        sides=14,
+        cap_bottom=True,
+        cap_top=True,
+    )
+
+    # Sculpted nose bridge & tip (+Y), subtle brow ridges, and left/right ears (±9.0 cm)
+    skin.add_oriented_box_ue(
+        (0.0, 10.6, 166.8),
+        (1.0, 0.0, 0.0),
+        (0.0, 0.96, 0.28),
+        (0.0, -0.28, 0.96),
+        0.95,
+        1.35,
+        2.1,
+        b_head,
+    )
+    skin.add_spike_ue((0.0, 10.6, 165.4), (0.0, 12.2, 165.1), 1.0, 0.85, (0.0, 0.0, 1.0), b_head)
+    for sign in (1.0, -1.0):
+        # Brow ridge
+        skin.add_oriented_box_ue(
+            (sign * 3.1, 10.2, 169.3),
+            (0.95, -sign * 0.31, 0.0),
+            (sign * 0.31, 0.95, 0.0),
+            (0.0, 0.0, 1.0),
+            2.6,
+            0.85,
+            0.75,
+            b_head,
+        )
+        # Ear
+        skin.add_oriented_box_ue(
+            (sign * 9.0, 0.1, 166.5),
+            (0.92, -sign * 0.39, 0.0),
+            (sign * 0.39, 0.92, 0.0),
+            (0.0, 0.0, 1.0),
+            1.05,
+            1.75,
+            2.75,
+            b_head,
+        )
+
+    # Snug crimson forehead headband (HeadbandRed)
+    headband.add_lofted_tube_ue(
+        [
+            ((0.0, 0.9, 169.8), 9.3, 10.4, b_head, b_head, 0.0),
+            ((0.0, 0.9, 171.3), 9.5, 10.6, b_head, b_head, 0.0),
+            ((0.0, 0.8, 173.1), 9.5, 10.5, b_head, b_head, 0.0),
+            ((0.0, 0.7, 174.6), 9.2, 10.2, b_head, b_head, 0.0),
+        ],
+        sides=16,
+        cap_bottom=True,
+        cap_top=True,
+    )
+    # Rear headband tie knot
+    headband.add_oriented_box_ue(
+        (0.0, -10.6, 171.6),
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+        2.3,
+        1.7,
+        2.0,
+        b_head,
+    )
+    for sign in (1.0, -1.0):
+        headband.add_oriented_box_ue(
+            (sign * 2.1, -10.2, 171.6),
+            (0.88, sign * 0.47, 0.0),
+            (-sign * 0.47, 0.88, 0.0),
+            (0.0, 0.0, 1.0),
+            1.4,
+            1.3,
+            1.7,
+            b_head,
+        )
+    # Two asymmetric trailing red cloth tails sweeping behind neck & upper back (Y down to -27.5 cm)
+    _add_ribbon_chain_ue(
+        headband,
+        [
+            (1.1, -10.8, 170.4),
+            (3.2, -14.8, 163.8),
+            (5.1, -19.2, 155.8),
+            (6.5, -23.0, 146.8),
+            (7.5, -25.8, 138.0),
+        ],
+        (8.3, -27.6, 132.5),
+        [1.45, 1.65, 1.85, 1.95],
+        0.55,
+        [
+            (b_head, b_neck, 0.15),
+            (b_head, b_neck, 0.45),
+            (b_neck, b_sp2, 0.50),
+            (b_sp2, b_neck, 0.25),
+        ],
+    )
+    _add_ribbon_chain_ue(
+        headband,
+        [
+            (-1.1, -10.8, 170.0),
+            (-3.4, -14.4, 163.2),
+            (-5.3, -18.3, 155.2),
+            (-6.6, -21.6, 147.2),
+        ],
+        (-7.5, -23.6, 141.0),
+        [1.35, 1.55, 1.75],
+        0.55,
+        [
+            (b_head, b_neck, 0.20),
+            (b_neck, b_sp2, 0.45),
+            (b_sp2, b_neck, 0.25),
+        ],
+    )
+
+    # Fitted golden-blonde hair crown cap + layered anime hair spikes (HairBlonde)
+    hair.add_lofted_tube_ue(
+        [
+            ((0.0, 0.4, 172.8), 9.5, 10.5, b_head, b_head, 0.0),
+            ((0.0, 0.2, 176.0), 9.8, 10.6, b_head, b_head, 0.0),
+            ((0.0, -0.2, 179.2), 8.6, 9.2, b_head, b_head, 0.0),
+            ((0.0, -0.5, 181.5), 4.8, 5.2, b_head, b_head, 0.0),
+        ],
+        sides=14,
+        cap_bottom=True,
+        cap_top=True,
+    )
+    hair_spikes: list[tuple[tuple[float, float, float], tuple[float, float, float], float, float, tuple[float, float, float]]] = [
+        # Tall upward-flaring crown hero spikes (reaching Z = 189..192.5 cm)
+        ((0.0, 3.0, 178.5), (0.5, 5.2, 192.5), 3.2, 2.6, (0.0, 1.0, 0.0)),
+        ((3.5, 1.6, 179.0), (8.8, 2.6, 191.5), 3.4, 2.7, (0.0, 1.0, 0.0)),
+        ((-3.5, 1.6, 179.0), (-8.8, 2.6, 191.5), 3.4, 2.7, (0.0, 1.0, 0.0)),
+        ((2.4, -2.5, 179.5), (6.8, -6.5, 191.0), 3.4, 2.7, (0.0, 1.0, 0.0)),
+        ((-2.4, -2.5, 179.5), (-6.8, -6.5, 191.0), 3.4, 2.7, (0.0, 1.0, 0.0)),
+        ((0.0, -4.5, 179.0), (0.0, -10.5, 189.5), 3.5, 2.8, (1.0, 0.0, 0.0)),
+        # Twin front sweeping bangs & forehead locks framing brow/cheeks
+        ((4.6, 8.8, 174.5), (8.6, 12.2, 165.4), 2.4, 1.9, (0.0, 0.0, 1.0)),
+        ((-4.6, 8.8, 174.5), (-8.6, 12.2, 165.4), 2.4, 1.9, (0.0, 0.0, 1.0)),
+        ((1.8, 9.6, 174.0), (2.9, 12.4, 167.2), 2.1, 1.6, (0.0, 0.0, 1.0)),
+        ((-1.8, 9.6, 174.0), (-2.9, 12.4, 167.2), 2.1, 1.6, (0.0, 0.0, 1.0)),
+        ((0.0, 9.8, 174.2), (0.4, 12.2, 168.4), 1.8, 1.4, (0.0, 0.0, 1.0)),
+        ((0.0, 7.6, 176.2), (0.0, 12.8, 184.8), 2.8, 2.2, (1.0, 0.0, 0.0)),
+        # Swept side-temple spikes flaring to ±17.5 cm
+        ((7.8, 2.2, 176.5), (16.8, 2.0, 184.2), 3.0, 2.4, (0.0, 0.0, 1.0)),
+        ((-7.8, 2.2, 176.5), (-16.8, 2.0, 184.2), 3.0, 2.4, (0.0, 0.0, 1.0)),
+        ((8.2, -1.2, 175.0), (17.5, -3.5, 178.5), 3.0, 2.4, (0.0, 0.0, 1.0)),
+        ((-8.2, -1.2, 175.0), (-17.5, -3.5, 178.5), 3.0, 2.4, (0.0, 0.0, 1.0)),
+        ((8.4, 2.8, 172.0), (12.0, 4.8, 163.8), 2.2, 1.7, (0.0, 1.0, 0.0)),
+        ((-8.4, 2.8, 172.0), (-12.0, 4.8, 163.8), 2.2, 1.7, (0.0, 1.0, 0.0)),
+        # Layered rear spikes fanning above & around the headband knot
+        ((6.5, -6.0, 176.5), (14.2, -13.5, 183.0), 3.0, 2.3, (0.0, 0.0, 1.0)),
+        ((-6.5, -6.0, 176.5), (-14.2, -13.5, 183.0), 3.0, 2.3, (0.0, 0.0, 1.0)),
+        ((3.2, -7.8, 176.0), (8.2, -16.2, 181.5), 2.9, 2.3, (0.0, 0.0, 1.0)),
+        ((-3.2, -7.8, 176.0), (-8.2, -16.2, 181.5), 2.9, 2.3, (0.0, 0.0, 1.0)),
+        ((0.0, -8.5, 175.8), (0.0, -17.5, 180.5), 3.0, 2.4, (1.0, 0.0, 0.0)),
+        ((5.2, -7.8, 172.5), (11.5, -15.0, 171.5), 2.5, 1.9, (0.0, 0.0, 1.0)),
+        ((-5.2, -7.8, 172.5), (-11.5, -15.0, 171.5), 2.5, 1.9, (0.0, 0.0, 1.0)),
+        ((0.0, -8.8, 172.0), (0.0, -15.5, 168.0), 2.4, 1.9, (1.0, 0.0, 0.0)),
+    ]
+    for base_c, tip_c, rx, ry, up_hint in hair_spikes:
+        hair.add_spike_ue(base_c, tip_c, rx, ry, up_hint, b_head)
+
+    # ------------------------------------------------------------------
+    # 2. Torso — Sleeveless Charcoal Tunic, Segmented Crimson Cuirass &
+    #    Leather Harness Straps
+    # ------------------------------------------------------------------
+    cloth.add_lofted_tube_ue(
+        [
+            ((0.0, 0.0, 93.0), 14.6, 10.2, b_pelvis, b_sp1, 0.15),
+            ((0.0, 0.0, 99.0), 13.5, 9.6, b_pelvis, b_sp1, 0.45),
+            ((0.0, 0.2, 108.0), 14.2, 10.2, b_sp1, b_pelvis, 0.20),
+            ((0.0, 0.4, 118.0), 15.8, 11.0, b_sp1, b_sp2, 0.35),
+            ((0.0, 0.6, 128.0), 17.8, 11.8, b_sp2, b_sp1, 0.30),
+            ((0.0, 0.5, 138.0), 19.0, 12.0, b_sp2, b_sp2, 0.0),
+            ((0.0, 0.3, 145.5), 17.4, 10.6, b_sp2, b_neck, 0.15),
+            ((0.0, 0.0, 149.8), 12.4, 8.6, b_sp2, b_neck, 0.40),
+        ],
+        sides=12,
+        cap_bottom=True,
+        cap_top=True,
+    )
+
+    # Fitted dark charcoal left upper sleeve (+X only; right arm is sleeveless/bare!)
+    cloth.add_lofted_tube_ue(
+        [
+            ((21.2, 0.0, 147.8), 6.2, 6.6, b_clav_l, b_ua_l, 0.45),
+            ((23.6, 0.3, 143.2), 7.2, 7.4, b_ua_l, b_clav_l, 0.25),
+            ((25.4, 1.3, 134.0), 6.5, 6.6, b_ua_l, b_ua_l, 0.0),
+            ((26.8, 2.6, 123.5), 6.0, 6.1, b_ua_l, b_la_l, 0.25),
+            ((27.8, 3.8, 114.5), 5.6, 5.7, b_la_l, b_ua_l, 0.35),
+        ],
+        sides=12,
+        cap_bottom=True,
+        cap_top=True,
+    )
+
+    # Segmented Crimson Plate Cuirass (strictly |X| < 18.5 cm so right arm X < -20 stays 100% unarmored)
+    # Front upper pectoral plates with angled sternum keel ridge & collar gorget
+    armor.add_oriented_box_ue(
+        (7.0, 11.8, 135.5),
+        (0.94, -0.34, 0.0),
+        (0.34, 0.94, 0.0),
+        (0.0, 0.0, 1.0),
+        8.0,
+        2.1,
+        8.4,
+        b_sp2,
+    )
+    armor.add_oriented_box_ue(
+        (-7.0, 11.8, 135.5),
+        (0.94, 0.34, 0.0),
+        (-0.34, 0.94, 0.0),
+        (0.0, 0.0, 1.0),
+        8.0,
+        2.1,
+        8.4,
+        b_sp2,
+    )
+    armor.add_oriented_box_ue(
+        (0.0, 13.7, 135.0),
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+        2.2,
+        1.4,
+        9.2,
+        b_sp2,
+    )
+    armor.add_oriented_box_ue(
+        (0.0, 10.6, 144.8),
+        (1.0, 0.0, 0.0),
+        (0.0, 0.90, 0.44),
+        (0.0, -0.44, 0.90),
+        10.2,
+        1.8,
+        3.2,
+        b_sp2,
+    )
+    # Front mid-rib & lower abdominal plates + angled side rib plates
+    for sign in (1.0, -1.0):
+        armor.add_oriented_box_ue(
+            (sign * 5.8, 11.5, 122.0),
+            (0.95, -sign * 0.31, 0.0),
+            (sign * 0.31, 0.95, 0.0),
+            (0.0, 0.0, 1.0),
+            6.5,
+            1.9,
+            5.6,
+            b_sp1,
+            b_sp2,
+            0.50,
+        )
+        armor.add_oriented_box_ue(
+            (sign * 11.6, 7.6, 117.0),
+            (0.67, -sign * 0.74, 0.0),
+            (sign * 0.74, 0.67, 0.0),
+            (0.0, 0.0, 1.0),
+            5.0,
+            1.7,
+            8.0,
+            b_sp1,
+            b_sp2,
+            0.35,
+        )
+    armor.add_oriented_box_ue(
+        (0.0, 11.5, 110.5),
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+        9.0,
+        1.9,
+        6.0,
+        b_sp1,
+        b_pelvis,
+        0.25,
+    )
+
+    # Sculpted crimson backplate (proud of charcoal tunic by ~2.2 cm)
+    for sign in (1.0, -1.0):
+        armor.add_oriented_box_ue(
+            (sign * 6.8, -11.4, 135.0),
+            (0.94, sign * 0.34, 0.0),
+            (-sign * 0.34, 0.94, 0.0),
+            (0.0, 0.0, 1.0),
+            7.6,
+            2.1,
+            8.8,
+            b_sp2,
+        )
+        armor.add_oriented_box_ue(
+            (sign * 11.6, -7.2, 122.0),
+            (0.71, sign * 0.71, 0.0),
+            (-sign * 0.71, 0.71, 0.0),
+            (0.0, 0.0, 1.0),
+            4.8,
+            1.6,
+            9.2,
+            b_sp2,
+            b_sp1,
+            0.40,
+        )
+    armor.add_oriented_box_ue(
+        (0.0, -13.0, 127.0),
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+        2.5,
+        1.5,
+        14.8,
+        b_sp2,
+        b_sp1,
+        0.40,
+    )
+    armor.add_oriented_box_ue(
+        (0.0, -10.8, 112.5),
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+        10.4,
+        1.9,
+        7.6,
+        b_sp1,
+        b_pelvis,
+        0.25,
+    )
+
+    # Dual shoulder-harness leather straps & side cuirass buckle straps (BrownLeather)
+    for side_idx, sign in enumerate((1.0, -1.0)):
+        clav_b = b_clav_l if side_idx == 0 else b_clav_r
+        leather.add_oriented_box_ue(
+            (sign * 10.8, 6.0, 144.8),
+            (1.0, 0.0, 0.0),
+            (0.0, 0.88, -0.47),
+            (0.0, 0.47, 0.88),
+            2.3,
+            5.0,
+            1.25,
+            b_sp2,
+            clav_b,
+            0.35,
+        )
+        leather.add_oriented_box_ue(
+            (sign * 10.8, 0.2, 148.0),
+            (1.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (0.0, 0.0, 1.0),
+            2.4,
+            5.2,
+            1.2,
+            b_sp2,
+            clav_b,
+            0.35,
+        )
+        leather.add_oriented_box_ue(
+            (sign * 10.8, -5.8, 144.6),
+            (1.0, 0.0, 0.0),
+            (0.0, 0.88, 0.47),
+            (0.0, -0.47, 0.88),
+            2.3,
+            5.0,
+            1.25,
+            b_sp2,
+            clav_b,
+            0.35,
+        )
+        # Side cuirass buckle straps
+        leather.add_oriented_box_ue(
+            (sign * 15.8, 0.2, 114.0),
+            (1.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (0.0, 0.0, 1.0),
+            1.2,
+            6.2,
+            1.4,
+            b_sp1,
+            b_sp2,
+            0.30,
+        )
+        leather.add_oriented_box_ue(
+            (sign * 16.8, 0.2, 123.0),
+            (1.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (0.0, 0.0, 1.0),
+            1.2,
+            6.4,
+            1.4,
+            b_sp2,
+            b_sp1,
+            0.40,
+        )
+
+    # ------------------------------------------------------------------
+    # 3A. Left Arm (+X, Armored): 3-Tier Laminated Crimson Pauldron,
+    #     Sculpted Crimson Forearm Vambrace, Fingerless Glove + Exposed Fingers
+    # ------------------------------------------------------------------
+    # Tier 1: Upper dome plate & outer bevel lip (clavicle_l -> upperarm_l)
+    armor.add_oriented_box_ue(
+        (26.2, 0.0, 149.2),
+        (0.93, 0.0, -0.37),
+        (0.0, 1.0, 0.0),
+        (0.37, 0.0, 0.93),
+        6.4,
+        9.4,
+        2.3,
+        b_clav_l,
+        b_ua_l,
+        0.30,
+    )
+    armor.add_oriented_box_ue(
+        (31.8, 0.0, 145.6),
+        (0.62, 0.0, -0.78),
+        (0.0, 1.0, 0.0),
+        (0.78, 0.0, 0.62),
+        4.2,
+        9.2,
+        1.9,
+        b_clav_l,
+        b_ua_l,
+        0.50,
+    )
+    armor.add_oriented_box_ue(
+        (26.4, 0.0, 151.6),
+        (0.93, 0.0, -0.37),
+        (0.0, 1.0, 0.0),
+        (0.37, 0.0, 0.93),
+        5.0,
+        2.1,
+        1.3,
+        b_clav_l,
+        b_ua_l,
+        0.25,
+    )
+    # Tier 2: Mid flared overlapping lame (upperarm_l)
+    armor.add_oriented_box_ue(
+        (32.2, 0.5, 138.8),
+        (0.94, 0.0, 0.34),
+        (0.0, 1.0, 0.0),
+        (-0.34, 0.0, 0.94),
+        2.1,
+        9.0,
+        4.6,
+        b_ua_l,
+        b_clav_l,
+        0.20,
+    )
+    armor.add_oriented_box_ue(
+        (27.6, 7.2, 138.8),
+        (0.71, -0.71, 0.0),
+        (0.71, 0.71, 0.0),
+        (0.0, 0.0, 1.0),
+        5.0,
+        1.9,
+        4.4,
+        b_ua_l,
+        b_clav_l,
+        0.20,
+    )
+    armor.add_oriented_box_ue(
+        (27.6, -6.4, 138.8),
+        (0.71, 0.71, 0.0),
+        (-0.71, 0.71, 0.0),
+        (0.0, 0.0, 1.0),
+        5.0,
+        1.9,
+        4.4,
+        b_ua_l,
+        b_clav_l,
+        0.20,
+    )
+    # Tier 3: Lower overlapping flared lame (upperarm_l)
+    armor.add_oriented_box_ue(
+        (33.0, 1.0, 130.6),
+        (0.96, 0.0, 0.28),
+        (0.0, 1.0, 0.0),
+        (-0.28, 0.0, 0.96),
+        2.0,
+        8.2,
+        4.2,
+        b_ua_l,
+    )
+    armor.add_oriented_box_ue(
+        (28.4, 6.8, 130.6),
+        (0.71, -0.71, 0.0),
+        (0.71, 0.71, 0.0),
+        (0.0, 0.0, 1.0),
+        4.6,
+        1.8,
+        4.0,
+        b_ua_l,
+    )
+    armor.add_oriented_box_ue(
+        (28.4, -5.2, 130.6),
+        (0.71, 0.71, 0.0),
+        (-0.71, 0.71, 0.0),
+        (0.0, 0.0, 1.0),
+        4.6,
+        1.8,
+        4.0,
+        b_ua_l,
+    )
+
+    # Sculpted crimson left forearm vambrace + outer shield + elbow cop + wrist flange
+    armor.add_lofted_tube_ue(
+        [
+            ((28.0, 4.1, 113.5), 6.3, 6.5, b_la_l, b_ua_l, 0.20),
+            ((28.2, 5.6, 107.0), 6.2, 6.4, b_la_l, b_la_l, 0.0),
+            ((28.2, 7.6, 98.5), 5.6, 5.8, b_la_l, b_la_l, 0.0),
+            ((28.1, 9.2, 91.5), 5.2, 5.4, b_la_l, b_hand_l, 0.20),
+        ],
+        sides=10,
+        cap_bottom=True,
+        cap_top=True,
+    )
+    la_l_axis = _v3_norm(_v3_sub(bones["hand_l"], bones["lowerarm_l"]))
+    la_l_ay = _v3_norm(_v3_cross(la_l_axis, (1.0, 0.0, 0.0)), (0.0, 1.0, 0.0))
+    armor.add_oriented_box_ue(
+        (33.8, 6.6, 102.5),
+        (1.0, 0.0, 0.0),
+        la_l_ay,
+        la_l_axis,
+        1.6,
+        4.2,
+        10.6,
+        b_la_l,
+    )
+    armor.add_oriented_box_ue(
+        (31.2, 1.5, 114.8),
+        (0.71, -0.71, 0.0),
+        (0.71, 0.71, 0.0),
+        (0.0, 0.0, 1.0),
+        3.6,
+        3.6,
+        3.8,
+        b_la_l,
+        b_ua_l,
+        0.35,
+    )
+    armor.add_oriented_box_ue(
+        (28.2, 9.0, 92.2),
+        (1.0, 0.0, 0.0),
+        la_l_ay,
+        la_l_axis,
+        5.8,
+        5.8,
+        1.6,
+        b_la_l,
+        b_hand_l,
+        0.25,
+    )
+
+    # ------------------------------------------------------------------
+    # 3B. Right Arm (-X, Bare Muscular Arm): Smooth 12-Sided Skin Loft,
+    #     Wrapped Brown Leather Wrist Bracer, Fingerless Glove + Fingers
+    #     (ZERO CrimsonArmor on X < -20 cm!)
+    # ------------------------------------------------------------------
+    skin.add_lofted_tube_ue(
+        [
+            ((-20.4, 0.0, 148.2), 5.4, 5.8, b_clav_r, b_ua_r, 0.45),
+            ((-22.8, 0.2, 144.0), 7.6, 7.8, b_ua_r, b_clav_r, 0.25),
+            ((-24.8, 0.8, 137.5), 7.0, 7.2, b_ua_r, b_ua_r, 0.0),
+            ((-26.2, 1.8, 129.0), 6.8, 7.0, b_ua_r, b_ua_r, 0.0),
+            ((-27.2, 3.0, 121.0), 6.0, 6.1, b_ua_r, b_la_r, 0.20),
+            ((-28.0, 4.0, 114.0), 5.4, 5.5, b_la_r, b_ua_r, 0.40),
+            ((-28.2, 5.4, 108.5), 5.7, 5.8, b_la_r, b_ua_r, 0.10),
+            ((-28.1, 6.6, 103.5), 5.3, 5.4, b_la_r, b_la_r, 0.0),
+        ],
+        sides=12,
+        cap_bottom=True,
+        cap_top=True,
+    )
+
+    # Wrapped brown leather right forearm wrist bracer (Z = 90..105 cm)
+    leather.add_lofted_tube_ue(
+        [
+            ((-28.1, 6.2, 104.8), 5.8, 5.9, b_la_r, b_la_r, 0.0),
+            ((-28.1, 7.2, 100.0), 5.6, 5.7, b_la_r, b_la_r, 0.0),
+            ((-28.0, 8.4, 95.0), 5.2, 5.3, b_la_r, b_hand_r, 0.10),
+            ((-28.0, 9.6, 90.2), 4.9, 5.0, b_la_r, b_hand_r, 0.30),
+        ],
+        sides=12,
+        cap_bottom=True,
+        cap_top=True,
+    )
+    la_r_axis = _v3_norm(_v3_sub(bones["hand_r"], bones["lowerarm_r"]))
+    la_r_ay = _v3_norm(_v3_cross(la_r_axis, (1.0, 0.0, 0.0)), (0.0, 1.0, 0.0))
+    for band_z, band_y, band_r in ((102.6, 6.7, 6.1), (97.6, 7.8, 5.8), (92.8, 9.0, 5.4)):
+        leather.add_oriented_box_ue(
+            (-28.1, band_y, band_z),
+            (1.0, 0.0, 0.0),
+            la_r_ay,
+            la_r_axis,
+            band_r,
+            band_r,
+            1.15,
+            b_la_r,
+            b_hand_r,
+            0.15 if band_z < 95.0 else 0.0,
+        )
+
+    # Fingerless combat gloves (BrownLeather) + exposed fingers & thumbs (Skin) for both hands
+    for side_idx, sign in enumerate((1.0, -1.0)):
+        hand_b = b_hand_l if side_idx == 0 else b_hand_r
+        hx_base = sign * 28.0
+        # Glove palm/backhand & knuckle guard
+        leather.add_oriented_box_ue(
+            (hx_base, 10.4, 86.4),
+            (1.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (0.0, 0.0, 1.0),
+            3.3,
+            4.3,
+            3.7,
+            hand_b,
+        )
+        leather.add_oriented_box_ue(
+            (hx_base + sign * 1.6, 11.4, 83.4),
+            (1.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (0.0, 0.0, 1.0),
+            2.1,
+            3.9,
+            1.15,
+            hand_b,
+        )
+        # 4 exposed fingers curled subtly inward + thumb (Skin)
+        for fi, fy in enumerate((8.0, 9.6, 11.2, 12.7)):
+            skin.add_oriented_box_ue(
+                (hx_base + sign * 0.4, fy, 80.5 - (0.3 if fi in (0, 3) else 0.0)),
+                (0.95, 0.0, -sign * 0.31),
+                (0.0, 1.0, 0.0),
+                (sign * 0.31, 0.0, 0.95),
+                1.05,
+                0.70,
+                2.25,
+                hand_b,
+            )
+        skin.add_oriented_box_ue(
+            (hx_base - sign * 2.5, 13.8, 84.5),
+            (0.80, -sign * 0.60, 0.0),
+            (sign * 0.60, 0.80, 0.0),
+            (0.0, 0.0, 1.0),
+            1.15,
+            1.8,
+            1.15,
+            hand_b,
+        )
+
+    # ------------------------------------------------------------------
+    # 4. Waist Utility Belt, Buckle, Cross-Strap & 4 3D Utility Pouches
+    # ------------------------------------------------------------------
+    leather.add_lofted_tube_ue(
+        [
+            ((0.0, 0.0, 94.0), 15.6, 11.4, b_pelvis, b_sp1, 0.10),
+            ((0.0, 0.0, 97.2), 15.8, 11.6, b_pelvis, b_sp1, 0.15),
+            ((0.0, 0.0, 100.4), 15.5, 11.3, b_pelvis, b_sp1, 0.25),
+        ],
+        sides=14,
+        cap_bottom=True,
+        cap_top=True,
+    )
+    # Front rectangular belt buckle (outer frame + stepped plate)
+    leather.add_oriented_box_ue(
+        (0.0, 12.2, 97.2),
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+        3.8,
+        1.4,
+        3.4,
+        b_pelvis,
+    )
+    leather.add_oriented_box_ue(
+        (0.0, 13.2, 97.2),
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+        2.4,
+        0.8,
+        2.1,
+        b_pelvis,
+    )
+    # Angled diagonal hip belt strap (front & back cross-straps)
+    leather.add_oriented_box_ue(
+        (0.0, 11.8, 92.8),
+        (0.96, 0.0, 0.28),
+        (0.0, 1.0, 0.0),
+        (-0.28, 0.0, 0.96),
+        14.8,
+        1.1,
+        1.65,
+        b_pelvis,
+    )
+    leather.add_oriented_box_ue(
+        (0.0, -11.6, 92.8),
+        (0.96, 0.0, 0.28),
+        (0.0, 1.0, 0.0),
+        (-0.28, 0.0, 0.96),
+        14.8,
+        1.1,
+        1.65,
+        b_pelvis,
+    )
+    # 2 large rectangular hip utility pouches (±16 cm, +Y front-side) + 2 rear waist pouches (-Y back)
+    for sign in (1.0, -1.0):
+        # Hip utility pouch + beveled flap lid
+        leather.add_oriented_box_ue(
+            (sign * 15.8, 5.2, 91.8),
+            (0.91, -sign * 0.42, 0.0),
+            (sign * 0.42, 0.91, 0.0),
+            (0.0, 0.0, 1.0),
+            3.0,
+            4.2,
+            5.4,
+            b_pelvis,
+        )
+        leather.add_oriented_box_ue(
+            (sign * 16.2, 5.4, 96.2),
+            (0.91, -sign * 0.42, 0.0),
+            (sign * 0.42, 0.91, 0.0),
+            (0.0, 0.0, 1.0),
+            3.3,
+            4.5,
+            1.6,
+            b_pelvis,
+        )
+        # Rear waist pouch + beveled flap lid
+        leather.add_oriented_box_ue(
+            (sign * 8.2, -12.4, 93.4),
+            (0.96, sign * 0.28, 0.0),
+            (-sign * 0.28, 0.96, 0.0),
+            (0.0, 0.0, 1.0),
+            4.4,
+            2.8,
+            4.6,
+            b_pelvis,
+        )
+        leather.add_oriented_box_ue(
+            (sign * 8.2, -12.8, 97.1),
+            (0.96, sign * 0.28, 0.0),
+            (-sign * 0.28, 0.96, 0.0),
+            (0.0, 0.0, 1.0),
+            4.6,
+            3.1,
+            1.4,
+            b_pelvis,
+        )
+
+    # ------------------------------------------------------------------
+    # 5. Pleated Dark Navy-Charcoal Trousers, Diamond-Faceted Crimson
+    #    Knee Guards + Leather Straps & Folded-Cuff Boots (Z = 0.0 cm)
+    # ------------------------------------------------------------------
+    # Pelvis seat bridge
+    cloth.add_lofted_tube_ue(
+        [
+            ((0.0, 0.0, 84.5), 14.6, 10.2, b_pelvis, b_pelvis, 0.0),
+            ((0.0, 0.0, 89.5), 15.2, 10.8, b_pelvis, b_pelvis, 0.0),
+            ((0.0, 0.0, 94.8), 14.8, 10.4, b_pelvis, b_sp1, 0.10),
+        ],
+        sides=12,
+        cap_bottom=True,
+        cap_top=True,
+    )
+
+    for side_idx, sign in enumerate((1.0, -1.0)):
+        thigh_b = b_thigh_l if side_idx == 0 else b_thigh_r
+        calf_b = b_calf_l if side_idx == 0 else b_calf_r
+        foot_b = b_foot_l if side_idx == 0 else b_foot_r
+
+        # Pleated trouser leg stopping cleanly inside folded boot cuff at Z = 33.5 cm
+        cloth.add_lofted_tube_ue(
+            [
+                ((sign * 10.5, 0.0, 93.0), 8.6, 9.0, b_pelvis, thigh_b, 0.50),
+                ((sign * 11.2, 0.3, 82.0), 8.8, 9.2, thigh_b, b_pelvis, 0.15),
+                ((sign * 11.6, 0.9, 68.0), 8.4, 8.7, thigh_b, thigh_b, 0.0),
+                ((sign * 11.8, 1.5, 56.0), 7.4, 7.7, thigh_b, calf_b, 0.25),
+                ((sign * 12.0, 2.0, 48.0), 7.0, 7.2, calf_b, thigh_b, 0.40),
+                ((sign * 12.0, 2.5, 39.5), 6.8, 7.0, calf_b, calf_b, 0.0),
+                ((sign * 12.0, 2.9, 33.5), 6.2, 6.4, calf_b, calf_b, 0.0),
+            ],
+            sides=12,
+            cap_bottom=True,
+            cap_top=True,
+        )
+        # Subtle upper-thigh cargo pocket + flap trim
+        cloth.add_oriented_box_ue(
+            (sign * 19.0, 0.5, 74.0),
+            (1.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (0.0, 0.0, 1.0),
+            1.4,
+            4.2,
+            5.8,
+            thigh_b,
+        )
+        cloth.add_oriented_box_ue(
+            (sign * 19.4, 0.5, 78.8),
+            (1.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (0.0, 0.0, 1.0),
+            1.6,
+            4.4,
+            1.2,
+            thigh_b,
+        )
+
+        # Diamond-faceted crimson knee guard (rotated 45 deg + protruding center diamond ridge)
+        armor.add_oriented_box_ue(
+            (sign * 12.0, 8.6, 48.0),
+            (0.7071, 0.0, 0.7071),
+            (0.0, 1.0, 0.0),
+            (-0.7071, 0.0, 0.7071),
+            4.8,
+            1.8,
+            4.8,
+            calf_b,
+            thigh_b,
+            0.25,
+        )
+        armor.add_oriented_box_ue(
+            (sign * 12.0, 10.2, 48.0),
+            (0.7071, 0.0, 0.7071),
+            (0.0, 1.0, 0.0),
+            (-0.7071, 0.0, 0.7071),
+            3.0,
+            1.4,
+            3.0,
+            calf_b,
+            thigh_b,
+            0.25,
+        )
+        for wing in (1.0, -1.0):
+            armor.add_oriented_box_ue(
+                (sign * 12.0 + wing * 5.2, 6.2, 48.0),
+                (0.85, -wing * 0.53, 0.0),
+                (wing * 0.53, 0.85, 0.0),
+                (0.0, 0.0, 1.0),
+                3.2,
+                1.4,
+                4.2,
+                calf_b,
+                thigh_b,
+                0.25,
+            )
+
+        # Horizontal brown leather knee straps wrapping around calf_l/r
+        for strap_z0, strap_z1 in ((50.0, 52.0), (44.0, 46.0)):
+            leather.add_lofted_tube_ue(
+                [
+                    ((sign * 12.0, 2.0, strap_z0), 7.5, 7.7, calf_b, thigh_b, 0.25),
+                    ((sign * 12.0, 2.0, strap_z1), 7.5, 7.7, calf_b, thigh_b, 0.25),
+                ],
+                sides=10,
+                cap_bottom=True,
+                cap_top=True,
+            )
+
+        # Folded-cuff mid-calf brown leather boot top collar (Z = 31.5..37.2 cm)
+        leather.add_lofted_tube_ue(
+            [
+                ((sign * 12.0, 2.8, 31.5), 7.5, 7.8, calf_b, calf_b, 0.0),
+                ((sign * 12.0, 2.9, 34.5), 7.9, 8.2, calf_b, calf_b, 0.0),
+                ((sign * 12.0, 2.9, 37.2), 7.4, 7.7, calf_b, calf_b, 0.0),
+            ],
+            sides=12,
+            cap_bottom=True,
+            cap_top=True,
+        )
+        # Mid-calf leather boot shaft (Z = 9.5..33.0 cm)
+        leather.add_lofted_tube_ue(
+            [
+                ((sign * 12.0, 2.9, 33.0), 6.9, 7.1, calf_b, calf_b, 0.0),
+                ((sign * 12.0, 3.3, 24.0), 6.3, 6.6, calf_b, calf_b, 0.0),
+                ((sign * 12.0, 3.7, 15.0), 5.7, 6.1, calf_b, foot_b, 0.25),
+                ((sign * 12.0, 4.0, 9.5), 5.8, 6.5, foot_b, calf_b, 0.35),
+            ],
+            sides=12,
+            cap_bottom=True,
+            cap_top=True,
+        )
+        # Boot cuff decorative outer buckle + ankle & instep leather buckle straps
+        leather.add_oriented_box_ue(
+            (sign * 19.6, 3.0, 33.8),
+            (1.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (0.0, 0.0, 1.0),
+            0.9,
+            1.6,
+            1.6,
+            calf_b,
+        )
+        leather.add_oriented_box_ue(
+            (sign * 12.0, 4.0, 12.4),
+            (1.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (0.0, 0.0, 1.0),
+            6.2,
+            6.6,
+            1.3,
+            foot_b,
+            calf_b,
+            0.45,
+        )
+        leather.add_oriented_box_ue(
+            (sign * 18.4, 4.0, 12.4),
+            (1.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (0.0, 0.0, 1.0),
+            0.9,
+            1.6,
+            1.6,
+            foot_b,
+            calf_b,
+            0.45,
+        )
+        leather.add_oriented_box_ue(
+            (sign * 12.0, 11.2, 7.6),
+            (1.0, 0.0, 0.0),
+            (0.0, 0.90, -0.44),
+            (0.0, 0.44, 0.90),
+            5.6,
+            2.2,
+            1.4,
+            foot_b,
+        )
+        # Sculpted boot vamp, heel, toe box & flat soles touching Z = 0.0 cm
+        leather.add_tapered_box_ue((sign * 12.0, 5.2, 2.6), 7.6, 5.6, 8.2, 5.3, 7.2, foot_b)
+        leather.add_tapered_box_ue((sign * 12.0, 14.2, 2.6), 5.6, 5.3, 5.6, 4.2, 4.0, foot_b)
+        leather.add_oriented_box_ue(
+            (sign * 12.0, 19.2, 4.6),
+            (1.0, 0.0, 0.0),
+            (0.0, 0.92, -0.39),
+            (0.0, 0.39, 0.92),
+            4.0,
+            2.2,
+            1.8,
+            foot_b,
+        )
+        # Thick flat boot soles touching Z = 0.0 cm
+        leather.add_tapered_box_ue((sign * 12.0, 2.0, 0.0), 2.8, 5.8, 5.6, 5.7, 5.4, foot_b)
+        leather.add_tapered_box_ue((sign * 12.0, 13.0, 0.0), 2.6, 5.7, 8.6, 5.4, 8.0, foot_b)
+
+    return multi
 
 
 def build_brute_mesh(bones: dict[str, tuple[float, float, float]]) -> MeshBuilder:
@@ -788,7 +2156,7 @@ class GlbWriter:
             f.write(bin_chunk)
 
 
-def _pack_mesh_primitive(writer: GlbWriter, mb: MeshBuilder) -> dict:
+def _pack_mesh_primitive(writer: GlbWriter, mb: MeshBuilder, material_index: int = 0) -> dict:
     pos_bytes = b"".join(struct.pack("<3f", *p) for p in mb.positions)
     min_p = [min(p[i] for p in mb.positions) for i in range(3)]
     max_p = [max(p[i] for p in mb.positions) for i in range(3)]
@@ -810,7 +2178,7 @@ def _pack_mesh_primitive(writer: GlbWriter, mb: MeshBuilder) -> dict:
         attrs["JOINTS_0"] = writer.add_accessor(j_bytes, 5121, len(mb.joints), "VEC4", target=34962)
         attrs["WEIGHTS_0"] = writer.add_accessor(w_bytes, 5126, len(mb.weights), "VEC4", target=34962)
 
-    return {"attributes": attrs, "indices": idx_acc, "material": 0}
+    return {"attributes": attrs, "indices": idx_acc, "material": material_index}
 
 
 def export_character_glb(
@@ -818,11 +2186,24 @@ def export_character_glb(
     archetype: str,
     mesh_name: str,
     bones_ue: dict[str, tuple[float, float, float]],
-    mesh_builder: MeshBuilder,
+    mesh_builder: MeshBuilder | MultiSlotMeshBuilder,
     cues: list[str],
 ) -> None:
     writer = GlbWriter()
-    primitive = _pack_mesh_primitive(writer, mesh_builder)
+    if isinstance(mesh_builder, MultiSlotMeshBuilder):
+        primitives = [
+            _pack_mesh_primitive(writer, mesh_builder.slot(slot_name), material_index=idx)
+            for idx, slot_name in enumerate(mesh_builder.slot_names)
+        ]
+        materials = mesh_builder.materials
+    else:
+        primitives = [_pack_mesh_primitive(writer, mesh_builder, material_index=0)]
+        materials = [
+            {
+                "name": "M_Greybox",
+                "pbrMetallicRoughness": {"baseColorFactor": [0.7, 0.7, 0.72, 1.0], "metallicFactor": 0.15, "roughnessFactor": 0.6},
+            }
+        ]
 
     # Nodes 0..20 = joints; Node 21 = skinned mesh node
     world_gltf: dict[str, tuple[float, float, float]] = {
@@ -904,8 +2285,8 @@ def export_character_glb(
         "scene": 0,
         "scenes": [{"name": mesh_name, "nodes": [0, mesh_node_idx]}],
         "nodes": nodes,
-        "materials": [{"name": "M_Greybox", "pbrMetallicRoughness": {"baseColorFactor": [0.7, 0.7, 0.72, 1.0], "metallicFactor": 0.15, "roughnessFactor": 0.6}}],
-        "meshes": [{"name": mesh_name, "primitives": [primitive]}],
+        "materials": materials,
+        "meshes": [{"name": mesh_name, "primitives": primitives}],
         "skins": [{"name": f"{mesh_name}_Skin", "inverseBindMatrices": ibm_acc, "skeleton": 0, "joints": list(range(len(BONE_HIERARCHY)))}],
         "animations": animations,
     }
@@ -931,8 +2312,17 @@ def generate_all(output_dir: str) -> dict[str, str]:
     os.makedirs(abs_output_dir, exist_ok=True)
     outputs: dict[str, str] = {}
 
-    specs: list[tuple[str, str, Callable[[], dict[str, tuple[float, float, float]]], Callable[[dict[str, tuple[float, float, float]]], MeshBuilder], list[str]]] = [
+    specs: list[
+        tuple[
+            str,
+            str,
+            Callable[[], dict[str, tuple[float, float, float]]],
+            Callable[[dict[str, tuple[float, float, float]]], MeshBuilder | MultiSlotMeshBuilder],
+            list[str],
+        ]
+    ] = [
         ("Humanoid", "SKM_Humanoid", build_humanoid_skeleton_ue, build_humanoid_mesh, HUMANOID_CUES),
+        ("Dart", "SKM_Dart", build_humanoid_skeleton_ue, build_dart_mesh, HUMANOID_CUES),
         ("Brute", "SKM_Brute", build_brute_skeleton_ue, build_brute_mesh, BRUTE_CUES),
         ("Wisp", "SKM_Wisp", build_wisp_skeleton_ue, build_wisp_mesh, WISP_CUES),
     ]
