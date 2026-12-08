@@ -16,7 +16,7 @@ namespace
 		Setup.Settings.Seed = Seed;
 		Setup.Settings.bAutoStrike = true;
 
-		FCombatantSetup HeroA = BattleTestFixtures::MakeHero(TEXT("Rhen"), 16);
+		FCombatantSetup HeroA = BattleTestFixtures::MakeHero(TEXT("Dart"), 16);
 		HeroA.Stats.MaxHP = 800;
 		HeroA.Stats.Attack = 120;
 		HeroA.Stats.Defense = 22;

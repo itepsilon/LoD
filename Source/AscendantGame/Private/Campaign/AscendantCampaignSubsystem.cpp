@@ -603,6 +603,7 @@ bool UAscendantCampaignSubsystem::LoadFromSlot(int32 InSlotIndex)
 	}
 
 	FCampaignState CandidateState = ConvertSaveGameToState(*Loaded);
+	MigrateLegacyHeroIdsIfNeeded(CandidateState);
 	MigrateLegacyGearIfNeeded(*Loaded, CandidateState);
 	FBattleProgression::SanitizeLoadedState(CandidateState, HeroSpecs, ItemCatalog, EncounterSpecs, GearCatalog);
 	FFieldWorldState CandidateFieldState = ConvertSaveGameToFieldState(*Loaded, CandidateState);
@@ -648,6 +649,7 @@ FAscendantSaveSlotSummary UAscendantCampaignSubsystem::GetSlotSummary(int32 InSl
 	FCampaignState CandidateState = ConvertSaveGameToState(*Loaded);
 	if (ActiveCampaignDef)
 	{
+		MigrateLegacyHeroIdsIfNeeded(CandidateState);
 		MigrateLegacyGearIfNeeded(*Loaded, CandidateState);
 		FBattleProgression::SanitizeLoadedState(CandidateState, HeroSpecs, ItemCatalog, EncounterSpecs, GearCatalog);
 		if (ActiveCampaignDef->Encounters.IsValidIndex(CandidateState.ActiveEncounterIndex))
@@ -685,6 +687,34 @@ void UAscendantCampaignSubsystem::RebuildCoreSpecs()
 		EncounterSpecs.Reset();
 		GearCatalog.Reset();
 		StartingArmory.Reset();
+	}
+}
+
+void UAscendantCampaignSubsystem::MigrateLegacyHeroIdsIfNeeded(FCampaignState& InOutState) const
+{
+	const bool bCampaignHasDart = HeroSpecs.ContainsByPredicate(
+		[](const FHeroCampaignSpec& Spec) { return Spec.HeroId == TEXT("Dart"); });
+	const bool bCampaignHasRhen = HeroSpecs.ContainsByPredicate(
+		[](const FHeroCampaignSpec& Spec) { return Spec.HeroId == TEXT("Rhen"); });
+	if (!bCampaignHasDart || bCampaignHasRhen)
+	{
+		return;
+	}
+
+	const bool bAlreadyHasDartEntry = InOutState.Party.ContainsByPredicate(
+		[](const FHeroProgressState& Entry) { return Entry.HeroId == TEXT("Dart"); });
+	if (bAlreadyHasDartEntry)
+	{
+		return;
+	}
+
+	for (FHeroProgressState& Entry : InOutState.Party)
+	{
+		if (Entry.HeroId == TEXT("Rhen"))
+		{
+			Entry.HeroId = TEXT("Dart");
+			break;
+		}
 	}
 }
 

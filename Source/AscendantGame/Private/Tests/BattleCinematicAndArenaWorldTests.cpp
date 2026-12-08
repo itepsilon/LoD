@@ -156,7 +156,7 @@ void FBattleCinematicAndArenaWorldSpec::Define()
 		}
 
 		ULevelSequence* HeroSeq = NewObject<ULevelSequence>(GetTransientPackage());
-		UBattleSequenceSeedLibrary::PopulateAscendLevelSequence(HeroSeq, EBattleAscendCameraProfile::Rhen);
+		UBattleSequenceSeedLibrary::PopulateAscendLevelSequence(HeroSeq, EBattleAscendCameraProfile::Dart);
 
 		UBattleEncounterDefinition* Encounter = MakeTransientEncounter(1, 1, 21);
 		// Give hero fast 1-beat 100-SP chain so 1 attack fills Spirit to 100

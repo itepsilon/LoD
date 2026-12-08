@@ -139,8 +139,8 @@ namespace
 	{
 		using namespace AscendantTestFixtures;
 		UBattleEncounterDefinition* Enc0 = MakeTransientEncounter(2, 1, 71);
-		Enc0->Party[0]->CombatantId = TEXT("Rhen");
-		Enc0->Party[0]->DisplayName = FText::FromString(TEXT("Rhen"));
+		Enc0->Party[0]->CombatantId = TEXT("Dart");
+		Enc0->Party[0]->DisplayName = FText::FromString(TEXT("Dart"));
 		Enc0->Party[0]->MaxHP = 420;
 		Enc0->Party[0]->MaxMP = 60;
 		Enc0->Party[0]->Attack = 46;
@@ -173,8 +173,8 @@ namespace
 			return G;
 		};
 
-		UBattleGearDefinition* IronBlade = MakeGear(TEXT("IronBroadblade"), TEXT("Iron Broadblade"), EBattleGearSlotType::Weapon, TEXT("Rhen"));
-		OutSunBlade = MakeGear(TEXT("SunforgedBroadblade"), TEXT("Sunforged Broadblade"), EBattleGearSlotType::Weapon, TEXT("Rhen"));
+		UBattleGearDefinition* IronBlade = MakeGear(TEXT("IronBroadblade"), TEXT("Iron Broadblade"), EBattleGearSlotType::Weapon, TEXT("Dart"));
+		OutSunBlade = MakeGear(TEXT("SunforgedBroadblade"), TEXT("Sunforged Broadblade"), EBattleGearSlotType::Weapon, TEXT("Dart"));
 		OutSunBlade->BonusMaxHP = 40;
 		OutSunBlade->BonusAttack = 14;
 		OutSunBlade->SpiritGainBonus = 0.10f;
@@ -230,7 +230,7 @@ void FBattleGearAndArmoryWorldSpec::Define()
 		UAscendantCampaignSubsystem* Sub = TestWorld.GameInstance->GetSubsystem<UAscendantCampaignSubsystem>();
 		Sub->InitializeWithDefinition(Campaign);
 
-		// 1. Field Camp Armory live stat delta preview + EquipGear updates Rhen 3D weapon tint
+		// 1. Field Camp Armory live stat delta preview + EquipGear updates Dart 3D weapon tint
 		AFieldPlayerController* FieldPC = TestWorld.World->SpawnActor<AFieldPlayerController>();
 		AFieldHeroCharacter* FieldHero = TestWorld.World->SpawnActor<AFieldHeroCharacter>(
 			FFieldSanctumLayout::GetShrineSpawnLocation(),
@@ -240,29 +240,29 @@ void FBattleGearAndArmoryWorldSpec::Define()
 		FieldPC->SwitchCampTab(1); // Armory
 		TestEqual(TEXT("Switched to Armory tab"), FieldPC->GetCampModel().GetActiveTab(), EBattleCampTab::Armory);
 
-		// Row 0 = Rhen Weapon; Sub 1 = SunforgedBroadblade
+		// Row 0 = Dart Weapon; Sub 1 = SunforgedBroadblade
 		FieldPC->OnNavigate(1, 0);
 		const FString PreviewText = FieldPC->GetHUDWidget()->GetCampWidget()->GetDetailText().ToString();
 		TestTrue(TEXT("Armory preview shows stat delta arrow"), PreviewText.Contains(TEXT("->")));
 		TestTrue(TEXT("Armory preview shows +10 percent Spirit Gain"), PreviewText.Contains(TEXT("+10% Spirit Gain")));
 
 		FieldPC->HandleConfirm();
-		TestEqual(TEXT("Rhen equipped SunforgedBroadblade"), Sub->GetState().Party[0].EquippedGear.WeaponId, FName(TEXT("SunforgedBroadblade")));
+		TestEqual(TEXT("Dart equipped SunforgedBroadblade"), Sub->GetState().Party[0].EquippedGear.WeaponId, FName(TEXT("SunforgedBroadblade")));
 		TestTrue(
 			TEXT("FieldHero weapon tint updated to Sunforged gold"),
 			FieldHero->GetCurrentWeaponTint().Equals(SunBlade->WeaponTint, 0.02f));
 
-		// Row 2 = Rhen Relic; Sub 1 = CinderwardTalisman
+		// Row 2 = Dart Relic; Sub 1 = CinderwardTalisman
 		FieldPC->OnNavigate(0, 2);
 		FieldPC->OnNavigate(1, 0);
 		const FString RelicPreview = FieldPC->GetHUDWidget()->GetCampWidget()->GetDetailText().ToString();
 		TestTrue(TEXT("Relic preview lists Ember Ward"), RelicPreview.Contains(TEXT("Ember Ward (-35%)")));
 		TestTrue(TEXT("Relic preview lists Burn Immune"), RelicPreview.Contains(TEXT("Burn Immune")));
 		FieldPC->HandleConfirm();
-		TestEqual(TEXT("Rhen equipped CinderwardTalisman"), Sub->GetState().Party[0].EquippedGear.RelicId, FName(TEXT("CinderwardTalisman")));
+		TestEqual(TEXT("Dart equipped CinderwardTalisman"), Sub->GetState().Party[0].EquippedGear.RelicId, FName(TEXT("CinderwardTalisman")));
 		FieldPC->HandleBack();
 
-		// 2. Battle starts with gold weapon tint on Rhen actor, Burn Immune popup on enemy StrongAttack, and Victory gear drop line
+		// 2. Battle starts with gold weapon tint on Dart actor, Burn Immune popup on enemy StrongAttack, and Victory gear drop line
 		ABattleDirector* Director = TestWorld.World->SpawnActor<ABattleDirector>();
 		double FakeNow = 10.0;
 		Director->Encounter = Campaign->Encounters[0].Encounter;
@@ -289,10 +289,10 @@ void FBattleGearAndArmoryWorldSpec::Define()
 
 		TestTrue(TEXT("Battle started"), Director->StartBattle());
 
-		ABattleCombatantActor* RhenActor = Director->GetCombatantActor(0);
-		if (TestNotNull(TEXT("Rhen battle actor valid"), RhenActor))
+		ABattleCombatantActor* DartActor = Director->GetCombatantActor(0);
+		if (TestNotNull(TEXT("Dart battle actor valid"), DartActor))
 		{
-			TestTrue(TEXT("Battle Rhen weapon tint is Sunforged gold"), RhenActor->GetWeaponTint().Equals(SunBlade->WeaponTint, 0.02f));
+			TestTrue(TEXT("Battle Dart weapon tint is Sunforged gold"), DartActor->GetWeaponTint().Equals(SunBlade->WeaponTint, 0.02f));
 		}
 
 		auto QueueContainsBurnImmune = [&BattlePC]() -> bool
@@ -323,7 +323,7 @@ void FBattleGearAndArmoryWorldSpec::Define()
 		}
 		TestTrue(TEXT("Observed StatusResisted for Burn"), bSawStatusResisted);
 		TestTrue(TEXT("HUD popup queue contains BURN IMMUNE with Resist style"), bSawBurnImmunePopup || QueueContainsBurnImmune());
-		TestFalse(TEXT("Rhen did not receive Burn"), Director->GetSimulation().GetCombatant(0).HasStatus(EBattleStatus::Burn));
+		TestFalse(TEXT("Dart did not receive Burn"), Director->GetSimulation().GetCombatant(0).HasStatus(EBattleStatus::Burn));
 
 		// Defeat enemy and verify Victory_GearDrop line for Starweaver Charm
 		Director->ApplyAccessibility(0.0f, false, true);

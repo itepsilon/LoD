@@ -129,11 +129,11 @@ void FBattleCampModelSpec::Define()
 {
 	It(TEXT("navigates all four Camp tabs equips chains triggers Rest launches encounters and dispatches Save Load"), [this]()
 	{
-		FHeroCampaignSpec Rhen;
-		Rhen.HeroId = TEXT("Rhen");
-		Rhen.BaseStats = { 420, 46, 18, 11 };
-		Rhen.Chains = { { TEXT("EmberRush"), 1 }, { TEXT("TwinFang"), 2 } };
-		const TArray<FHeroCampaignSpec> Heroes = { Rhen };
+		FHeroCampaignSpec Dart;
+		Dart.HeroId = TEXT("Dart");
+		Dart.BaseStats = { 420, 46, 18, 11 };
+		Dart.Chains = { { TEXT("EmberRush"), 1 }, { TEXT("TwinFang"), 2 } };
+		const TArray<FHeroCampaignSpec> Heroes = { Dart };
 		const TArray<FBattleItemSpec> Catalog = { { TEXT("SunleafTonic"), EBattleItemEffect::HealHP, 180 } };
 		const TArray<FEncounterCampaignSpec> Encounters = {
 			{ TEXT("OuterSteps"), 1, {} },
@@ -181,15 +181,15 @@ void FBattleCampModelSpec::Define()
 
 	It(TEXT("rejects locked chains and locked encounters validates PouchRest items and supports NewCampaign and Back"), [this]()
 	{
-		FHeroCampaignSpec Rhen;
-		Rhen.HeroId = TEXT("Rhen");
-		Rhen.BaseStats = { 420, 46, 18, 11 };
-		Rhen.Chains = { { TEXT("EmberRush"), 1 }, { TEXT("TwinFang"), 2 } };
+		FHeroCampaignSpec Dart;
+		Dart.HeroId = TEXT("Dart");
+		Dart.BaseStats = { 420, 46, 18, 11 };
+		Dart.Chains = { { TEXT("EmberRush"), 1 }, { TEXT("TwinFang"), 2 } };
 		FHeroCampaignSpec Lyra;
 		Lyra.HeroId = TEXT("Lyra");
 		Lyra.BaseStats = { 360, 38, 16, 14 };
 		Lyra.Chains = { { TEXT("GaleStep"), 1 } };
-		const TArray<FHeroCampaignSpec> Heroes = { Rhen, Lyra };
+		const TArray<FHeroCampaignSpec> Heroes = { Dart, Lyra };
 
 		const TArray<FBattleItemSpec> Catalog = {
 			{ TEXT("SunleafTonic"), EBattleItemEffect::HealHP, 180 },
@@ -264,12 +264,12 @@ void FBattleCampModelSpec::Define()
 
 	It(TEXT("filters Armory sub-options by hero enforces single-copy In Use and validates Relic Unequip"), [this]()
 	{
-		FHeroCampaignSpec Rhen;
-		Rhen.HeroId = TEXT("Rhen");
-		Rhen.BaseStats = { 420, 46, 18, 11, 60 };
-		Rhen.Chains = { { TEXT("EmberRush"), 1 } };
-		Rhen.StarterGear.WeaponId = TEXT("IronBroadblade");
-		Rhen.StarterGear.ArmorId = TEXT("WayfarerBrigandine");
+		FHeroCampaignSpec Dart;
+		Dart.HeroId = TEXT("Dart");
+		Dart.BaseStats = { 420, 46, 18, 11, 60 };
+		Dart.Chains = { { TEXT("EmberRush"), 1 } };
+		Dart.StarterGear.WeaponId = TEXT("IronBroadblade");
+		Dart.StarterGear.ArmorId = TEXT("WayfarerBrigandine");
 
 		FHeroCampaignSpec Iselle;
 		Iselle.HeroId = TEXT("Iselle");
@@ -278,7 +278,7 @@ void FBattleCampModelSpec::Define()
 		Iselle.StarterGear.WeaponId = TEXT("ZephyrFoil");
 		Iselle.StarterGear.ArmorId = TEXT("WayfarerBrigandine");
 
-		const TArray<FHeroCampaignSpec> Heroes = { Rhen, Iselle };
+		const TArray<FHeroCampaignSpec> Heroes = { Dart, Iselle };
 		const TArray<FBattleItemSpec> Catalog;
 		const TArray<FEncounterCampaignSpec> Encounters = { { TEXT("OuterSteps"), 1, {} } };
 
@@ -286,13 +286,13 @@ void FBattleCampModelSpec::Define()
 		FBattleGearSpec IronBlade;
 		IronBlade.Id = TEXT("IronBroadblade");
 		IronBlade.Slot = EBattleGearSlot::Weapon;
-		IronBlade.RestrictedHeroId = TEXT("Rhen");
+		IronBlade.RestrictedHeroId = TEXT("Dart");
 		GearCatalog.Add(IronBlade);
 
 		FBattleGearSpec SunBlade;
 		SunBlade.Id = TEXT("SunforgedBroadblade");
 		SunBlade.Slot = EBattleGearSlot::Weapon;
-		SunBlade.RestrictedHeroId = TEXT("Rhen");
+		SunBlade.RestrictedHeroId = TEXT("Dart");
 		SunBlade.StatBonus = { 40, 14, 0, 0, 0 };
 		GearCatalog.Add(SunBlade);
 
@@ -321,11 +321,11 @@ void FBattleCampModelSpec::Define()
 			{ { TEXT("SunforgedBroadblade"), 1 }, { TEXT("VanguardCrest"), 1 } });
 
 		// Hero-restricted weapon filtering
-		const TArray<FName> RhenWeapons = FBattleCampModel::BuildArmorySubOptions(0, State, Heroes, GearCatalog);
-		TestEqual(TEXT("Rhen sees 2 own weapons"), RhenWeapons.Num(), 2);
-		TestTrue(TEXT("Rhen sees IronBroadblade"), RhenWeapons.Contains(FName(TEXT("IronBroadblade"))));
-		TestTrue(TEXT("Rhen sees SunforgedBroadblade"), RhenWeapons.Contains(FName(TEXT("SunforgedBroadblade"))));
-		TestFalse(TEXT("Rhen does not see Iselle ZephyrFoil"), RhenWeapons.Contains(FName(TEXT("ZephyrFoil"))));
+		const TArray<FName> DartWeapons = FBattleCampModel::BuildArmorySubOptions(0, State, Heroes, GearCatalog);
+		TestEqual(TEXT("Dart sees 2 own weapons"), DartWeapons.Num(), 2);
+		TestTrue(TEXT("Dart sees IronBroadblade"), DartWeapons.Contains(FName(TEXT("IronBroadblade"))));
+		TestTrue(TEXT("Dart sees SunforgedBroadblade"), DartWeapons.Contains(FName(TEXT("SunforgedBroadblade"))));
+		TestFalse(TEXT("Dart does not see Iselle ZephyrFoil"), DartWeapons.Contains(FName(TEXT("ZephyrFoil"))));
 
 		const TArray<FName> IselleWeapons = FBattleCampModel::BuildArmorySubOptions(3, State, Heroes, GearCatalog);
 		TestEqual(TEXT("Iselle sees 1 own weapon"), IselleWeapons.Num(), 1);
@@ -335,7 +335,7 @@ void FBattleCampModelSpec::Define()
 		// Relic Unequip rejected when empty, allowed when occupied
 		FBattleCampModel Camp;
 		Camp.Open(EBattleCampTab::Armory);
-		Camp.SelectRow(2, State, Heroes, Catalog, Encounters, GearCatalog); // Rhen Relic
+		Camp.SelectRow(2, State, Heroes, Catalog, Encounters, GearCatalog); // Dart Relic
 		TestEqual(
 			TEXT("Relic Unequip rejected when slot already empty"),
 			Camp.Confirm(State, Heroes, Catalog, Encounters, GearCatalog).Type,
@@ -343,14 +343,14 @@ void FBattleCampModelSpec::Define()
 
 		Camp.MoveSubOption(1, State, Heroes, Catalog, Encounters, GearCatalog); // VanguardCrest
 		const FBattleCampAction EquipRelicAct = Camp.Confirm(State, Heroes, Catalog, Encounters, GearCatalog);
-		TestEqual(TEXT("Rhen can equip VanguardCrest"), EquipRelicAct.Type, EBattleCampActionType::EquipGear);
+		TestEqual(TEXT("Dart can equip VanguardCrest"), EquipRelicAct.Type, EBattleCampActionType::EquipGear);
 		TestEqual(TEXT("EquipRelic targets Hero 0"), EquipRelicAct.PrimaryIndex, 0);
 		TestEqual(TEXT("EquipRelic targets Relic slot"), EquipRelicAct.SecondaryIndex, static_cast<int32>(EBattleGearSlot::Relic));
 		TestEqual(TEXT("EquipRelic targets VanguardCrest"), EquipRelicAct.TargetId, FName(TEXT("VanguardCrest")));
 
-		TestTrue(TEXT("Equip VanguardCrest on Rhen"), FBattleProgression::EquipGear(State, Heroes, GearCatalog, 0, EBattleGearSlot::Relic, TEXT("VanguardCrest")));
+		TestTrue(TEXT("Equip VanguardCrest on Dart"), FBattleProgression::EquipGear(State, Heroes, GearCatalog, 0, EBattleGearSlot::Relic, TEXT("VanguardCrest")));
 
-		// Now Sub 0 (Unequip) on Rhen Relic succeeds
+		// Now Sub 0 (Unequip) on Dart Relic succeeds
 		Camp.SelectSubOption(0, State, Heroes, Catalog, GearCatalog);
 		const FBattleCampAction UnequipRelicAct = Camp.Confirm(State, Heroes, Catalog, Encounters, GearCatalog);
 		TestEqual(TEXT("Relic Unequip allowed when occupied"), UnequipRelicAct.Type, EBattleCampActionType::EquipGear);
@@ -1020,8 +1020,8 @@ void FBattleCampaignLoopSpec::Define()
 		}
 
 		UBattleEncounterDefinition* Enc1 = AscendantTestFixtures::MakeTransientEncounter(2, 1, 23);
-		Enc1->Party[0]->CombatantId = TEXT("Rhen");
-		Enc1->Party[0]->DisplayName = FText::FromString(TEXT("Rhen"));
+		Enc1->Party[0]->CombatantId = TEXT("Dart");
+		Enc1->Party[0]->DisplayName = FText::FromString(TEXT("Dart"));
 		Enc1->Party[0]->MaxHP = 420;
 		Enc1->Party[0]->MaxMP = 60;
 		Enc1->Party[0]->Attack = 46;
@@ -1048,8 +1048,8 @@ void FBattleCampaignLoopSpec::Define()
 			return G;
 		};
 
-		UBattleGearDefinition* IronBlade = MakeGear(TEXT("IronBroadblade"), TEXT("Iron Broadblade"), EBattleGearSlotType::Weapon, TEXT("Rhen"));
-		UBattleGearDefinition* SunBlade = MakeGear(TEXT("SunforgedBroadblade"), TEXT("Sunforged Broadblade"), EBattleGearSlotType::Weapon, TEXT("Rhen"));
+		UBattleGearDefinition* IronBlade = MakeGear(TEXT("IronBroadblade"), TEXT("Iron Broadblade"), EBattleGearSlotType::Weapon, TEXT("Dart"));
+		UBattleGearDefinition* SunBlade = MakeGear(TEXT("SunforgedBroadblade"), TEXT("Sunforged Broadblade"), EBattleGearSlotType::Weapon, TEXT("Dart"));
 		SunBlade->BonusMaxHP = 40;
 		SunBlade->BonusAttack = 14;
 		UBattleGearDefinition* ZephyrFoil = MakeGear(TEXT("ZephyrFoil"), TEXT("Zephyr Foil"), EBattleGearSlotType::Weapon, TEXT("Iselle"));
@@ -1102,9 +1102,9 @@ void FBattleCampaignLoopSpec::Define()
 		}
 		UBattleCampWidget* CampWdg = PC->GetHUDWidget()->GetCampWidget();
 
-		TestEqual(TEXT("Initial Rhen MaxHP is 420"), Director->GetSimulation().GetCombatant(0).Setup.Stats.MaxHP, 420);
-		TestEqual(TEXT("Initial Rhen Attack is 46"), Director->GetSimulation().GetCombatant(0).Setup.Stats.Attack, 46);
-		TestEqual(TEXT("Initial Rhen Speed is 11"), Director->GetSimulation().GetCombatant(0).Setup.Stats.Speed, 11);
+		TestEqual(TEXT("Initial Dart MaxHP is 420"), Director->GetSimulation().GetCombatant(0).Setup.Stats.MaxHP, 420);
+		TestEqual(TEXT("Initial Dart Attack is 46"), Director->GetSimulation().GetCombatant(0).Setup.Stats.Attack, 46);
+		TestEqual(TEXT("Initial Dart Speed is 11"), Director->GetSimulation().GetCombatant(0).Setup.Stats.Speed, 11);
 
 		// Open Camp mid-battle -> Armory tab
 		PC->OnOptions();
@@ -1115,18 +1115,18 @@ void FBattleCampaignLoopSpec::Define()
 		TestEqual(TEXT("Switched to Armory tab"), PC->GetCampModel().GetActiveTab(), EBattleCampTab::Armory);
 		TestEqual(TEXT("Starter IronBroadblade renders Equipped badge"), CampWdg->GetSubActionBadgeText(0).ToString(), FString(TEXT("Equipped")));
 
-		// Row 0 (Rhen Weapon): equip SunforgedBroadblade via ExecuteCampAction EquipGear
+		// Row 0 (Dart Weapon): equip SunforgedBroadblade via ExecuteCampAction EquipGear
 		PC->OnNavigate(1, 0);
 		PC->HandleConfirm();
-		TestEqual(TEXT("Rhen equipped SunforgedBroadblade"), Sub->GetState().Party[0].EquippedGear.WeaponId, FName(TEXT("SunforgedBroadblade")));
+		TestEqual(TEXT("Dart equipped SunforgedBroadblade"), Sub->GetState().Party[0].EquippedGear.WeaponId, FName(TEXT("SunforgedBroadblade")));
 		TestEqual(TEXT("SunforgedBroadblade renders Equipped badge"), CampWdg->GetSubActionBadgeText(1).ToString(), FString(TEXT("Equipped")));
 
-		// Row 2 (Rhen Relic): equip VanguardCrest
+		// Row 2 (Dart Relic): equip VanguardCrest
 		PC->OnNavigate(0, 2);
 		PC->OnNavigate(1, 0);
 		PC->HandleConfirm();
-		TestEqual(TEXT("Rhen equipped VanguardCrest"), Sub->GetState().Party[0].EquippedGear.RelicId, FName(TEXT("VanguardCrest")));
-		TestEqual(TEXT("VanguardCrest renders Equipped badge on Rhen"), CampWdg->GetSubActionBadgeText(1).ToString(), FString(TEXT("Equipped")));
+		TestEqual(TEXT("Dart equipped VanguardCrest"), Sub->GetState().Party[0].EquippedGear.RelicId, FName(TEXT("VanguardCrest")));
+		TestEqual(TEXT("VanguardCrest renders Equipped badge on Dart"), CampWdg->GetSubActionBadgeText(1).ToString(), FString(TEXT("Equipped")));
 
 		// Row 5 (Iselle Relic): verify single-copy VanguardCrest renders In Use badge
 		PC->OnNavigate(0, 3);
@@ -1137,24 +1137,24 @@ void FBattleCampaignLoopSpec::Define()
 		TestEqual(TEXT("Camp collapsed after Back"), CampWdg->GetVisibility(), ESlateVisibility::Collapsed);
 		TickUntilAwaiting();
 		TestEqual(TEXT("Battle relaunched in AwaitingCommand after EquipGear"), Director->GetFlowState(), EBattleFlowState::AwaitingCommand);
-		TestEqual(TEXT("Relaunched Rhen MaxHP updated to 460"), Director->GetSimulation().GetCombatant(0).Setup.Stats.MaxHP, 460);
-		TestEqual(TEXT("Relaunched Rhen Attack updated to 60"), Director->GetSimulation().GetCombatant(0).Setup.Stats.Attack, 60);
-		TestEqual(TEXT("Relaunched Rhen Speed updated to 13"), Director->GetSimulation().GetCombatant(0).Setup.Stats.Speed, 13);
+		TestEqual(TEXT("Relaunched Dart MaxHP updated to 460"), Director->GetSimulation().GetCombatant(0).Setup.Stats.MaxHP, 460);
+		TestEqual(TEXT("Relaunched Dart Attack updated to 60"), Director->GetSimulation().GetCombatant(0).Setup.Stats.Attack, 60);
+		TestEqual(TEXT("Relaunched Dart Speed updated to 13"), Director->GetSimulation().GetCombatant(0).Setup.Stats.Speed, 13);
 
-		// Reopen mid-battle Camp -> unequip Rhen Relic -> close relaunches with Speed back to 11
+		// Reopen mid-battle Camp -> unequip Dart Relic -> close relaunches with Speed back to 11
 		PC->OnOptions();
 		PC->OnNavigate(0, 8);
 		PC->HandleConfirm();
 		PC->SwitchCampTab(1);
-		PC->OnNavigate(0, 2); // Row 2 = Rhen Relic, Sub 0 = Unequip
+		PC->OnNavigate(0, 2); // Row 2 = Dart Relic, Sub 0 = Unequip
 		PC->HandleConfirm();
-		TestTrue(TEXT("Rhen Relic unequipped via mid-battle Camp"), Sub->GetState().Party[0].EquippedGear.RelicId.IsNone());
+		TestTrue(TEXT("Dart Relic unequipped via mid-battle Camp"), Sub->GetState().Party[0].EquippedGear.RelicId.IsNone());
 
 		PC->HandleBack();
 		TickUntilAwaiting();
 		TestEqual(TEXT("Battle relaunched after Relic unequip"), Director->GetFlowState(), EBattleFlowState::AwaitingCommand);
-		TestEqual(TEXT("Relaunched Rhen Speed reverted to 11"), Director->GetSimulation().GetCombatant(0).Setup.Stats.Speed, 11);
-		TestEqual(TEXT("Relaunched Rhen retains SunforgedBroadblade MaxHP 460"), Director->GetSimulation().GetCombatant(0).Setup.Stats.MaxHP, 460);
+		TestEqual(TEXT("Relaunched Dart Speed reverted to 11"), Director->GetSimulation().GetCombatant(0).Setup.Stats.Speed, 11);
+		TestEqual(TEXT("Relaunched Dart retains SunforgedBroadblade MaxHP 460"), Director->GetSimulation().GetCombatant(0).Setup.Stats.MaxHP, 460);
 	});
 }
 
