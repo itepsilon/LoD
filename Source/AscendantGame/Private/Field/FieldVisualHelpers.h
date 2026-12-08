@@ -135,6 +135,7 @@ namespace FieldActorHelpers
 		{
 			return;
 		}
+		InMeshComp->EmptyOverrideMaterials();
 		const int32 NumSlots = FMath::Max(1, InMeshComp->GetNumMaterials());
 		for (int32 SlotIdx = 0; SlotIdx < NumSlots; ++SlotIdx)
 		{

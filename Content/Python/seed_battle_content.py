@@ -730,10 +730,16 @@ def assign_materials_to_skeletal_mesh(
             raise RuntimeError(
                 f"{skel_mesh.get_name()} imported {len(mats)} material slots, expected {len(slot_materials)}"
             )
+        if expected_slot_names and len(expected_slot_names) != len(slot_materials):
+            raise RuntimeError(
+                f"{skel_mesh.get_name()} expected_slot_names count {len(expected_slot_names)} "
+                f"does not match slot_materials count {len(slot_materials)}"
+            )
         slot_name_to_mat = {
             slot_name: mat for slot_name, mat in zip(expected_slot_names, slot_materials)
         }
         assigned_summary = []
+        assigned_mat_paths: set[str] = set()
         for idx, slot in enumerate(mats):
             raw_name = str(slot.get_editor_property("material_slot_name"))
             imported_name = str(slot.get_editor_property("imported_material_slot_name"))
@@ -751,7 +757,13 @@ def assign_materials_to_skeletal_mesh(
             if matched_mat is None:
                 matched_mat = slot_materials[idx]
             slot.set_editor_property("material_interface", matched_mat)
+            assigned_mat_paths.add(matched_mat.get_path_name())
             assigned_summary.append(f"[{idx}] {raw_name} ({imported_name}) -> {matched_mat.get_name()}")
+        if len(assigned_mat_paths) != len(slot_materials):
+            raise RuntimeError(
+                f"{skel_mesh.get_name()} assigned {len(assigned_mat_paths)} distinct materials, "
+                f"expected {len(slot_materials)}: {'; '.join(assigned_summary)}"
+            )
         unreal.log(f"{skel_mesh.get_name()} material slot mapping: " + "; ".join(assigned_summary))
 
     skel_mesh.set_editor_property("materials", mats)

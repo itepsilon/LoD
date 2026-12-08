@@ -832,8 +832,8 @@ def build_dart_mesh(bones: dict[str, tuple[float, float, float]]) -> MultiSlotMe
     skin.add_oriented_box_ue(
         (0.0, 10.6, 166.8),
         (1.0, 0.0, 0.0),
-        (0.0, 0.96, -0.28),
-        (0.0, 0.28, 0.96),
+        (0.0, 0.96, 0.28),
+        (0.0, -0.28, 0.96),
         0.95,
         1.35,
         2.1,
@@ -1449,9 +1449,9 @@ def build_dart_mesh(bones: dict[str, tuple[float, float, float]]) -> MultiSlotMe
         for fi, fy in enumerate((8.0, 9.6, 11.2, 12.7)):
             skin.add_oriented_box_ue(
                 (hx_base + sign * 0.4, fy, 80.5 - (0.3 if fi in (0, 3) else 0.0)),
-                (0.95, 0.0, sign * 0.31),
+                (0.95, 0.0, -sign * 0.31),
                 (0.0, 1.0, 0.0),
-                (-sign * 0.31, 0.0, 0.95),
+                (sign * 0.31, 0.0, 0.95),
                 1.05,
                 0.70,
                 2.25,
@@ -1657,8 +1657,8 @@ def build_dart_mesh(bones: dict[str, tuple[float, float, float]]) -> MultiSlotMe
                 (0.85, -wing * 0.53, 0.0),
                 (wing * 0.53, 0.85, 0.0),
                 (0.0, 0.0, 1.0),
-                1.4,
                 3.2,
+                1.4,
                 4.2,
                 calf_b,
                 thigh_b,

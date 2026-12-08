@@ -861,6 +861,13 @@ void ABattleCombatantActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ABattleCombatantActor::SetPhaseTintOverride(const FLinearColor& InBodyTint, const FLinearColor& InWeaponTint)
 {
 	bUseAuthoredMeshMaterials = false;
+	for (UMaterialInstanceDynamic* Mid : DynamicMaterials)
+	{
+		if (Mid)
+		{
+			Mid->SetScalarParameterValue(TEXT("HitFlashAlpha"), 0.0f);
+		}
+	}
 	BaseTint = InBodyTint;
 	WeaponTint = InWeaponTint;
 	RefreshMaterialParameters();

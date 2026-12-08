@@ -1,5 +1,6 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineBaseTypes.h"
@@ -16,6 +17,8 @@
 #include "Field/FieldThreatModel.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "AscendantGameTestFlags.h"
 
@@ -144,6 +147,36 @@ void FFieldActorsSpec::Define()
 		}
 		TestTrue(TEXT("Hero uses authored mesh materials"), Hero->IsUsingAuthoredMeshMaterials());
 		TestEqual(TEXT("Hero preserves 6 authored PBR material slots"), Hero->GetCharacterMaterialCount(), 6);
+
+		const TCHAR* ExpectedDartMaterialNames[6] = {
+			TEXT("M_Dart_CrimsonArmor"),
+			TEXT("M_Dart_HairBlonde"),
+			TEXT("M_Dart_HeadbandRed"),
+			TEXT("M_Dart_Skin"),
+			TEXT("M_Dart_DarkCloth"),
+			TEXT("M_Dart_BrownLeather")
+		};
+		if (USkeletalMeshComponent* HeroMesh = Hero->GetMesh())
+		{
+			if (TestEqual(TEXT("Hero mesh exposes 6 material slots"), HeroMesh->GetNumMaterials(), 6))
+			{
+				TSet<FName> DistinctParentNames;
+				for (int32 SlotIdx = 0; SlotIdx < 6; ++SlotIdx)
+				{
+					UMaterialInstanceDynamic* SlotMid = Cast<UMaterialInstanceDynamic>(HeroMesh->GetMaterial(SlotIdx));
+					if (TestNotNull(FString::Printf(TEXT("Hero mesh slot %d has MID"), SlotIdx), SlotMid)
+						&& TestNotNull(FString::Printf(TEXT("Hero mesh slot %d MID has parent"), SlotIdx), SlotMid->Parent.Get()))
+					{
+						TestEqual(
+							FString::Printf(TEXT("Hero mesh slot %d inherits %s"), SlotIdx, ExpectedDartMaterialNames[SlotIdx]),
+							SlotMid->Parent->GetName(),
+							FString(ExpectedDartMaterialNames[SlotIdx]));
+						DistinctParentNames.Add(SlotMid->Parent->GetFName());
+					}
+				}
+				TestEqual(TEXT("Hero mesh uses 6 distinct M_Dart_* parent materials"), DistinctParentNames.Num(), 6);
+			}
+		}
 
 		TestNearlyEqual(TEXT("Default walk speed is 420"), Hero->GetCharacterMovement()->MaxWalkSpeed, 420.0f, 0.1f);
 		Hero->SetSprinting(true);
