@@ -19,7 +19,7 @@ class UStaticMesh;
 class UStaticMeshComponent;
 
 /**
- * 3D exploration protagonist (Rhen) with third-person spring-arm camera, sprint/freeze controls,
+ * 3D exploration protagonist (Dart) with third-person spring-arm camera, sprint/freeze controls,
  * skeletal locomotion crossfade (Idle <-> RunForward), overhead Threat Sigil, and battle transition zoom.
  */
 UCLASS()
@@ -45,6 +45,7 @@ public:
 	bool IsUsingSkeletalAnim() const { return bUsingSkeletalAnim; }
 	bool IsUsingAuthoredMeshMaterials() const { return bUseAuthoredMeshMaterials; }
 	int32 GetCharacterMaterialCount() const { return CharacterMaterials.Num(); }
+	USkeletalMesh* GetResolvedSkeletalMesh() const { return LoadedSkeletalMesh.Get(); }
 	EBattleAnimCue GetActiveAnimCue() const { return ActiveAnimCue; }
 	USpringArmComponent* GetSpringArm() const { return SpringArm.Get(); }
 

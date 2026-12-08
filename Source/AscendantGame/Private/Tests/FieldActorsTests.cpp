@@ -138,6 +138,12 @@ void FFieldActorsSpec::Define()
 			return;
 		}
 		TestTrue(TEXT("Hero uses skeletal animation rig"), Hero->IsUsingSkeletalAnim());
+		if (TestNotNull(TEXT("Hero resolved skeletal mesh"), Hero->GetResolvedSkeletalMesh()))
+		{
+			TestEqual(TEXT("Hero resolves SKM_Dart"), Hero->GetResolvedSkeletalMesh()->GetName(), FString(TEXT("SKM_Dart")));
+		}
+		TestTrue(TEXT("Hero uses authored mesh materials"), Hero->IsUsingAuthoredMeshMaterials());
+		TestEqual(TEXT("Hero preserves 6 authored PBR material slots"), Hero->GetCharacterMaterialCount(), 6);
 
 		TestNearlyEqual(TEXT("Default walk speed is 420"), Hero->GetCharacterMovement()->MaxWalkSpeed, 420.0f, 0.1f);
 		Hero->SetSprinting(true);

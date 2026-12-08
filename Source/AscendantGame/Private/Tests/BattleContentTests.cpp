@@ -232,6 +232,9 @@ void FBattleContentSpec::Define()
 		const UCombatantAnimSet* HumanoidSet = LoadObject<UCombatantAnimSet>(
 			nullptr,
 			TEXT("/Game/Battle/AnimSets/DA_AnimSet_Humanoid.DA_AnimSet_Humanoid"));
+		const UCombatantAnimSet* DartSet = LoadObject<UCombatantAnimSet>(
+			nullptr,
+			TEXT("/Game/Battle/AnimSets/DA_AnimSet_Dart.DA_AnimSet_Dart"));
 		const UCombatantAnimSet* BruteSet = LoadObject<UCombatantAnimSet>(
 			nullptr,
 			TEXT("/Game/Battle/AnimSets/DA_AnimSet_Brute.DA_AnimSet_Brute"));
@@ -241,6 +244,7 @@ void FBattleContentSpec::Define()
 
 		if (!TestNotNull(TEXT("DA_Encounter_Prologue loaded"), Encounter)
 			|| !TestNotNull(TEXT("DA_AnimSet_Humanoid loaded"), HumanoidSet)
+			|| !TestNotNull(TEXT("DA_AnimSet_Dart loaded"), DartSet)
 			|| !TestNotNull(TEXT("DA_AnimSet_Brute loaded"), BruteSet)
 			|| !TestNotNull(TEXT("DA_AnimSet_Wisp loaded"), WispSet))
 		{
@@ -248,14 +252,45 @@ void FBattleContentSpec::Define()
 		}
 
 		USkeletalMesh* HumanoidMesh = HumanoidSet->ResolveSkeletalMesh();
+		USkeletalMesh* DartMesh = DartSet->ResolveSkeletalMesh();
 		USkeletalMesh* BruteMesh = BruteSet->ResolveSkeletalMesh();
 		USkeletalMesh* WispMesh = WispSet->ResolveSkeletalMesh();
 		if (TestNotNull(TEXT("SKM_Humanoid resolved"), HumanoidMesh)
+			&& TestNotNull(TEXT("SKM_Dart resolved"), DartMesh)
 			&& TestNotNull(TEXT("SKM_Brute resolved"), BruteMesh)
 			&& TestNotNull(TEXT("SKM_Wisp resolved"), WispMesh))
 		{
 			TestTrue(TEXT("SKM_Humanoid has at least 21 bones"), HumanoidMesh->GetRefSkeleton().GetNum() >= 21);
 			TestTrue(TEXT("SKM_Humanoid contains weapon_r bone"), HumanoidMesh->GetRefSkeleton().FindBoneIndex(TEXT("weapon_r")) != INDEX_NONE);
+			TestEqual(TEXT("SKM_Dart asset name"), DartMesh->GetName(), FString(TEXT("SKM_Dart")));
+			TestTrue(TEXT("SKM_Dart has at least 21 bones"), DartMesh->GetRefSkeleton().GetNum() >= 21);
+			TestTrue(TEXT("SKM_Dart contains weapon_r bone"), DartMesh->GetRefSkeleton().FindBoneIndex(TEXT("weapon_r")) != INDEX_NONE);
+			const TArray<FSkeletalMaterial>& DartMaterials = DartMesh->GetMaterials();
+			const TCHAR* ExpectedDartMaterialNames[6] = {
+				TEXT("M_Dart_CrimsonArmor"),
+				TEXT("M_Dart_HairBlonde"),
+				TEXT("M_Dart_HeadbandRed"),
+				TEXT("M_Dart_Skin"),
+				TEXT("M_Dart_DarkCloth"),
+				TEXT("M_Dart_BrownLeather")
+			};
+			if (TestEqual(TEXT("SKM_Dart has 6 authored PBR material slots"), DartMaterials.Num(), 6))
+			{
+				TSet<FName> DistinctMaterialNames;
+				for (int32 SlotIdx = 0; SlotIdx < 6; ++SlotIdx)
+				{
+					const UMaterialInterface* SlotMat = DartMaterials[SlotIdx].MaterialInterface;
+					if (TestNotNull(FString::Printf(TEXT("SKM_Dart material slot %d valid"), SlotIdx), SlotMat))
+					{
+						TestEqual(
+							FString::Printf(TEXT("SKM_Dart material slot %d matches %s"), SlotIdx, ExpectedDartMaterialNames[SlotIdx]),
+							SlotMat->GetName(),
+							FString(ExpectedDartMaterialNames[SlotIdx]));
+						DistinctMaterialNames.Add(SlotMat->GetFName());
+					}
+				}
+				TestEqual(TEXT("SKM_Dart has 6 distinct M_Dart_* materials"), DistinctMaterialNames.Num(), 6);
+			}
 			TestTrue(TEXT("SKM_Brute has at least 21 bones"), BruteMesh->GetRefSkeleton().GetNum() >= 21);
 			TestTrue(TEXT("SKM_Wisp has at least 21 bones"), WispMesh->GetRefSkeleton().GetNum() >= 21);
 		}
@@ -292,6 +327,23 @@ void FBattleContentSpec::Define()
 					TestTrue(
 						FString::Printf(TEXT("Humanoid cue %d compatible with SKM_Humanoid"), static_cast<int32>(Cue)),
 						Clip->GetSkeleton()->IsCompatibleMesh(HumanoidMesh));
+				}
+			}
+		}
+
+		TestEqual(TEXT("DA_AnimSet_Dart has all 19 authored clips"), DartSet->Clips.Num(), static_cast<int32>(UE_ARRAY_COUNT(AllHumanoidCues)));
+		for (EBattleAnimCue Cue : AllHumanoidCues)
+		{
+			TestTrue(FString::Printf(TEXT("Dart Clips contains cue %d"), static_cast<int32>(Cue)), DartSet->Clips.Contains(Cue));
+			UAnimSequence* Clip = DartSet->ResolveClip(Cue);
+			if (TestNotNull(FString::Printf(TEXT("Dart cue %d resolved"), static_cast<int32>(Cue)), Clip))
+			{
+				TestTrue(FString::Printf(TEXT("Dart cue %d duration positive"), static_cast<int32>(Cue)), Clip->GetPlayLength() > 0.1f);
+				if (DartMesh && Clip->GetSkeleton())
+				{
+					TestTrue(
+						FString::Printf(TEXT("Dart cue %d compatible with SKM_Dart"), static_cast<int32>(Cue)),
+						Clip->GetSkeleton()->IsCompatibleMesh(DartMesh));
 				}
 			}
 		}
@@ -362,6 +414,22 @@ void FBattleContentSpec::Define()
 		TestNotNull(TEXT("SM_Weapon_RapierLance loaded"), RapierLance);
 		TestNotNull(TEXT("SM_Weapon_Warhammer loaded"), Warhammer);
 
+		const UCombatantDefinition* DartHero = LoadObject<UCombatantDefinition>(
+			nullptr,
+			TEXT("/Game/Battle/Heroes/DA_Hero_Dart.DA_Hero_Dart"));
+		if (TestNotNull(TEXT("DA_Hero_Dart loaded"), DartHero))
+		{
+			TestEqual(TEXT("DA_Hero_Dart CombatantId"), DartHero->CombatantId, FName(TEXT("Dart")));
+			TestEqual(TEXT("DA_Hero_Dart DisplayName"), DartHero->DisplayName.ToString(), FString(TEXT("Dart")));
+			TestTrue(TEXT("DA_Hero_Dart uses authored mesh materials"), DartHero->Visual.bUseAuthoredMeshMaterials);
+			TestEqual(TEXT("DA_Hero_Dart wired to DA_AnimSet_Dart"), DartHero->Visual.ResolveAnimSet(), const_cast<UCombatantAnimSet*>(DartSet));
+		}
+
+		const UCombatantDefinition* RetiredHero = AscendantAnimData::ResolveSoftAssetQuietly(
+			TSoftObjectPtr<UCombatantDefinition>(FSoftObjectPath(TEXT("/Game/Battle/Heroes/DA_Hero_Rhen.DA_Hero_Rhen"))));
+		TestNull(TEXT("Retired DA_Hero_Rhen returns nullptr"), RetiredHero);
+		TestFalse(TEXT("Retired DA_Hero_Rhen package removed"), FPackageName::DoesPackageExist(TEXT("/Game/Battle/Heroes/DA_Hero_Rhen")));
+
 		for (int32 HeroIdx = 0; HeroIdx < Encounter->Party.Num(); ++HeroIdx)
 		{
 			const UCombatantDefinition* Hero = Encounter->Party[HeroIdx];
@@ -369,7 +437,9 @@ void FBattleContentSpec::Define()
 			{
 				continue;
 			}
-			TestEqual(FString::Printf(TEXT("Hero %d wired to DA_AnimSet_Humanoid"), HeroIdx), Hero->Visual.ResolveAnimSet(), const_cast<UCombatantAnimSet*>(HumanoidSet));
+			const UCombatantAnimSet* ExpectedAnimSet = (HeroIdx == 0) ? DartSet : HumanoidSet;
+			TestEqual(FString::Printf(TEXT("Hero %d wired to expected anim set"), HeroIdx), Hero->Visual.ResolveAnimSet(), const_cast<UCombatantAnimSet*>(ExpectedAnimSet));
+			TestEqual(FString::Printf(TEXT("Hero %d bUseAuthoredMeshMaterials"), HeroIdx), Hero->Visual.bUseAuthoredMeshMaterials, HeroIdx == 0);
 			TestNotNull(FString::Printf(TEXT("Hero %d resolves signature weapon"), HeroIdx), Hero->Visual.ResolveWeaponMesh());
 			TestEqual(FString::Printf(TEXT("Hero %d uses weapon_r socket"), HeroIdx), Hero->Visual.WeaponSocketName, FName(TEXT("weapon_r")));
 		}
@@ -377,8 +447,9 @@ void FBattleContentSpec::Define()
 		if (TestEqual(TEXT("Prologue has 3 party members"), Encounter->Party.Num(), 3)
 			&& Encounter->Party[0] && Encounter->Party[1] && Encounter->Party[2])
 		{
-			TestEqual(TEXT("Party[0] is Rhen"), Encounter->Party[0]->CombatantId, FName(TEXT("Rhen")));
-			TestEqual(TEXT("Rhen equips Broadblade"), Encounter->Party[0]->Visual.ResolveWeaponMesh(), const_cast<UStaticMesh*>(Broadblade));
+			TestEqual(TEXT("Party[0] is Dart"), Encounter->Party[0]->CombatantId, FName(TEXT("Dart")));
+			TestEqual(TEXT("Party[0] DisplayName is Dart"), Encounter->Party[0]->DisplayName.ToString(), FString(TEXT("Dart")));
+			TestEqual(TEXT("Dart equips Broadblade"), Encounter->Party[0]->Visual.ResolveWeaponMesh(), const_cast<UStaticMesh*>(Broadblade));
 			TestEqual(TEXT("Party[1] is Iselle"), Encounter->Party[1]->CombatantId, FName(TEXT("Iselle")));
 			TestEqual(TEXT("Iselle equips RapierLance"), Encounter->Party[1]->Visual.ResolveWeaponMesh(), const_cast<UStaticMesh*>(RapierLance));
 			TestEqual(TEXT("Party[2] is Brannoc"), Encounter->Party[2]->CombatantId, FName(TEXT("Brannoc")));
@@ -446,7 +517,7 @@ void FBattleContentSpec::Define()
 
 		const TCHAR* SequencePaths[4] = {
 			TEXT("/Game/Cinematics/LS_Ascend_Default.LS_Ascend_Default"),
-			TEXT("/Game/Cinematics/LS_Ascend_Rhen.LS_Ascend_Rhen"),
+			TEXT("/Game/Cinematics/LS_Ascend_Dart.LS_Ascend_Dart"),
 			TEXT("/Game/Cinematics/LS_Ascend_Iselle.LS_Ascend_Iselle"),
 			TEXT("/Game/Cinematics/LS_Ascend_Brannoc.LS_Ascend_Brannoc")
 		};
@@ -479,11 +550,16 @@ void FBattleContentSpec::Define()
 			}
 		}
 
+		const ULevelSequence* RetiredSeq = AscendantAnimData::ResolveSoftAssetQuietly(
+			TSoftObjectPtr<ULevelSequence>(FSoftObjectPath(TEXT("/Game/Cinematics/LS_Ascend_Rhen.LS_Ascend_Rhen"))));
+		TestNull(TEXT("Retired LS_Ascend_Rhen returns nullptr"), RetiredSeq);
+		TestFalse(TEXT("Retired LS_Ascend_Rhen package removed"), FPackageName::DoesPackageExist(TEXT("/Game/Cinematics/LS_Ascend_Rhen")));
+
 		TestEqual(TEXT("JuiceTheme links LS_Ascend_Default"), JuiceTheme->ResolveDefaultAscendSequence(), LoadedSeqs[0]);
 		if (TestEqual(TEXT("Prologue has 3 party members for Ascend sequences"), Encounter->Party.Num(), 3)
 			&& Encounter->Party[0] && Encounter->Party[1] && Encounter->Party[2])
 		{
-			TestEqual(TEXT("Rhen links LS_Ascend_Rhen"), Encounter->Party[0]->ResolveAscendSequence(), LoadedSeqs[1]);
+			TestEqual(TEXT("Dart links LS_Ascend_Dart"), Encounter->Party[0]->ResolveAscendSequence(), LoadedSeqs[1]);
 			TestEqual(TEXT("Iselle links LS_Ascend_Iselle"), Encounter->Party[1]->ResolveAscendSequence(), LoadedSeqs[2]);
 			TestEqual(TEXT("Brannoc links LS_Ascend_Brannoc"), Encounter->Party[2]->ResolveAscendSequence(), LoadedSeqs[3]);
 		}
@@ -565,7 +641,7 @@ void FBattleContentSpec::Define()
 			int32 Lv3SpellIdx;
 		};
 		const FExpectedHeroMagicRow ExpectedHeroes[3] = {
-			{ TEXT("Rhen"), 60, EBattleElementType::Ember, 0, 1 },
+			{ TEXT("Dart"), 60, EBattleElementType::Ember, 0, 1 },
 			{ TEXT("Iselle"), 80, EBattleElementType::Gale, 2, 3 },
 			{ TEXT("Brannoc"), 55, EBattleElementType::Stone, 4, 5 }
 		};
@@ -816,7 +892,7 @@ void FBattleContentSpec::Define()
 		};
 
 		const FExpectedGearRow ExpectedGear[] = {
-			{ TEXT("/Game/Battle/Gear/DA_Gear_IronBroadblade.DA_Gear_IronBroadblade"), TEXT("IronBroadblade"), EBattleGearSlotType::Weapon, TEXT("Rhen"), 0, 0, 0, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.0f, false, FLinearColor::White },
+			{ TEXT("/Game/Battle/Gear/DA_Gear_IronBroadblade.DA_Gear_IronBroadblade"), TEXT("IronBroadblade"), EBattleGearSlotType::Weapon, TEXT("Dart"), 0, 0, 0, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.0f, false, FLinearColor::White },
 			{ TEXT("/Game/Battle/Gear/DA_Gear_ZephyrFoil.DA_Gear_ZephyrFoil"), TEXT("ZephyrFoil"), EBattleGearSlotType::Weapon, TEXT("Iselle"), 0, 0, 0, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.0f, false, FLinearColor::White },
 			{ TEXT("/Game/Battle/Gear/DA_Gear_QuarryMaul.DA_Gear_QuarryMaul"), TEXT("QuarryMaul"), EBattleGearSlotType::Weapon, TEXT("Brannoc"), 0, 0, 0, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.0f, false, FLinearColor::White },
 			{ TEXT("/Game/Battle/Gear/DA_Gear_WayfarerBrigandine.DA_Gear_WayfarerBrigandine"), TEXT("WayfarerBrigandine"), EBattleGearSlotType::Armor, nullptr, 0, 0, 0, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.0f, false, FLinearColor::White },
@@ -824,7 +900,7 @@ void FBattleContentSpec::Define()
 			{ TEXT("/Game/Battle/Gear/DA_Gear_CinderwardTalisman.DA_Gear_CinderwardTalisman"), TEXT("CinderwardTalisman"), EBattleGearSlotType::Relic, nullptr, 0, 0, 4, 0, 0, EBattleElementType::Ember, EBattleStatusType::Burn, 0.0f, 0.0f, false, FLinearColor::White },
 			{ TEXT("/Game/Battle/Gear/DA_Gear_IronwillAnklet.DA_Gear_IronwillAnklet"), TEXT("IronwillAnklet"), EBattleGearSlotType::Relic, nullptr, 40, 0, 6, 0, 0, EBattleElementType::None, EBattleStatusType::Sunder, 0.0f, 0.0f, false, FLinearColor::White },
 			{ TEXT("/Game/Battle/Gear/DA_Gear_StonewardHauberk.DA_Gear_StonewardHauberk"), TEXT("StonewardHauberk"), EBattleGearSlotType::Armor, nullptr, 50, 0, 8, 0, 0, EBattleElementType::Stone, EBattleStatusType::None, 0.0f, 0.0f, false, FLinearColor::White },
-			{ TEXT("/Game/Battle/Gear/DA_Gear_SunforgedBroadblade.DA_Gear_SunforgedBroadblade"), TEXT("SunforgedBroadblade"), EBattleGearSlotType::Weapon, TEXT("Rhen"), 40, 14, 0, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.10f, 0.0f, true, FLinearColor(1.00f, 0.72f, 0.22f, 1.0f) },
+			{ TEXT("/Game/Battle/Gear/DA_Gear_SunforgedBroadblade.DA_Gear_SunforgedBroadblade"), TEXT("SunforgedBroadblade"), EBattleGearSlotType::Weapon, TEXT("Dart"), 40, 14, 0, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.10f, 0.0f, true, FLinearColor(1.00f, 0.72f, 0.22f, 1.0f) },
 			{ TEXT("/Game/Battle/Gear/DA_Gear_AethergraceLance.DA_Gear_AethergraceLance"), TEXT("AethergraceLance"), EBattleGearSlotType::Weapon, TEXT("Iselle"), 0, 11, 0, 3, 20, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.0f, true, FLinearColor(0.26f, 0.96f, 0.84f, 1.0f) },
 			{ TEXT("/Game/Battle/Gear/DA_Gear_StarweaverCharm.DA_Gear_StarweaverCharm"), TEXT("StarweaverCharm"), EBattleGearSlotType::Relic, nullptr, 0, 0, 0, 0, 25, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.25f, false, FLinearColor::White },
 			{ TEXT("/Game/Battle/Gear/DA_Gear_MonolithWarhammer.DA_Gear_MonolithWarhammer"), TEXT("MonolithWarhammer"), EBattleGearSlotType::Weapon, TEXT("Brannoc"), 60, 18, 6, 0, 0, EBattleElementType::None, EBattleStatusType::None, 0.0f, 0.0f, true, FLinearColor(0.96f, 0.58f, 0.18f, 1.0f) },
@@ -894,9 +970,9 @@ void FBattleContentSpec::Define()
 		if (TestEqual(TEXT("Campaign has 3 heroes for starter gear"), Campaign->Heroes.Num(), 3))
 		{
 			const UBattleGearDefinition* Wayfarer = LoadedGearMap.FindRef(TEXT("WayfarerBrigandine"));
-			TestEqual(TEXT("Rhen StarterWeapon is IronBroadblade"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[0].StarterWeapon.Get()), LoadedGearMap.FindRef(TEXT("IronBroadblade")));
-			TestEqual(TEXT("Rhen StarterArmor is WayfarerBrigandine"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[0].StarterArmor.Get()), Wayfarer);
-			TestNull(TEXT("Rhen StarterRelic is null"), Campaign->Heroes[0].StarterRelic.Get());
+			TestEqual(TEXT("Dart StarterWeapon is IronBroadblade"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[0].StarterWeapon.Get()), LoadedGearMap.FindRef(TEXT("IronBroadblade")));
+			TestEqual(TEXT("Dart StarterArmor is WayfarerBrigandine"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[0].StarterArmor.Get()), Wayfarer);
+			TestNull(TEXT("Dart StarterRelic is null"), Campaign->Heroes[0].StarterRelic.Get());
 
 			TestEqual(TEXT("Iselle StarterWeapon is ZephyrFoil"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[1].StarterWeapon.Get()), LoadedGearMap.FindRef(TEXT("ZephyrFoil")));
 			TestEqual(TEXT("Iselle StarterArmor is WayfarerBrigandine"), static_cast<const UBattleGearDefinition*>(Campaign->Heroes[1].StarterArmor.Get()), Wayfarer);
@@ -978,9 +1054,9 @@ void FBattleContentSpec::Define()
 				FBattleProgression::AddGearToArmory(GearedState.Armory, GearId, 1);
 			}
 
-			TestTrue(TEXT("Equip Rhen SunforgedBroadblade"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 0, EBattleGearSlot::Weapon, TEXT("SunforgedBroadblade")));
-			TestTrue(TEXT("Equip Rhen AstralAegisPlate"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 0, EBattleGearSlot::Armor, TEXT("AstralAegisPlate")));
-			TestTrue(TEXT("Equip Rhen CinderwardTalisman"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 0, EBattleGearSlot::Relic, TEXT("CinderwardTalisman")));
+			TestTrue(TEXT("Equip Dart SunforgedBroadblade"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 0, EBattleGearSlot::Weapon, TEXT("SunforgedBroadblade")));
+			TestTrue(TEXT("Equip Dart AstralAegisPlate"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 0, EBattleGearSlot::Armor, TEXT("AstralAegisPlate")));
+			TestTrue(TEXT("Equip Dart CinderwardTalisman"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 0, EBattleGearSlot::Relic, TEXT("CinderwardTalisman")));
 
 			TestTrue(TEXT("Equip Iselle AethergraceLance"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 1, EBattleGearSlot::Weapon, TEXT("AethergraceLance")));
 			TestTrue(TEXT("Equip Iselle StonewardHauberk"), FBattleProgression::EquipGear(GearedState, HeroSpecs, GearCatalog, 1, EBattleGearSlot::Armor, TEXT("StonewardHauberk")));
@@ -1023,19 +1099,19 @@ void FBattleContentSpec::Define()
 				// Verify geared stats & passives propagated into FCombatantSetup on first encounter
 				if (EncIdx == 0 && Setup.Combatants.Num() >= 3)
 				{
-					const FCombatantSetup& RhenSetup = Setup.Combatants[0];
+					const FCombatantSetup& DartSetup = Setup.Combatants[0];
 					const FCombatantSetup& IselleSetup = Setup.Combatants[1];
 					const FCombatantSetup& BrannocSetup = Setup.Combatants[2];
 
-					const FCombatantStats RhenScaled = FBattleProgression::ComputeScaledStats(HeroSpecs[0].BaseStats, TestLv);
-					TestEqual(FString::Printf(TEXT("Rhen geared MaxHP at Lv %d"), TestLv), RhenSetup.Stats.MaxHP, RhenScaled.MaxHP + 120);
-					TestEqual(FString::Printf(TEXT("Rhen geared Attack at Lv %d"), TestLv), RhenSetup.Stats.Attack, RhenScaled.Attack + 14);
-					TestEqual(FString::Printf(TEXT("Rhen geared Defense at Lv %d"), TestLv), RhenSetup.Stats.Defense, RhenScaled.Defense + 16);
-					TestEqual(FString::Printf(TEXT("Rhen geared MaxMP at Lv %d"), TestLv), RhenSetup.Stats.MaxMP, RhenScaled.MaxMP + 15);
-					TestTrue(TEXT("Rhen geared wards Astral"), RhenSetup.Passives.HasElementWard(EBattleElement::Astral));
-					TestTrue(TEXT("Rhen geared wards Ember"), RhenSetup.Passives.HasElementWard(EBattleElement::Ember));
-					TestTrue(TEXT("Rhen geared immune Burn"), RhenSetup.Passives.IsImmuneToStatus(EBattleStatus::Burn));
-					TestNearlyEqual(TEXT("Rhen geared SpiritGainMultiplier"), RhenSetup.Passives.SpiritGainMultiplier, 1.10f, 1e-4f);
+					const FCombatantStats DartScaled = FBattleProgression::ComputeScaledStats(HeroSpecs[0].BaseStats, TestLv);
+					TestEqual(FString::Printf(TEXT("Dart geared MaxHP at Lv %d"), TestLv), DartSetup.Stats.MaxHP, DartScaled.MaxHP + 120);
+					TestEqual(FString::Printf(TEXT("Dart geared Attack at Lv %d"), TestLv), DartSetup.Stats.Attack, DartScaled.Attack + 14);
+					TestEqual(FString::Printf(TEXT("Dart geared Defense at Lv %d"), TestLv), DartSetup.Stats.Defense, DartScaled.Defense + 16);
+					TestEqual(FString::Printf(TEXT("Dart geared MaxMP at Lv %d"), TestLv), DartSetup.Stats.MaxMP, DartScaled.MaxMP + 15);
+					TestTrue(TEXT("Dart geared wards Astral"), DartSetup.Passives.HasElementWard(EBattleElement::Astral));
+					TestTrue(TEXT("Dart geared wards Ember"), DartSetup.Passives.HasElementWard(EBattleElement::Ember));
+					TestTrue(TEXT("Dart geared immune Burn"), DartSetup.Passives.IsImmuneToStatus(EBattleStatus::Burn));
+					TestNearlyEqual(TEXT("Dart geared SpiritGainMultiplier"), DartSetup.Passives.SpiritGainMultiplier, 1.10f, 1e-4f);
 
 					const FCombatantStats IselleScaled = FBattleProgression::ComputeScaledStats(HeroSpecs[1].BaseStats, TestLv);
 					TestEqual(FString::Printf(TEXT("Iselle geared MaxHP at Lv %d"), TestLv), IselleSetup.Stats.MaxHP, IselleScaled.MaxHP + 50);
@@ -1206,7 +1282,7 @@ void FBattleContentSpec::Define()
 			FCampaignState FinaleState = FBattleProgression::MakeInitialState(HeroSpecs, StartInv, GearCatalog, StartArmory);
 			FBattleProgression::AddGearToArmory(FinaleState.Armory, TEXT("AstralCrown"), 1);
 			TestTrue(
-				FString::Printf(TEXT("Equip AstralCrown on Rhen at Lv %d"), TestLv),
+				FString::Printf(TEXT("Equip AstralCrown on Dart at Lv %d"), TestLv),
 				FBattleProgression::EquipGear(FinaleState, HeroSpecs, GearCatalog, 0, EBattleGearSlot::Relic, TEXT("AstralCrown")));
 
 			for (int32 H = 0; H < FinaleState.Party.Num(); ++H)
@@ -1236,15 +1312,15 @@ void FBattleContentSpec::Define()
 
 				if (TestEqual(TEXT("Sovereign finale setup has 4 combatants"), Setup.Combatants.Num(), 4))
 				{
-					const FCombatantSetup& RhenSetup = Setup.Combatants[0];
-					const FCombatantStats RhenScaled = FBattleProgression::ComputeScaledStats(HeroSpecs[0].BaseStats, TestLv);
-					TestEqual(FString::Printf(TEXT("Rhen with AstralCrown MaxHP Lv %d"), TestLv), RhenSetup.Stats.MaxHP, RhenScaled.MaxHP + 50);
-					TestEqual(FString::Printf(TEXT("Rhen with AstralCrown Attack Lv %d"), TestLv), RhenSetup.Stats.Attack, RhenScaled.Attack + 6);
-					TestEqual(FString::Printf(TEXT("Rhen with AstralCrown Defense Lv %d"), TestLv), RhenSetup.Stats.Defense, RhenScaled.Defense + 6);
-					TestEqual(FString::Printf(TEXT("Rhen with AstralCrown Speed Lv %d"), TestLv), RhenSetup.Stats.Speed, RhenScaled.Speed + 2);
-					TestEqual(FString::Printf(TEXT("Rhen with AstralCrown MaxMP Lv %d"), TestLv), RhenSetup.Stats.MaxMP, RhenScaled.MaxMP + 20);
-					TestNearlyEqual(TEXT("Rhen with AstralCrown SpiritGainMultiplier"), RhenSetup.Passives.SpiritGainMultiplier, 1.25f, 1e-4f);
-					TestNearlyEqual(TEXT("Rhen with AstralCrown SpellPowerMultiplier"), RhenSetup.Passives.SpellPowerMultiplier, 1.25f, 1e-4f);
+					const FCombatantSetup& DartSetup = Setup.Combatants[0];
+					const FCombatantStats DartScaled = FBattleProgression::ComputeScaledStats(HeroSpecs[0].BaseStats, TestLv);
+					TestEqual(FString::Printf(TEXT("Dart with AstralCrown MaxHP Lv %d"), TestLv), DartSetup.Stats.MaxHP, DartScaled.MaxHP + 50);
+					TestEqual(FString::Printf(TEXT("Dart with AstralCrown Attack Lv %d"), TestLv), DartSetup.Stats.Attack, DartScaled.Attack + 6);
+					TestEqual(FString::Printf(TEXT("Dart with AstralCrown Defense Lv %d"), TestLv), DartSetup.Stats.Defense, DartScaled.Defense + 6);
+					TestEqual(FString::Printf(TEXT("Dart with AstralCrown Speed Lv %d"), TestLv), DartSetup.Stats.Speed, DartScaled.Speed + 2);
+					TestEqual(FString::Printf(TEXT("Dart with AstralCrown MaxMP Lv %d"), TestLv), DartSetup.Stats.MaxMP, DartScaled.MaxMP + 20);
+					TestNearlyEqual(TEXT("Dart with AstralCrown SpiritGainMultiplier"), DartSetup.Passives.SpiritGainMultiplier, 1.25f, 1e-4f);
+					TestNearlyEqual(TEXT("Dart with AstralCrown SpellPowerMultiplier"), DartSetup.Passives.SpellPowerMultiplier, 1.25f, 1e-4f);
 
 					const FCombatantSetup& BossSetup = Setup.Combatants[3];
 					TestTrue(TEXT("Built Sovereign combatant IsBoss"), BossSetup.IsBoss());
