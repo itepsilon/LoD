@@ -289,8 +289,7 @@ void FBattleContentSpec::Define()
 							FString(ExpectedDartMaterialNames[SlotIdx]));
 						DistinctMaterialNames.Add(SlotMat->GetFName());
 
-						// Blender-baked texture set (albedo, normal, occlusion-roughness-metallic) is bound per slot
-						const FString SlotSuffix = FString(ExpectedDartMaterialNames[SlotIdx]).RightChop(7);
+						// Shared 2048px PBR atlas (albedo, normal, occlusion-roughness-metallic) is bound per slot
 						const TCHAR* TextureParams[3] = { TEXT("BaseColorTex"), TEXT("NormalTex"), TEXT("ORMTex") };
 						const TCHAR* TextureKinds[3] = { TEXT("BC"), TEXT("N"), TEXT("ORM") };
 						for (int32 TexIdx = 0; TexIdx < 3; ++TexIdx)
@@ -303,7 +302,7 @@ void FBattleContentSpec::Define()
 								TestEqual(
 									FString::Printf(TEXT("%s %s texture name"), ExpectedDartMaterialNames[SlotIdx], TextureKinds[TexIdx]),
 									BoundTexture->GetName(),
-									FString::Printf(TEXT("T_Dart_%s_%s"), *SlotSuffix, TextureKinds[TexIdx]));
+									FString::Printf(TEXT("T_Dart_Atlas_%s"), TextureKinds[TexIdx]));
 							}
 						}
 					}

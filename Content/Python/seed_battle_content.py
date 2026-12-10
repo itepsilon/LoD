@@ -616,32 +616,31 @@ DART_TEXTURE_PACKAGE = "/Game/Characters/Dart/Textures"
 
 
 def import_dart_textures() -> dict[str, unreal.Texture2D]:
-    """Imports Dart's Blender-baked BC/N/ORM PNGs (sha256-stamped so unchanged textures are not re-saved)."""
+    """Imports Dart's 2048² PBR atlas PNGs (BC/N/ORM), sha256-stamped so unchanged maps are not re-saved."""
     stamp_dir = os.path.join(unreal.Paths.project_intermediate_dir(), "DartTextureStamps")
     os.makedirs(stamp_dir, exist_ok=True)
     textures: dict[str, unreal.Texture2D] = {}
-    pending: list[tuple[str, str, str]] = []
-    for slot in DART_TEXTURE_SLOTS:
-        for kind in ("BC", "N", "ORM"):
-            name = f"T_Dart_{slot}_{kind}"
-            src = os.path.join(DART_TEXTURE_SOURCE_DIR, f"{name}.png")
-            if not os.path.isfile(src):
-                raise RuntimeError(f"Missing Dart texture {src} (run scripts/build-dart-blender.sh)")
-            digest = sha256_file(src)
-            stamp = os.path.join(stamp_dir, f"{name}.sha256")
-            asset_path = f"{DART_TEXTURE_PACKAGE}/{name}"
-            if os.path.isfile(stamp) and ASSET_SUBSYSTEM.does_asset_exist(asset_path):
-                with open(stamp, "r", encoding="utf-8") as f:
-                    if f.read().strip() == digest:
-                        existing = ASSET_SUBSYSTEM.load_asset(asset_path)
-                        if isinstance(existing, unreal.Texture2D):
-                            textures[name] = existing
-                            continue
-            pending.append((name, src, digest))
+    pending: list[tuple[str, str, str, str]] = []
+    for kind in ("BC", "N", "ORM"):
+        name = f"T_Dart_Atlas_{kind}"
+        src = os.path.join(DART_TEXTURE_SOURCE_DIR, f"{name}.png")
+        if not os.path.isfile(src):
+            raise RuntimeError(f"Missing Dart texture {src}")
+        digest = sha256_file(src)
+        stamp = os.path.join(stamp_dir, f"{name}.sha256")
+        asset_path = f"{DART_TEXTURE_PACKAGE}/{name}"
+        if os.path.isfile(stamp) and ASSET_SUBSYSTEM.does_asset_exist(asset_path):
+            with open(stamp, "r", encoding="utf-8") as f:
+                if f.read().strip() == digest:
+                    existing = ASSET_SUBSYSTEM.load_asset(asset_path)
+                    if isinstance(existing, unreal.Texture2D):
+                        textures[kind] = existing
+                        continue
+        pending.append((kind, name, src, digest))
 
     if pending:
         tasks = []
-        for name, src, _digest in pending:
+        for _kind, name, src, _digest in pending:
             task = unreal.AssetImportTask()
             task.set_editor_property("filename", src)
             task.set_editor_property("destination_path", DART_TEXTURE_PACKAGE)
@@ -651,25 +650,26 @@ def import_dart_textures() -> dict[str, unreal.Texture2D]:
             task.set_editor_property("save", False)
             tasks.append(task)
         ASSET_TOOLS.import_asset_tasks(tasks)
-        for name, _src, digest in pending:
+        for kind, name, _src, digest in pending:
             asset_path = f"{DART_TEXTURE_PACKAGE}/{name}"
             tex = ASSET_SUBSYSTEM.load_asset(asset_path)
             if not isinstance(tex, unreal.Texture2D):
                 raise RuntimeError(f"Failed to import Dart texture {asset_path}")
-            if name.endswith("_N"):
+            if kind == "N":
                 tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
                 tex.set_editor_property("srgb", False)
                 tex.set_editor_property("flip_green_channel", True)  # Blender bakes OpenGL (+Y) normals
-            elif name.endswith("_ORM"):
+            elif kind == "ORM":
                 tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
                 tex.set_editor_property("srgb", False)
             else:
                 tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
                 tex.set_editor_property("srgb", True)
+            tex.post_edit_change()
             save_asset_checked(tex, asset_path)
             with open(os.path.join(stamp_dir, f"{name}.sha256"), "w", encoding="utf-8") as f:
                 f.write(digest)
-            textures[name] = tex
+            textures[kind] = tex
     return textures
 
 
@@ -756,12 +756,17 @@ def seed_character_pbr_material(
 
 def seed_dart_materials() -> list[unreal.Material]:
     pkg = "/Game/Characters/Dart/Materials"
-    textures = import_dart_textures()
+    atlas = import_dart_textures()
     materials = []
     for slot in DART_TEXTURE_SLOTS:
-        slot_tex = {kind: textures[f"T_Dart_{slot}_{kind}"] for kind in ("BC", "N", "ORM")}
-        # BaseColor is a neutral tint over the baked albedo map (metal/roughness come from ORM).
-        materials.append(seed_character_pbr_material(pkg, f"M_Dart_{slot}", (1.0, 1.0, 1.0), 0.0, 0.5, slot_tex))
+        # BaseColor is a neutral tint over the baked 2048² PBR atlas (metal/roughness/AO come from ORM).
+        materials.append(seed_character_pbr_material(pkg, f"M_Dart_{slot}", (1.0, 1.0, 1.0), 0.0, 0.5, atlas))
+    # Retire legacy per-slot textures now that all 6 M_Dart_* materials reference T_Dart_Atlas_*.
+    for slot in DART_TEXTURE_SLOTS:
+        for kind in ("BC", "N", "ORM"):
+            legacy_path = f"{DART_TEXTURE_PACKAGE}/T_Dart_{slot}_{kind}"
+            if ASSET_SUBSYSTEM.does_asset_exist(legacy_path):
+                ASSET_SUBSYSTEM.delete_asset(legacy_path)
     return materials
 
 
