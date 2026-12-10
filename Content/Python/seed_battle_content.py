@@ -610,13 +610,79 @@ def seed_arena_materials() -> dict[str, unreal.Material]:
     }
 
 
+DART_TEXTURE_SLOTS: tuple[str, ...] = ("CrimsonArmor", "HairBlonde", "HeadbandRed", "Skin", "DarkCloth", "BrownLeather")
+DART_TEXTURE_SOURCE_DIR = os.path.normpath(os.path.join(SCRIPT_DIR, "..", "SourceArt", "Dart", "Textures"))
+DART_TEXTURE_PACKAGE = "/Game/Characters/Dart/Textures"
+
+
+def import_dart_textures() -> dict[str, unreal.Texture2D]:
+    """Imports Dart's Blender-baked BC/N/ORM PNGs (sha256-stamped so unchanged textures are not re-saved)."""
+    stamp_dir = os.path.join(unreal.Paths.project_intermediate_dir(), "DartTextureStamps")
+    os.makedirs(stamp_dir, exist_ok=True)
+    textures: dict[str, unreal.Texture2D] = {}
+    pending: list[tuple[str, str, str]] = []
+    for slot in DART_TEXTURE_SLOTS:
+        for kind in ("BC", "N", "ORM"):
+            name = f"T_Dart_{slot}_{kind}"
+            src = os.path.join(DART_TEXTURE_SOURCE_DIR, f"{name}.png")
+            if not os.path.isfile(src):
+                raise RuntimeError(f"Missing Dart texture {src} (run scripts/build-dart-blender.sh)")
+            digest = sha256_file(src)
+            stamp = os.path.join(stamp_dir, f"{name}.sha256")
+            asset_path = f"{DART_TEXTURE_PACKAGE}/{name}"
+            if os.path.isfile(stamp) and ASSET_SUBSYSTEM.does_asset_exist(asset_path):
+                with open(stamp, "r", encoding="utf-8") as f:
+                    if f.read().strip() == digest:
+                        existing = ASSET_SUBSYSTEM.load_asset(asset_path)
+                        if isinstance(existing, unreal.Texture2D):
+                            textures[name] = existing
+                            continue
+            pending.append((name, src, digest))
+
+    if pending:
+        tasks = []
+        for name, src, _digest in pending:
+            task = unreal.AssetImportTask()
+            task.set_editor_property("filename", src)
+            task.set_editor_property("destination_path", DART_TEXTURE_PACKAGE)
+            task.set_editor_property("destination_name", name)
+            task.set_editor_property("automated", True)
+            task.set_editor_property("replace_existing", True)
+            task.set_editor_property("save", False)
+            tasks.append(task)
+        ASSET_TOOLS.import_asset_tasks(tasks)
+        for name, _src, digest in pending:
+            asset_path = f"{DART_TEXTURE_PACKAGE}/{name}"
+            tex = ASSET_SUBSYSTEM.load_asset(asset_path)
+            if not isinstance(tex, unreal.Texture2D):
+                raise RuntimeError(f"Failed to import Dart texture {asset_path}")
+            if name.endswith("_N"):
+                tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+                tex.set_editor_property("srgb", False)
+                tex.set_editor_property("flip_green_channel", True)  # Blender bakes OpenGL (+Y) normals
+            elif name.endswith("_ORM"):
+                tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
+                tex.set_editor_property("srgb", False)
+            else:
+                tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
+                tex.set_editor_property("srgb", True)
+            save_asset_checked(tex, asset_path)
+            with open(os.path.join(stamp_dir, f"{name}.sha256"), "w", encoding="utf-8") as f:
+                f.write(digest)
+            textures[name] = tex
+    return textures
+
+
 def seed_character_pbr_material(
     package_path: str,
     asset_name: str,
     base_rgb: tuple[float, float, float],
     metallic_val: float,
     roughness_val: float,
+    textures: dict[str, unreal.Texture2D] | None = None,
 ) -> unreal.Material:
+    """Lumen PBR character material. With textures {"BC","N","ORM"}, BaseColor tints the albedo map,
+    ORM drives AO/Roughness/Metallic and N drives Normal; HitFlashAlpha and emissive params are kept."""
     mat = load_or_create_material(package_path, asset_name)
     mel = unreal.MaterialEditingLibrary
     mel.delete_all_material_expressions(mat)
@@ -634,29 +700,49 @@ def seed_character_pbr_material(
     flash_alpha.set_editor_property("parameter_name", unreal.Name("HitFlashAlpha"))
     flash_alpha.set_editor_property("default_value", 0.0)
 
+    def tex_param(param: str, tex: unreal.Texture2D, sampler: unreal.MaterialSamplerType, x: int, y: int):
+        node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D.static_class(), x, y)
+        node.set_editor_property("parameter_name", unreal.Name(param))
+        node.set_editor_property("texture", tex)
+        node.set_editor_property("sampler_type", sampler)
+        return node
+
     base_lerp = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate.static_class(), -280, -120)
-    mel.connect_material_expressions(base_col, "RGB", base_lerp, "A")
+    if textures:
+        bc = tex_param("BaseColorTex", textures["BC"], unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -980, -320)
+        tint = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply.static_class(), -420, -260)
+        mel.connect_material_expressions(bc, "RGB", tint, "A")
+        mel.connect_material_expressions(base_col, "RGB", tint, "B")
+        mel.connect_material_expressions(tint, "", base_lerp, "A")
+
+        orm = tex_param("ORMTex", textures["ORM"], unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, -980, 160)
+        mel.connect_material_property(orm, "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+        mel.connect_material_property(orm, "G", unreal.MaterialProperty.MP_ROUGHNESS)
+        mel.connect_material_property(orm, "B", unreal.MaterialProperty.MP_METALLIC)
+
+        nrm = tex_param("NormalTex", textures["N"], unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, -980, 420)
+        mel.connect_material_property(nrm, "RGB", unreal.MaterialProperty.MP_NORMAL)
+    else:
+        mel.connect_material_expressions(base_col, "RGB", base_lerp, "A")
+        metal = mel.create_material_expression(mat, unreal.MaterialExpressionConstant.static_class(), -360, 120)
+        metal.set_editor_property("r", metallic_val)
+        mel.connect_material_property(metal, "", unreal.MaterialProperty.MP_METALLIC)
+        rough = mel.create_material_expression(mat, unreal.MaterialExpressionConstant.static_class(), -360, 220)
+        rough.set_editor_property("r", roughness_val)
+        mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_expressions(white_col, "", base_lerp, "B")
     mel.connect_material_expressions(flash_alpha, "", base_lerp, "Alpha")
     mel.connect_material_property(base_lerp, "", unreal.MaterialProperty.MP_BASE_COLOR)
 
-    metal = mel.create_material_expression(mat, unreal.MaterialExpressionConstant.static_class(), -360, 120)
-    metal.set_editor_property("r", metallic_val)
-    mel.connect_material_property(metal, "", unreal.MaterialProperty.MP_METALLIC)
-
-    rough = mel.create_material_expression(mat, unreal.MaterialExpressionConstant.static_class(), -360, 220)
-    rough.set_editor_property("r", roughness_val)
-    mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
-
-    em_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter.static_class(), -620, 320)
+    em_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter.static_class(), -620, 640)
     em_col.set_editor_property("parameter_name", unreal.Name("EmissiveColor"))
     em_col.set_editor_property("default_value", unreal.LinearColor(r=0.0, g=0.0, b=0.0, a=1.0))
 
-    em_str = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter.static_class(), -620, 480)
+    em_str = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter.static_class(), -620, 800)
     em_str.set_editor_property("parameter_name", unreal.Name("EmissiveStrength"))
     em_str.set_editor_property("default_value", 0.0)
 
-    em_mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply.static_class(), -280, 380)
+    em_mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply.static_class(), -280, 700)
     mel.connect_material_expressions(em_col, "RGB", em_mul, "A")
     mel.connect_material_expressions(em_str, "", em_mul, "B")
     mel.connect_material_property(em_mul, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
@@ -670,15 +756,13 @@ def seed_character_pbr_material(
 
 def seed_dart_materials() -> list[unreal.Material]:
     pkg = "/Game/Characters/Dart/Materials"
-    recipes = [
-        ("M_Dart_CrimsonArmor", (0.62, 0.11, 0.10), 0.72, 0.30),
-        ("M_Dart_HairBlonde",   (0.82, 0.63, 0.38), 0.05, 0.44),
-        ("M_Dart_HeadbandRed",  (0.58, 0.10, 0.11), 0.00, 0.74),
-        ("M_Dart_Skin",         (0.84, 0.62, 0.50), 0.00, 0.54),
-        ("M_Dart_DarkCloth",    (0.11, 0.12, 0.16), 0.02, 0.84),
-        ("M_Dart_BrownLeather", (0.26, 0.15, 0.09), 0.08, 0.56),
-    ]
-    return [seed_character_pbr_material(pkg, name, rgb, metal, rough) for name, rgb, metal, rough in recipes]
+    textures = import_dart_textures()
+    materials = []
+    for slot in DART_TEXTURE_SLOTS:
+        slot_tex = {kind: textures[f"T_Dart_{slot}_{kind}"] for kind in ("BC", "N", "ORM")}
+        # BaseColor is a neutral tint over the baked albedo map (metal/roughness come from ORM).
+        materials.append(seed_character_pbr_material(pkg, f"M_Dart_{slot}", (1.0, 1.0, 1.0), 0.0, 0.5, slot_tex))
+    return materials
 
 
 def sha256_file(file_path: str) -> str:

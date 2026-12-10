@@ -171,7 +171,101 @@ def evaluate_glb_pose_ue(
     }
 
 
+def write_tiny_authored_glb(path: str, head_ibm_offset_m: float = 0.0) -> None:
+    """Writes a 2-primitive skinned glb whose skin joints are [head, pelvis] (non-hierarchy order)."""
+    sbs = synth_battle_skeletal
+    writer = sbs.GlbWriter()
+    rest = sbs.build_humanoid_skeleton_ue()
+    joint_names = ["head", "pelvis"]
+    nodes = [{"name": n, "translation": list(sbs.ue_cm_to_gltf_m(rest[n]))} for n in joint_names]
+    ibm = bytearray()
+    for n in joint_names:
+        wx, wy, wz = sbs.ue_cm_to_gltf_m(rest[n])
+        if n == "head":
+            wx += head_ibm_offset_m
+        ibm.extend(struct.pack("<16f", 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -wx, -wy, -wz, 1))
+    ibm_acc = writer.add_accessor(bytes(ibm), 5126, 2, "MAT4")
+
+    def prim(z0: float, mat_idx: int, joint: int) -> dict:
+        pos = [(0.0, z0, 0.0), (0.1, z0, 0.0), (0.0, z0 + 0.1, 0.0)]
+        nrm = [(0.0, 0.0, 1.0)] * 3
+        uvs = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)]
+        return {
+            "attributes": {
+                "POSITION": writer.add_accessor(b"".join(struct.pack("<3f", *p) for p in pos), 5126, 3, "VEC3",
+                                                min_vals=[0.0, z0, 0.0], max_vals=[0.1, z0 + 0.1, 0.0]),
+                "NORMAL": writer.add_accessor(b"".join(struct.pack("<3f", *n) for n in nrm), 5126, 3, "VEC3"),
+                "TEXCOORD_0": writer.add_accessor(b"".join(struct.pack("<2f", *u) for u in uvs), 5126, 3, "VEC2"),
+                "JOINTS_0": writer.add_accessor(struct.pack("<12B", joint, 1 - joint, 0, 0, joint, 1 - joint, 0, 0,
+                                                            joint, 1 - joint, 0, 0), 5121, 3, "VEC4"),
+                "WEIGHTS_0": writer.add_accessor(struct.pack("<12f", 3, 1, 0, 0, 1, 0, 0, 0, 2, 2, 0, 0),
+                                                 5126, 3, "VEC4"),
+            },
+            "indices": writer.add_accessor(struct.pack("<3H", 0, 1, 2), 5123, 3, "SCALAR"),
+            "material": mat_idx,
+        }
+
+    doc = {
+        "asset": {"version": "2.0"},
+        "nodes": nodes + [{"name": "Body", "mesh": 0, "skin": 0}],
+        "materials": [{"name": "Slot_3_Skin"}, {"name": "Slot_0_CrimsonArmor.001"}],
+        "meshes": [{"primitives": [prim(1.0, 0, 0), prim(1.5, 1, 1)]}],
+        "skins": [{"joints": [0, 1], "inverseBindMatrices": ibm_acc}],
+    }
+    writer.write_glb(path, doc)
+
+
 class TestSynthBattleSkeletal(unittest.TestCase):
+    def test_authored_loader_maps_slots_joints_and_weights(self) -> None:
+        sbs = synth_battle_skeletal
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = os.path.join(tmpdir, "tiny.glb")
+            write_tiny_authored_glb(path)
+            slots = ("Slot_0_CrimsonArmor", "Slot_3_Skin")
+            multi = sbs.load_authored_multislot_mesh(path, slots, [{"name": s} for s in slots])
+            skin = multi.slot("Slot_3_Skin")
+            armor = multi.slot("Slot_0_CrimsonArmor")
+            self.assertEqual(skin.indices, [0, 1, 2])
+            self.assertEqual(armor.indices, [0, 1, 2])
+            self.assertAlmostEqual(skin.positions[0][1], 1.0, places=5)
+            self.assertAlmostEqual(armor.positions[0][1], 1.5, places=5)
+            head, pelvis = sbs.BONE_INDEX["head"], sbs.BONE_INDEX["pelvis"]
+            # Vertex 0 of skin prim: joints (head, pelvis) weights (3, 1) -> normalized 0.75/0.25, sorted desc
+            self.assertEqual(skin.joints[0][:2], (head, pelvis))
+            self.assertAlmostEqual(skin.weights[0][0], 0.75, places=5)
+            self.assertAlmostEqual(skin.weights[0][1], 0.25, places=5)
+            # Armor prim joint index 1 -> pelvis
+            self.assertEqual(armor.joints[1][0], pelvis)
+            for mb in (skin, armor):
+                for w in mb.weights:
+                    self.assertAlmostEqual(sum(w), 1.0, places=5)
+            with self.assertRaises(ValueError):
+                sbs.load_authored_multislot_mesh(path, ("Slot_3_Skin", "Slot_1_HairBlonde"), [{}, {}])
+
+    def test_authored_loader_rejects_mismatched_rest_pose(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = os.path.join(tmpdir, "bad.glb")
+            write_tiny_authored_glb(path, head_ibm_offset_m=0.05)
+            slots = ("Slot_0_CrimsonArmor", "Slot_3_Skin")
+            with self.assertRaises(ValueError):
+                synth_battle_skeletal.load_authored_multislot_mesh(path, slots, [{}, {}])
+
+    def test_pack_primitive_uses_uint32_above_65535_vertices(self) -> None:
+        sbs = synth_battle_skeletal
+        mb = sbs.MeshBuilder(skinned=False)
+        count = 70000
+        mb.positions = [(float(i), 0.0, 0.0) for i in range(count)]
+        mb.normals = [(0.0, 1.0, 0.0)] * count
+        mb.uvs = [(0.0, 0.0)] * count
+        mb.indices = [0, 1, count - 1]
+        writer = sbs.GlbWriter()
+        prim = sbs._pack_mesh_primitive(writer, mb)
+        self.assertEqual(writer.accessors[prim["indices"]]["componentType"], 5125)
+        small = sbs.MeshBuilder(skinned=False)
+        small.positions, small.normals, small.uvs, small.indices = mb.positions[:3], mb.normals[:3], mb.uvs[:3], [0, 1, 2]
+        prim_small = sbs._pack_mesh_primitive(writer, small)
+        self.assertEqual(writer.accessors[prim_small["indices"]]["componentType"], 5123)
+
     def test_generates_valid_rigs_animations_and_weapons(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             paths = synth_battle_skeletal.generate_all(tmpdir)
@@ -402,14 +496,28 @@ class TestSynthBattleSkeletal(unittest.TestCase):
             total_tris = 0
             slot_positions_ue: dict[str, list[tuple[float, float, float]]] = {}
             for slot_idx, prim in enumerate(primitives):
+                slot_name = expected_slots[slot_idx]
                 positions_gltf = read_accessor(gltf, blob, prim["attributes"]["POSITION"])
                 indices = read_accessor(gltf, blob, prim["indices"])
-                self.assertGreater(len(positions_gltf), 12, f"Slot {expected_slots[slot_idx]} too sparse")
-                self.assertGreater(len(indices), 12, f"Slot {expected_slots[slot_idx]} missing triangles")
+                self.assertGreater(len(positions_gltf), 200, f"Slot {slot_name} too sparse")
+                self.assertGreater(len(indices), 600, f"Slot {slot_name} missing triangles")
                 total_tris += len(indices) // 3
-                slot_positions_ue[expected_slots[slot_idx]] = [ue_convert_vec3(p) for p in positions_gltf]
+                slot_positions_ue[slot_name] = [ue_convert_vec3(p) for p in positions_gltf]
 
-            self.assertGreaterEqual(total_tris, 1800, f"Expected polished Dart mesh >= 1800 tris, got {total_tris}")
+                # Authored UV layout spans the texture (not per-face 0/1 quads only)
+                uvs = read_accessor(gltf, blob, prim["attributes"]["TEXCOORD_0"])
+                distinct_uvs = {(round(u, 3), round(v, 3)) for u, v in uvs}
+                self.assertGreater(len(distinct_uvs), 100, f"Slot {slot_name} lacks an unwrapped UV layout")
+                self.assertGreater(max(u for u, _ in uvs) - min(u for u, _ in uvs), 0.5, f"Slot {slot_name} UV U extent")
+                self.assertGreater(max(v for _, v in uvs) - min(v for _, v in uvs), 0.5, f"Slot {slot_name} UV V extent")
+
+                # Normalized skin weights
+                weights = read_accessor(gltf, blob, prim["attributes"]["WEIGHTS_0"])
+                for w in weights:
+                    self.assertAlmostEqual(sum(w), 1.0, places=3)
+
+            self.assertGreaterEqual(total_tris, 20000, f"Expected high-quality Dart mesh >= 20000 tris, got {total_tris}")
+            self.assertLessEqual(total_tris, 80000, f"Dart mesh exceeds 80000 tri game budget: {total_tris}")
 
             # Ground contact floor clearance across all slots
             min_z = min(v[2] for verts in slot_positions_ue.values() for v in verts)

@@ -16,6 +16,7 @@
 #include "GameFramework/WorldSettings.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "LevelSequence.h"
+#include "Engine/Texture.h"
 #include "Materials/MaterialInterface.h"
 #include "MovieScene.h"
 #include "NiagaraSystem.h"
@@ -287,6 +288,24 @@ void FBattleContentSpec::Define()
 							SlotMat->GetName(),
 							FString(ExpectedDartMaterialNames[SlotIdx]));
 						DistinctMaterialNames.Add(SlotMat->GetFName());
+
+						// Blender-baked texture set (albedo, normal, occlusion-roughness-metallic) is bound per slot
+						const FString SlotSuffix = FString(ExpectedDartMaterialNames[SlotIdx]).RightChop(7);
+						const TCHAR* TextureParams[3] = { TEXT("BaseColorTex"), TEXT("NormalTex"), TEXT("ORMTex") };
+						const TCHAR* TextureKinds[3] = { TEXT("BC"), TEXT("N"), TEXT("ORM") };
+						for (int32 TexIdx = 0; TexIdx < 3; ++TexIdx)
+						{
+							UTexture* BoundTexture = nullptr;
+							const bool bHasParam = SlotMat->GetTextureParameterValue(FMaterialParameterInfo(TextureParams[TexIdx]), BoundTexture);
+							if (TestTrue(FString::Printf(TEXT("%s exposes %s"), ExpectedDartMaterialNames[SlotIdx], TextureParams[TexIdx]), bHasParam)
+								&& TestNotNull(FString::Printf(TEXT("%s binds a %s texture"), ExpectedDartMaterialNames[SlotIdx], TextureKinds[TexIdx]), BoundTexture))
+							{
+								TestEqual(
+									FString::Printf(TEXT("%s %s texture name"), ExpectedDartMaterialNames[SlotIdx], TextureKinds[TexIdx]),
+									BoundTexture->GetName(),
+									FString::Printf(TEXT("T_Dart_%s_%s"), *SlotSuffix, TextureKinds[TexIdx]));
+							}
+						}
 					}
 				}
 				TestEqual(TEXT("SKM_Dart has 6 distinct M_Dart_* materials"), DistinctMaterialNames.Num(), 6);
