@@ -1,9 +1,93 @@
+#include "Components/BoxComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/PostProcessComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/EngineBaseTypes.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "Field/SelesVillageLayout.h"
+#include "Field/SelesVillageStage.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
+#include "NiagaraComponent.h"
 #include "AscendantGameTestFlags.h"
 #include <cmath>
 
 #if WITH_DEV_AUTOMATION_TESTS
+
+namespace
+{
+	struct FScopedSelesTestWorld
+	{
+		UGameInstance* GameInstance = nullptr;
+		UWorld* World = nullptr;
+		uint64 SavedFrameCounter = 0;
+
+		bool Create()
+		{
+			if (!GEngine)
+			{
+				return false;
+			}
+			GameInstance = NewObject<UGameInstance>(GEngine);
+			World = UWorld::CreateWorld(EWorldType::Game, false);
+			if (!GameInstance || !World)
+			{
+				return false;
+			}
+			World->bShouldSimulatePhysics = false;
+			FWorldContext& Ctx = GEngine->CreateNewWorldContext(EWorldType::Game);
+			Ctx.OwningGameInstance = GameInstance;
+			World->SetGameInstance(GameInstance);
+			Ctx.SetCurrentWorld(World);
+			GameInstance->Init();
+
+			SavedFrameCounter = GFrameCounter;
+			FURL TravelURL(nullptr, TEXT("/Engine/Maps/Entry?NoBattle"), TRAVEL_Absolute);
+			World->SetGameMode(TravelURL);
+			World->InitializeActorsForPlay(TravelURL);
+			World->BeginPlay();
+			return World->HasBegunPlay();
+		}
+
+		void Tick(float DeltaSeconds)
+		{
+			if (World)
+			{
+				World->Tick(LEVELTICK_All, DeltaSeconds);
+				++GFrameCounter;
+			}
+		}
+
+		~FScopedSelesTestWorld()
+		{
+			if (World)
+			{
+				if (World->HasBegunPlay())
+				{
+					World->BeginTearingDown();
+					World->EndPlay(EEndPlayReason::Quit);
+				}
+				GFrameCounter = SavedFrameCounter;
+				if (GameInstance)
+				{
+					GameInstance->Shutdown();
+				}
+				if (GEngine)
+				{
+					GEngine->DestroyWorldContext(World);
+				}
+				World->DestroyWorld(false);
+				World = nullptr;
+			}
+		}
+	};
+}
 
 BEGIN_DEFINE_SPEC(FSelesVillageLayoutSpec, "Ascendant.Game.Seles.Layout", ASCENDANT_GAME_TEST_FLAGS)
 END_DEFINE_SPEC(FSelesVillageLayoutSpec)
@@ -143,6 +227,191 @@ void FSelesVillageLayoutSpec::Define()
 		TestEqual(TEXT("Deterministic stone wall count"), Layout.StoneWalls.Num(), SecondLayout.StoneWalls.Num());
 		TestEqual(TEXT("Deterministic pine tree count"), Layout.PineTrees.Num(), SecondLayout.PineTrees.Num());
 		TestTrue(TEXT("Deterministic manor transform"), Layout.ManorHouseTransform.Equals(SecondLayout.ManorHouseTransform, 1e-4));
+	});
+}
+
+BEGIN_DEFINE_SPEC(FSelesVillageStageSpec, "Ascendant.Game.Seles.Stage", ASCENDANT_GAME_TEST_FLAGS)
+END_DEFINE_SPEC(FSelesVillageStageSpec)
+
+void FSelesVillageStageSpec::Define()
+{
+	It(TEXT("spawns ASelesVillageStage with idempotent layout build, walkable gate arch collision, dusk atmosphere, and smooth fire flicker"), [this]()
+	{
+		FScopedSelesTestWorld TestWorld;
+		if (!TestTrue(TEXT("Created Seles stage test world"), TestWorld.Create()))
+		{
+			return;
+		}
+
+		const FSelesVillagePlacement Layout = FSelesVillageLayout::BuildSelesAftermath();
+		ASelesVillageStage* Stage = TestWorld.World->SpawnActor<ASelesVillageStage>();
+		if (!TestNotNull(TEXT("ASelesVillageStage spawned"), Stage))
+		{
+			return;
+		}
+
+		// Idempotent double BuildFromLayout() (on top of OnConstruction) produces identical counts
+		Stage->BuildFromLayout(Layout);
+		Stage->BuildFromLayout(Layout);
+
+		TestEqual(TEXT("3 intact cottages populated"), Stage->GetIntactCottageCount(), 3);
+		TestEqual(TEXT("3 burned cottages populated"), Stage->GetBurnedCottageCount(), 3);
+		TestEqual(TEXT("2 timber gates populated"), Stage->GetTimberGatesHISM() ? Stage->GetTimberGatesHISM()->GetInstanceCount() : -1, 2);
+		TestEqual(TEXT("12 gravestones populated"), Stage->GetGravestonesHISM() ? Stage->GetGravestonesHISM()->GetInstanceCount() : -1, 12);
+		TestEqual(TEXT("4 gate post blockers active"), Stage->GetGatePostColliderCount(), 4);
+		TestEqual(TEXT("3 fire lights active"), Stage->GetFireLightCount(), 3);
+		TestEqual(TEXT("3 smoke Niagara components active"), Stage->GetSmokeComponentCount(), 3);
+		TestEqual(TEXT("3 ember Niagara components active"), Stage->GetEmberComponentCount(), 3);
+		TestEqual(TEXT("Pine tree instances match layout"), Stage->GetPineTreesHISM() ? Stage->GetPineTreesHISM()->GetInstanceCount() : -1, Layout.PineTrees.Num());
+		TestEqual(TEXT("Autumn tree instances match layout"), Stage->GetAutumnTreesHISM() ? Stage->GetAutumnTreesHISM()->GetInstanceCount() : -1, Layout.AutumnTrees.Num());
+		TestEqual(TEXT("Split-rail fence instances match layout"), Stage->GetSplitRailFencesHISM() ? Stage->GetSplitRailFencesHISM()->GetInstanceCount() : -1, Layout.SplitRailFences.Num());
+		TestEqual(TEXT("Palisade fence instances match layout"), Stage->GetPalisadeFencesHISM() ? Stage->GetPalisadeFencesHISM()->GetInstanceCount() : -1, Layout.PalisadeFences.Num());
+		TestEqual(TEXT("Stone wall instances match layout"), Stage->GetStoneWallsHISM() ? Stage->GetStoneWallsHISM()->GetInstanceCount() : -1, Layout.StoneWalls.Num());
+		TestEqual(TEXT("Training dummy instances match layout"), Stage->GetTrainingPropsHISM() ? Stage->GetTrainingPropsHISM()->GetInstanceCount() : -1, Layout.TrainingProps.Num());
+		TestEqual(TEXT("Clutter instances match layout"), Stage->GetClutterHISM() ? Stage->GetClutterHISM()->GetInstanceCount() : -1, Layout.ClutterProps.Num());
+
+		TestEqual(
+			TEXT("Authored mesh flag matches terrain package presence"),
+			Stage->IsUsingAuthoredMeshes(),
+			FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_Terrain")));
+
+		auto VerifyHeroStaticMesh = [this](const TCHAR* Label, const UStaticMeshComponent* Comp)
+		{
+			if (TestNotNull(Label, Comp))
+			{
+				TestTrue(FString::Printf(TEXT("%s is visible"), Label), Comp->IsVisible());
+				TestNotNull(FString::Printf(TEXT("%s has assigned mesh"), Label), Comp->GetStaticMesh().Get());
+			}
+		};
+		VerifyHeroStaticMesh(TEXT("TerrainComp"), Stage->GetTerrainComp());
+		VerifyHeroStaticMesh(TEXT("WaterComp"), Stage->GetWaterComp());
+		VerifyHeroStaticMesh(TEXT("ManorComp"), Stage->GetManorComp());
+		VerifyHeroStaticMesh(TEXT("WellComp"), Stage->GetWellComp());
+		VerifyHeroStaticMesh(TEXT("AncientTreeComp"), Stage->GetAncientTreeComp());
+		VerifyHeroStaticMesh(TEXT("FootbridgeComp"), Stage->GetFootbridgeComp());
+
+		auto VerifyBlockingCollision = [this](const TCHAR* Label, const UPrimitiveComponent* Comp)
+		{
+			if (TestNotNull(Label, Comp))
+			{
+				TestEqual(FString::Printf(TEXT("%s has QueryAndPhysics collision"), Label), Comp->GetCollisionEnabled(), ECollisionEnabled::QueryAndPhysics);
+				TestEqual(FString::Printf(TEXT("%s uses ECC_WorldStatic"), Label), Comp->GetCollisionObjectType(), ECC_WorldStatic);
+				TestEqual(FString::Printf(TEXT("%s blocks Pawn"), Label), Comp->GetCollisionResponseToChannel(ECC_Pawn), ECR_Block);
+				TestEqual(FString::Printf(TEXT("%s blocks Visibility"), Label), Comp->GetCollisionResponseToChannel(ECC_Visibility), ECR_Block);
+				TestEqual(FString::Printf(TEXT("%s blocks WorldDynamic"), Label), Comp->GetCollisionResponseToChannel(ECC_WorldDynamic), ECR_Block);
+			}
+		};
+
+		VerifyBlockingCollision(TEXT("TerrainComp"), Stage->GetTerrainComp());
+		VerifyBlockingCollision(TEXT("FootbridgeComp"), Stage->GetFootbridgeComp());
+		VerifyBlockingCollision(TEXT("ManorComp"), Stage->GetManorComp());
+		VerifyBlockingCollision(TEXT("WellComp"), Stage->GetWellComp());
+		VerifyBlockingCollision(TEXT("AncientTreeComp"), Stage->GetAncientTreeComp());
+		VerifyBlockingCollision(TEXT("IntactCottagesHISM"), Stage->GetIntactCottagesHISM());
+		VerifyBlockingCollision(TEXT("BurnedCottagesHISM"), Stage->GetBurnedCottagesHISM());
+		VerifyBlockingCollision(TEXT("SplitRailFencesHISM"), Stage->GetSplitRailFencesHISM());
+		VerifyBlockingCollision(TEXT("PalisadeFencesHISM"), Stage->GetPalisadeFencesHISM());
+		VerifyBlockingCollision(TEXT("StoneWallsHISM"), Stage->GetStoneWallsHISM());
+		VerifyBlockingCollision(TEXT("GravestonesHISM"), Stage->GetGravestonesHISM());
+		VerifyBlockingCollision(TEXT("TrainingPropsHISM"), Stage->GetTrainingPropsHISM());
+		VerifyBlockingCollision(TEXT("ClutterHISM"), Stage->GetClutterHISM());
+
+		for (int32 PostIdx = 0; PostIdx < 4; ++PostIdx)
+		{
+			const UBoxComponent* PostBox = Stage->GetGatePostCollider(PostIdx);
+			VerifyBlockingCollision(*FString::Printf(TEXT("GatePostCollider_%d"), PostIdx), PostBox);
+			if (PostBox && Layout.GatePostBlockers.IsValidIndex(PostIdx))
+			{
+				const FSelesGatePostBoxSpec& Spec = Layout.GatePostBlockers[PostIdx];
+				TestTrue(
+					FString::Printf(TEXT("GatePostCollider_%d matches extent"), PostIdx),
+					PostBox->GetUnscaledBoxExtent().Equals(Spec.BoxExtent, 0.1));
+				TestTrue(
+					FString::Printf(TEXT("GatePostCollider_%d matches location"), PostIdx),
+					PostBox->GetRelativeLocation().Equals(Spec.BoxTransform.GetLocation(), 0.1));
+			}
+		}
+
+		auto VerifyNoCollision = [this](const TCHAR* Label, const UPrimitiveComponent* Comp)
+		{
+			if (TestNotNull(Label, Comp))
+			{
+				TestEqual(FString::Printf(TEXT("%s has NoCollision"), Label), Comp->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
+			}
+		};
+		VerifyNoCollision(TEXT("TimberGatesHISM"), Stage->GetTimberGatesHISM());
+		VerifyNoCollision(TEXT("WaterComp"), Stage->GetWaterComp());
+		VerifyNoCollision(TEXT("PineTreesHISM"), Stage->GetPineTreesHISM());
+		VerifyNoCollision(TEXT("AutumnTreesHISM"), Stage->GetAutumnTreesHISM());
+
+		if (const UDirectionalLightComponent* Sun = Stage->GetSunLight(); TestNotNull(TEXT("SunLight present"), Sun))
+		{
+			TestNearlyEqual(TEXT("Dusk SunLight pitch -18"), Sun->GetRelativeRotation().Pitch, -18.0, 0.1);
+			TestNearlyEqual(TEXT("Dusk SunLight yaw -55"), Sun->GetRelativeRotation().Yaw, -55.0, 0.1);
+			TestNearlyEqual(TEXT("Dusk SunLight intensity 6.5"), Sun->Intensity, 6.5f, 0.05f);
+			TestTrue(TEXT("Dusk SunLight color warm golden-orange"), Sun->GetLightColor().Equals(FLinearColor(1.0f, 0.58f, 0.30f), 0.02f));
+		}
+
+		if (const UExponentialHeightFogComponent* Fog = Stage->GetHeightFog(); TestNotNull(TEXT("HeightFog present"), Fog))
+		{
+			TestNearlyEqual(TEXT("Dusk fog density 0.012"), Fog->FogDensity, 0.012f, 0.001f);
+			TestNearlyEqual(TEXT("Dusk fog start distance 900"), Fog->StartDistance, 900.0f, 1.0f);
+			TestTrue(TEXT("Dusk fog inscattering warm amber"), Fog->FogInscatteringLuminance.Equals(FLinearColor(0.52f, 0.34f, 0.22f), 0.02f));
+		}
+
+		if (const UPostProcessComponent* PP = Stage->GetPostProcess(); TestNotNull(TEXT("PostProcess present"), PP))
+		{
+			TestTrue(TEXT("PostProcess is unbound"), static_cast<bool>(PP->bUnbound));
+			TestTrue(TEXT("PostProcess overrides BloomIntensity"), static_cast<bool>(PP->Settings.bOverride_BloomIntensity));
+		}
+
+		float BeforeIntensities[3] = { 0.0f, 0.0f, 0.0f };
+		for (int32 FireIdx = 0; FireIdx < 3; ++FireIdx)
+		{
+			const FSelesBurnSiteSpec& BurnSpec = Layout.BurnSites[FireIdx];
+			const UPointLightComponent* Fire = Stage->GetFireLight(FireIdx);
+			if (TestNotNull(FString::Printf(TEXT("FireLight_%d exists"), FireIdx), Fire))
+			{
+				TestTrue(FString::Printf(TEXT("FireLight_%d visible"), FireIdx), Fire->IsVisible());
+				TestTrue(
+					FString::Printf(TEXT("FireLight_%d matches burn site location"), FireIdx),
+					Fire->GetRelativeLocation().Equals(BurnSpec.FireLightLocation, 0.1));
+				TestTrue(FString::Printf(TEXT("FireLight_%d intensity finite"), FireIdx), FMath::IsFinite(Fire->Intensity));
+				TestTrue(FString::Printf(TEXT("FireLight_%d intensity > 0"), FireIdx), Fire->Intensity > 0.0f);
+				BeforeIntensities[FireIdx] = Fire->Intensity;
+			}
+			const UNiagaraComponent* Smoke = Stage->GetSmokePlumeComp(FireIdx);
+			if (TestNotNull(FString::Printf(TEXT("SmokePlume_%d exists"), FireIdx), Smoke))
+			{
+				TestTrue(FString::Printf(TEXT("SmokePlume_%d visible"), FireIdx), Smoke->IsVisible());
+				TestTrue(
+					FString::Printf(TEXT("SmokePlume_%d matches smoke location"), FireIdx),
+					Smoke->GetRelativeLocation().Equals(BurnSpec.SmokeLocation, 0.1));
+			}
+			const UNiagaraComponent* Ember = Stage->GetEmberComp(FireIdx);
+			if (TestNotNull(FString::Printf(TEXT("Ember_%d exists"), FireIdx), Ember))
+			{
+				TestTrue(FString::Printf(TEXT("Ember_%d visible"), FireIdx), Ember->IsVisible());
+				TestTrue(
+					FString::Printf(TEXT("Ember_%d matches fire location"), FireIdx),
+					Ember->GetRelativeLocation().Equals(BurnSpec.FireLightLocation, 0.1));
+			}
+		}
+
+		TestWorld.Tick(0.25f);
+
+		for (int32 FireIdx = 0; FireIdx < 3; ++FireIdx)
+		{
+			const UPointLightComponent* Fire = Stage->GetFireLight(FireIdx);
+			if (Fire)
+			{
+				TestTrue(FString::Printf(TEXT("FireLight_%d intensity finite after tick"), FireIdx), FMath::IsFinite(Fire->Intensity));
+				TestTrue(FString::Printf(TEXT("FireLight_%d intensity > 0 after tick"), FireIdx), Fire->Intensity > 0.0f);
+				TestFalse(
+					FString::Printf(TEXT("FireLight_%d intensity flickered after 0.25s tick"), FireIdx),
+					FMath::IsNearlyEqual(Fire->Intensity, BeforeIntensities[FireIdx], 1.0f));
+			}
+		}
 	});
 }
 
