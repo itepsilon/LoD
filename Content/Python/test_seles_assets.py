@@ -19,6 +19,7 @@ WORLD_MESH_SPECS: dict[str, tuple[int, int, int, tuple[str, ...]]] = {
     # name -> (min_tris, max_tris, expected_slots, expected_materials)
     "SM_Seles_Terrain": (40000, 95000, 1, ("M_Seles_TerrainMaster",)),
     "SM_Seles_CreekWater": (80, 6000, 1, ("M_Seles_Water",)),
+    "SM_Seles_VistaRing": (4000, 32000, 1, ("M_Seles_VistaMountains",)),
     "SM_Seles_FenceSplitRail": (40, 2000, 1, ("M_Seles_Wood",)),
     "SM_Seles_FencePalisade": (60, 2500, 1, ("M_Seles_Wood",)),
     "SM_Seles_StoneWall": (40, 2500, 1, ("M_Seles_Stone",)),
@@ -51,6 +52,10 @@ DRESSING_VFX_MESH_SPECS: dict[str, tuple[int, int, str]] = {
     "SM_Seles_WeaponRack": (80, 3000, "M_Seles_Wood"),
     "SM_Seles_LogPile": (100, 3500, "M_Seles_Wood"),
     "SM_Seles_PorchLantern": (60, 2500, "M_Seles_Lantern"),
+    "SM_Seles_CreekReeds": (40, 2200, "M_Seles_CreekReeds"),
+    "SM_Seles_SteppingStone": (24, 900, "M_Seles_Stone"),
+    "SM_Seles_FallenLeaves": (24, 1400, "M_Seles_FallenLeaves"),
+    "SM_Seles_Waterfall": (80, 3000, "M_Seles_Waterfall"),
 }
 
 DRESSING_TEX_PREFIXES = (
@@ -59,6 +64,8 @@ DRESSING_TEX_PREFIXES = (
     "T_Seles_CharredWood",
     "T_Seles_ArcheryTarget",
     "T_Seles_Lantern",
+    "T_Seles_CreekReeds",
+    "T_Seles_FallenLeaves",
 )
 
 VERTICAL_V_GRADIENT_MESHES = (
@@ -67,6 +74,8 @@ VERTICAL_V_GRADIENT_MESHES = (
     "SM_Seles_EmberCloud",
     "SM_Seles_GrassTuft",
     "SM_Seles_FernBush",
+    "SM_Seles_CreekReeds",
+    "SM_Seles_Waterfall",
 )
 
 HERO_MESH_SPECS: dict[str, tuple[int, int, float, float, str]] = {
@@ -201,9 +210,27 @@ class TestSelesAssets(unittest.TestCase):
             self.assertGreaterEqual(info["tris"], min_t, f"{name} too few tris: {info['tris']}")
             self.assertLessEqual(info["tris"], max_t, f"{name} too many tris: {info['tris']}")
             self.assertLessEqual(info["inverted_samples"], 2, f"{name} has inverted normals")
-            if name not in ("SM_Seles_Terrain", "SM_Seles_CreekWater"):
+            if name not in ("SM_Seles_Terrain", "SM_Seles_CreekWater", "SM_Seles_VistaRing"):
                 self.assertGreaterEqual(info["min_gltf"][1], -0.15, f"{name} sunk below Z=0: {info['min_gltf']}")
                 self.assertLessEqual(info["min_gltf"][1], 0.08, f"{name} floating above Z=0: {info['min_gltf']}")
+
+    def test_vista_ring_has_alpine_horizon_and_vertex_colors(self) -> None:
+        path = os.path.join(MESH_DIR, "SM_Seles_VistaRing.glb")
+        self.assertTrue(os.path.isfile(path), f"Missing {path}")
+        gltf, blob = parse_glb(path)
+        prim = gltf["meshes"][0]["primitives"][0]
+        self.assertIn("COLOR_0", prim["attributes"], "SM_Seles_VistaRing missing COLOR_0 VistaWeights")
+        positions = read_accessor(gltf, blob, prim["attributes"]["POSITION"])
+        colors = read_color_accessor(gltf, blob, prim["attributes"]["COLOR_0"])
+        xs = [p[0] for p in positions]
+        zs = [p[2] for p in positions]
+        ys = [p[1] for p in positions]
+        self.assertGreaterEqual(max(xs) - min(xs), 620.0, "VistaRing X span < 620 m")
+        self.assertGreaterEqual(max(zs) - min(zs), 620.0, "VistaRing Z(UE Y) span < 620 m")
+        self.assertGreaterEqual(max(ys), 55.0, "VistaRing peaks too low (< 55 m)")
+        self.assertGreater(max(c[0] for c in colors), 0.7, "VistaRing forest channel R missing")
+        self.assertGreater(max(c[1] for c in colors), 0.7, "VistaRing granite channel G missing")
+        self.assertGreater(max(c[2] for c in colors), 0.5, "VistaRing snowcap channel B missing")
 
     def test_terrain_has_rgba_vertex_splat_weights(self) -> None:
         path = os.path.join(MESH_DIR, "SM_Seles_Terrain.glb")

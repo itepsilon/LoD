@@ -1,12 +1,14 @@
 """Deterministic headless Blender 4.5.4 generator for Seles Village terrain, creek water,
-modular kit meshes (8 default GLBs; 10 with --legacy-trees), and 2K/1K procedural PBR textures (27 PNGs).
+alpine vista ring, modular kit meshes (7 default GLBs; up to 11 with --legacy-trees/--legacy-props),
+and 2K/1K procedural PBR textures (27 PNGs).
 
 Run:
     /Applications/Blender.app/Contents/MacOS/Blender --background --python Content/SourceArt/Seles/build_seles_world.py
 
-Pass ``-- --legacy-trees`` only if you explicitly want to regenerate the legacy procedural
-``SM_Seles_PineTree.glb`` and ``SM_Seles_AutumnTree.glb`` (which otherwise stay untouched so
-the 1-slot Hyper3D Rodin foliage GLBs are never overwritten).
+Pass ``-- --legacy-trees`` to regenerate legacy procedural ``SM_Seles_PineTree.glb`` /
+``SM_Seles_AutumnTree.glb``, and ``-- --legacy-props`` to regenerate legacy procedural
+``SM_Seles_StoneWall.glb`` / ``SM_Seles_VillageClutter.glb`` (all four stay untouched by
+default so Hyper3D Rodin 2K PBR GLBs are never overwritten).
 
 Coordinate Contract:
     Unreal Engine centimeters (x_ue_cm, y_ue_cm, z_ue_cm) with:
@@ -451,13 +453,13 @@ def _synthesize_pbr_maps(kind: str, size: int) -> tuple[np.ndarray, np.ndarray, 
         fine = _periodic_value_noise(size, 256, 104)
         height = 0.35 * macro + 0.30 * blades + 0.20 * clumps + 0.15 * fine
         dry = np.clip((macro - 0.52) * 2.4, 0.0, 1.0)
-        c_lush = np.array([0.20, 0.27, 0.12], dtype=np.float32)
-        c_dry = np.array([0.38, 0.33, 0.17], dtype=np.float32)
-        c_moss = np.array([0.13, 0.20, 0.09], dtype=np.float32)
-        bc = c_lush * (1.0 - dry[..., None]) + c_dry * dry[..., None]
+        c_deep = np.array([0.16, 0.28, 0.11], dtype=np.float32)
+        c_mid = np.array([0.28, 0.44, 0.18], dtype=np.float32)
+        c_tip = np.array([0.46, 0.56, 0.24], dtype=np.float32)
+        bc = c_mid * (1.0 - dry[..., None]) + c_tip * dry[..., None]
         bc *= 0.78 + 0.44 * (0.6 * blades + 0.4 * fine)[..., None]
         moss_m = np.clip((clumps - 0.60) * 2.8, 0.0, 0.55)
-        bc = bc * (1.0 - moss_m[..., None]) + c_moss * moss_m[..., None]
+        bc = np.clip(bc * (1.0 - moss_m[..., None]) + c_deep * moss_m[..., None], 0.0, 1.0)
         rough = 0.80 + 0.15 * (1.0 - blades)
         ao = 0.58 + 0.42 * height
         return bc, height, rough, ao, 3.6
@@ -469,12 +471,12 @@ def _synthesize_pbr_maps(kind: str, size: int) -> tuple[np.ndarray, np.ndarray, 
         pebble_edge, _, pid = _periodic_voronoi(size, 36, 0.92, 204)
         pebble_mask = np.clip((pebble_edge - 0.35) * 4.0, 0.0, 1.0) * (pid > 0.78)
         height = 0.35 * patch + 0.35 * soil + 0.18 * grit + 0.22 * pebble_mask
-        c_earth = np.array([0.39, 0.28, 0.18], dtype=np.float32)
-        c_pack = np.array([0.28, 0.20, 0.13], dtype=np.float32)
-        c_peb = np.array([0.48, 0.44, 0.39], dtype=np.float32)
-        bc = c_pack * (1.0 - patch[..., None]) + c_earth * patch[..., None]
+        c_base = np.array([0.44, 0.34, 0.22], dtype=np.float32)
+        c_dry = np.array([0.60, 0.49, 0.34], dtype=np.float32)
+        c_peb = np.array([0.56, 0.52, 0.44], dtype=np.float32)
+        bc = c_base * (1.0 - patch[..., None]) + c_dry * patch[..., None]
         bc *= 0.78 + 0.42 * (0.65 * soil + 0.35 * grit)[..., None]
-        bc = bc * (1.0 - 0.60 * pebble_mask[..., None]) + c_peb * (0.60 * pebble_mask[..., None])
+        bc = np.clip(bc * (1.0 - 0.60 * pebble_mask[..., None]) + c_peb * (0.60 * pebble_mask[..., None]), 0.0, 1.0)
         rough = 0.80 + 0.14 * grit - 0.12 * pebble_mask
         ao = 0.58 + 0.42 * height
         return bc, height, rough, ao, 3.8
@@ -487,12 +489,12 @@ def _synthesize_pbr_maps(kind: str, size: int) -> tuple[np.ndarray, np.ndarray, 
         bevel = np.power(stone, 0.55) * (1.0 - 0.18 * cdist)
         height = bevel * (0.78 + 0.14 * grain + 0.08 * micro)
         mortar = 1.0 - stone
-        c_warm = np.array([0.46, 0.42, 0.37], dtype=np.float32)
-        c_cool = np.array([0.32, 0.33, 0.35], dtype=np.float32)
-        c_mortar = np.array([0.16, 0.18, 0.12], dtype=np.float32)
-        stone_col = c_cool * (1.0 - cid[..., None]) + c_warm * cid[..., None]
+        c_stone_a = np.array([0.52, 0.50, 0.47], dtype=np.float32)
+        c_stone_b = np.array([0.66, 0.62, 0.55], dtype=np.float32)
+        c_mortar = np.array([0.28, 0.26, 0.23], dtype=np.float32)
+        stone_col = c_stone_a * (1.0 - cid[..., None]) + c_stone_b * cid[..., None]
         stone_col *= 0.78 + 0.40 * (0.7 * grain + 0.3 * micro)[..., None]
-        bc = stone_col * (1.0 - mortar[..., None]) + c_mortar * mortar[..., None]
+        bc = np.clip(stone_col * (1.0 - mortar[..., None]) + c_mortar * mortar[..., None], 0.0, 1.0)
         rough = 0.62 + 0.22 * (1.0 - grain) + 0.16 * mortar
         ao = 0.42 + 0.58 * np.clip(stone + 0.15 * grain, 0.0, 1.0)
         return bc, height, rough, ao, 5.4
@@ -528,6 +530,7 @@ def _synthesize_pbr_maps(kind: str, size: int) -> tuple[np.ndarray, np.ndarray, 
         bc = (c_dark * (1.0 - rings[..., None]) + c_light * rings[..., None])
         bc *= 0.68 + 0.56 * (0.65 * streaks + 0.35 * fine)[..., None]
         bc *= (0.35 + 0.65 * plank_seam[..., None])
+        bc = np.clip(bc * 1.15, 0.0, 1.0)
         rough = 0.72 + 0.20 * (1.0 - streaks)
         ao = 0.45 + 0.55 * height
         return bc, height, rough, ao, 4.2
@@ -544,7 +547,7 @@ def _synthesize_pbr_maps(kind: str, size: int) -> tuple[np.ndarray, np.ndarray, 
         c_s1 = np.array([0.47, 0.44, 0.39], dtype=np.float32)
         c_moss = np.array([0.19, 0.26, 0.13], dtype=np.float32)
         bc = (c_s0 * (1.0 - cid[..., None]) + c_s1 * cid[..., None]) * (0.78 + 0.40 * (0.7 * cracks + 0.3 * micro)[..., None])
-        bc = bc * (1.0 - moss_m[..., None]) + c_moss * moss_m[..., None]
+        bc = np.clip((bc * (1.0 - moss_m[..., None]) + c_moss * moss_m[..., None]) * 1.15, 0.0, 1.0)
         rough = 0.68 + 0.22 * (1.0 - cracks)
         ao = 0.45 + 0.55 * np.clip(stone + 0.2 * cracks, 0.0, 1.0)
         return bc, height, rough, ao, 5.0
@@ -574,16 +577,16 @@ def _synthesize_pbr_maps(kind: str, size: int) -> tuple[np.ndarray, np.ndarray, 
         moss_m = np.clip((moss - 0.52) * 2.6, 0.0, 0.68) * np.clip(
             0.30 + 0.70 * (1.0 - strata_ledge) + 0.40 * fissure, 0.0, 1.0
         )
-        c_dark = np.array([0.22, 0.21, 0.20], dtype=np.float32)
-        c_warm = np.array([0.42, 0.37, 0.31], dtype=np.float32)
-        c_fissure = np.array([0.11, 0.10, 0.095], dtype=np.float32)
-        c_moss = np.array([0.15, 0.24, 0.10], dtype=np.float32)
+        c_dark = np.array([0.30, 0.29, 0.27], dtype=np.float32)
+        c_warm = np.array([0.54, 0.49, 0.42], dtype=np.float32)
+        c_fissure = np.array([0.17, 0.16, 0.15], dtype=np.float32)
+        c_moss = np.array([0.24, 0.38, 0.16], dtype=np.float32)
         tone = np.clip(0.65 * macro_rock + 0.20 * strata_rock + 0.15 * cid, 0.0, 1.0)
         rock_col = c_dark * (1.0 - tone[..., None]) + c_warm * tone[..., None]
         rock_col *= 0.72 + 0.48 * (0.55 * grain + 0.45 * fine)[..., None]
         crevice = np.clip(np.maximum(fissure, cracks * 0.85), 0.0, 1.0)
         rock_col = rock_col * (1.0 - 0.68 * crevice[..., None]) + c_fissure * (0.68 * crevice[..., None])
-        bc = rock_col * (1.0 - moss_m[..., None]) + c_moss * moss_m[..., None]
+        bc = np.clip(rock_col * (1.0 - moss_m[..., None]) + c_moss * moss_m[..., None], 0.0, 1.0)
         rough = 0.66 + 0.20 * (1.0 - grain) + 0.12 * moss_m + 0.10 * crevice
         ao = 0.36 + 0.64 * np.clip(height + 0.12 * strata_ledge, 0.0, 1.0)
         return bc, height, rough, ao, 5.6
@@ -1002,25 +1005,180 @@ def build_terrain(materials: list[bpy.types.Material], col: bpy.types.Collection
     return obj
 
 
+def _sample_vista_ring_height_m(x_ue: float, y_ue: float) -> float:
+    """Closed-form alpine vista elevation (meters) seamlessly tucked under SM_Seles_Terrain inside +-64 m."""
+    r = math.hypot(x_ue, y_ue)
+    ang = math.atan2(y_ue, x_ue)
+    z_rim = sample_terrain_height_m(x_ue, y_ue) - 1.2
+
+    # Keep inner overlap tucked cleanly beneath SM_Seles_Terrain (box [-66, +66]) before rising outside
+    d_box = max(0.0, _box_sdf_2d(x_ue, y_ue, 0.0, 0.0, 64.0, 64.0))
+    w_outer = _smoothstep(1.5, 24.0, d_box) * _smoothstep(62.0, 90.0, r)
+    if w_outer <= 1e-5:
+        return z_rim
+
+    # Gently open toward SE sun direction (+135 deg in UE +X North / +Y East) so golden light floods village
+    se_align = 0.5 + 0.5 * math.cos(ang - math.radians(135.0))
+    dir_amp = 1.0 - 0.42 * se_align
+
+    ridge1 = math.exp(-((r - 115.0) / 30.0) ** 2)
+    ridge2 = math.exp(-((r - 210.0) / 46.0) ** 2)
+    ridge3 = math.exp(-((r - 315.0) / 54.0) ** 2)
+
+    harm1 = 0.55 + 0.25 * math.sin(5.0 * ang + 0.4) + 0.14 * math.cos(11.0 * ang - 1.1) + 0.08 * math.sin(19.0 * ang + 0.7)
+    harm2 = 0.58 + 0.24 * math.cos(7.0 * ang - 0.8) + 0.13 * math.sin(13.0 * ang + 1.5) + 0.08 * math.cos(23.0 * ang - 0.3)
+    harm3 = 0.60 + 0.22 * math.sin(6.0 * ang + 1.9) + 0.14 * math.cos(15.0 * ang - 0.5) + 0.08 * math.sin(27.0 * ang + 1.2)
+
+    base_elev = 14.0 + 22.0 * _smoothstep(78.0, 340.0, r)
+    detail = 3.5 * math.sin(0.045 * x_ue + 0.032 * y_ue) * math.cos(0.038 * x_ue - 0.051 * y_ue)
+    z_alpine = (base_elev + 32.0 * ridge1 * harm1 + 60.0 * ridge2 * harm2 + 84.0 * ridge3 * harm3 + detail) * dir_amp
+    z_alpine = _clamp(z_alpine, 10.0, 118.0)
+    return _lerp(z_rim, z_alpine, w_outer)
+
+
+def build_vista_ring(materials: list[bpy.types.Material], col: bpy.types.Collection) -> bpy.types.Object:
+    """720 m outer alpine horizon ring (r=60..360 m) with COLOR_0 VistaWeights (R=Forest, G=Granite, B=Snow)."""
+    bm = bmesh.new()
+    vista_layer = bm.verts.layers.float_color.new("VistaWeights")
+    n_ang = 128
+    n_rad = 32
+    r_in = 60.0
+    r_out = 360.0
+
+    rings: list[list[bmesh.types.BMVert]] = []
+    max_w = [0.0, 0.0, 0.0]
+    min_z, max_z = 1e9, -1e9
+    eps = 1.5
+
+    for j in range(n_rad + 1):
+        t_r = j / n_rad
+        rad = _lerp(r_in, r_out, 0.65 * t_r + 0.35 * t_r * t_r)
+        ring: list[bmesh.types.BMVert] = []
+        for i in range(n_ang):
+            ang = 2.0 * math.pi * i / n_ang
+            x_ue = rad * math.cos(ang)
+            y_ue = rad * math.sin(ang)
+            z_ue = _sample_vista_ring_height_m(x_ue, y_ue)
+            min_z = min(min_z, z_ue)
+            max_z = max(max_z, z_ue)
+
+            gx = (_sample_vista_ring_height_m(x_ue + eps, y_ue) - _sample_vista_ring_height_m(x_ue - eps, y_ue)) / (2.0 * eps)
+            gy = (_sample_vista_ring_height_m(x_ue, y_ue + eps) - _sample_vista_ring_height_m(x_ue, y_ue - eps)) / (2.0 * eps)
+            slope = math.hypot(gx, gy)
+
+            snow_mod = 0.78 + 0.22 * math.cos(5.0 * ang + 0.8)
+            b_raw = _clamp(_smoothstep(68.0, 98.0, z_ue) * snow_mod * (1.0 - 0.45 * _smoothstep(0.65, 1.15, slope)), 0.0, 1.0)
+            g_raw = _clamp(
+                max(
+                    _smoothstep(35.0, 58.0, z_ue) * (1.0 - _smoothstep(88.0, 106.0, z_ue)),
+                    _smoothstep(0.35, 0.72, slope),
+                ) * (1.0 - 0.70 * b_raw),
+                0.0,
+                1.0,
+            )
+            r_raw = _clamp(
+                (1.0 - _smoothstep(34.0, 56.0, z_ue)) * (1.0 - 0.65 * _smoothstep(0.42, 0.80, slope)) * (1.0 - 0.80 * b_raw),
+                0.0,
+                1.0,
+            )
+            w_sum = r_raw + g_raw + b_raw
+            if w_sum < 1e-4:
+                r_w, g_w, b_w = 1.0, 0.0, 0.0
+            else:
+                inv = 1.0 / w_sum
+                r_w, g_w, b_w = r_raw * inv, g_raw * inv, b_raw * inv
+
+            v = bm.verts.new(ue_to_bl(x_ue, y_ue, z_ue))
+            v[vista_layer] = (r_w, g_w, b_w, 1.0)
+            max_w[0] = max(max_w[0], r_w)
+            max_w[1] = max(max_w[1], g_w)
+            max_w[2] = max(max_w[2], b_w)
+            ring.append(v)
+        rings.append(ring)
+
+    for j in range(n_rad):
+        for i in range(n_ang):
+            inext = (i + 1) % n_ang
+            v00 = rings[j][i]
+            v01 = rings[j][inext]
+            v11 = rings[j + 1][inext]
+            v10 = rings[j + 1][i]
+            if (i + j) % 2 == 0:
+                tris = ((v00, v10, v11), (v00, v11, v01))
+            else:
+                tris = ((v00, v10, v01), (v01, v10, v11))
+            for tri in tris:
+                f = bm.faces.new(tri)
+                f.material_index = 0
+                f.smooth = True
+
+    bm.normal_update()
+    for f in bm.faces:
+        if f.normal.z < 0.0:
+            f.normal_flip()
+
+    uv_layer = bm.loops.layers.uv.verify()
+    for f in bm.faces:
+        for loop in f.loops:
+            co = loop.vert.co
+            loop[uv_layer].uv = (co.x / 32.0, -co.y / 32.0)
+
+    log(
+        f"vista ring Z=[{min_z:.2f}, {max_z:.2f}] m, VistaWeights max(R/G/B)={[round(x, 3) for x in max_w]}"
+    )
+    obj = create_mesh_object("SM_Seles_VistaRing", bm, materials, col)
+    obj.data.color_attributes.active_color_index = 0
+    obj.data.color_attributes.render_color_index = 0
+    return obj
+
+
+def _centripetal_catmull_rom_2d(
+    p0: tuple[float, float],
+    p1: tuple[float, float],
+    p2: tuple[float, float],
+    p3: tuple[float, float],
+    u_frac: float,
+) -> tuple[float, float]:
+    """Closed-form centripetal Catmull-Rom evaluation (alpha=0.5) for u_frac in [0, 1]."""
+    dt0 = max(math.hypot(p1[0] - p0[0], p1[1] - p0[1]) ** 0.5, 1e-4)
+    dt1 = max(math.hypot(p2[0] - p1[0], p2[1] - p1[1]) ** 0.5, 1e-4)
+    dt2 = max(math.hypot(p3[0] - p2[0], p3[1] - p2[1]) ** 0.5, 1e-4)
+    t0 = 0.0
+    t1 = dt0
+    t2 = t1 + dt1
+    t3 = t2 + dt2
+    t = _lerp(t1, t2, u_frac)
+
+    def _blend(a: tuple[float, float], b: tuple[float, float], ta: float, tb: float) -> tuple[float, float]:
+        denom = max(tb - ta, 1e-6)
+        wa = (tb - t) / denom
+        wb = (t - ta) / denom
+        return (wa * a[0] + wb * b[0], wa * a[1] + wb * b[1])
+
+    a1 = _blend(p0, p1, t0, t1)
+    a2 = _blend(p1, p2, t1, t2)
+    a3 = _blend(p2, p3, t2, t3)
+    b1 = _blend(a1, a2, t0, t2)
+    b2 = _blend(a2, a3, t1, t3)
+    return _blend(b1, b2, t1, t2)
+
+
 def build_creek_water(materials: list[bpy.types.Material], col: bpy.types.Collection) -> bpy.types.Object:
     bm = bmesh.new()
-    # Catmull-Rom resample creek centerline into smooth ribbon at Z = -0.42 m
+    # 4x denser closed-form centripetal Catmull-Rom spline along CREEK_POINTS_UE_M at Z = -0.42 m
     pts = list(CREEK_POINTS_UE_M)
-    ext = [pts[0]] + pts + [pts[-1]]
+    p_start = (2.0 * pts[0][0] - pts[1][0], 2.0 * pts[0][1] - pts[1][1])
+    p_end = (2.0 * pts[-1][0] - pts[-2][0], 2.0 * pts[-1][1] - pts[-2][1])
+    ext = [p_start] + pts + [p_end]
     samples: list[tuple[float, float]] = []
-    sub_per_seg = 7
+    sub_per_seg = 28
     for i in range(1, len(ext) - 2):
         p0, p1, p2, p3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
         for k in range(sub_per_seg):
-            t = k / sub_per_seg
-            t2, t3 = t * t, t * t * t
-            x = 0.5 * ((2 * p1[0]) + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3)
-            y = 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3)
-            samples.append((x, y))
+            samples.append(_centripetal_catmull_rom_2d(p0, p1, p2, p3, k / sub_per_seg))
     samples.append(pts[-1])
 
-    cross_n = 4
-    half_width = 2.15
+    cross_n = 6
     water_z = -0.42
     rings = []
     uv_layer = bm.loops.layers.uv.verify()
@@ -1034,6 +1192,9 @@ def build_creek_water(materials: list[bpy.types.Material], col: bpy.types.Collec
         tlen = max(math.hypot(tx, ty), 1e-6)
         # Right-hand perpendicular in UE (tx, ty) -> (ty, -tx)
         nx_ue, ny_ue = ty / tlen, -tx / tlen
+        # Widen gently around northern waterfall plunge pool (34.0, 42.0) -> (26.0, 38.5)
+        pool_w = 1.0 - _smoothstep(6.0, 14.5, s_dist)
+        half_width = _lerp(2.15, 2.85, pool_w)
         row = []
         for c in range(cross_n + 1):
             frac = (c / cross_n) * 2.0 - 1.0
@@ -1409,6 +1570,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Also export legacy procedural SM_Seles_PineTree.glb and SM_Seles_AutumnTree.glb "
         "(overwrites the 1-slot Hyper3D Rodin tree GLBs).",
     )
+    parser.add_argument(
+        "--legacy-props",
+        action="store_true",
+        default=False,
+        help="Also export legacy procedural SM_Seles_StoneWall.glb and SM_Seles_VillageClutter.glb "
+        "(overwrites the 1-slot Hyper3D Rodin prop GLBs).",
+    )
     return parser.parse_args(argv)
 
 
@@ -1425,6 +1593,7 @@ def main() -> None:
 
     # Materials with exact slot names expected by UE seed_seles_village.py
     m_terrain = make_pbr_material("M_Seles_TerrainMaster", tex_paths["Grass"])
+    m_vista = make_pbr_material("M_Seles_VistaMountains", tex_paths["CliffRock"])
     m_wood = make_pbr_material("M_Seles_Wood", tex_paths["Wood"])
     m_stone = make_pbr_material("M_Seles_Stone", tex_paths["Stone"])
     m_water = make_pbr_material("M_Seles_Water", None)
@@ -1437,6 +1606,7 @@ def main() -> None:
 
     terrain_obj = build_terrain([m_terrain], col_world)
     water_obj = build_creek_water([m_water], col_world)
+    vista_obj = build_vista_ring([m_vista], col_world)
 
     kit_objs: list[bpy.types.Object] = []
     if args.legacy_trees:
@@ -1458,14 +1628,25 @@ def main() -> None:
         [
             build_fence_split_rail([m_wood], col_kit),
             build_fence_palisade([m_wood], col_kit),
-            build_stone_wall([m_stone], col_kit),
             build_gravestone([m_stone], col_kit),
             build_training_dummy([m_wood], col_kit),
-            build_village_clutter([m_wood], col_kit),
         ]
     )
 
-    all_objs = [terrain_obj, water_obj, *kit_objs]
+    if args.legacy_props:
+        kit_objs.extend(
+            [
+                build_stone_wall([m_stone], col_kit),
+                build_village_clutter([m_wood], col_kit),
+            ]
+        )
+    else:
+        log(
+            "skipping legacy procedural SM_Seles_StoneWall.glb / SM_Seles_VillageClutter.glb "
+            "(preserving Rodin prop GLBs; pass --legacy-props to overwrite)"
+        )
+
+    all_objs = [terrain_obj, water_obj, vista_obj, *kit_objs]
     for obj in all_objs:
         export_static_glb(obj, os.path.join(MESH_DIR, f"{obj.name}.glb"))
 

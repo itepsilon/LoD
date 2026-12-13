@@ -2,13 +2,14 @@
 
 Generates:
   - 1024x1024 tileable VFX noise texture: T_Seles_VfxNoise.png (R=smoke FBM, G=fire wisps, B=spark dots)
-  - 5 x 1024x1024 dressing PBR texture sets (BC/N/ORM, OpenGL +Y normals):
+  - 7 x 1024x1024 dressing PBR texture sets (BC/N/ORM, OpenGL +Y normals):
       T_Seles_FoliageGrass, T_Seles_FoliageFern, T_Seles_CharredWood,
-      T_Seles_ArcheryTarget, T_Seles_Lantern
-  - 11 grounded 1-slot StaticMesh GLBs under Content/SourceArt/Seles/Meshes/:
+      T_Seles_ArcheryTarget, T_Seles_Lantern, T_Seles_CreekReeds, T_Seles_FallenLeaves
+  - 15 grounded 1-slot StaticMesh GLBs under Content/SourceArt/Seles/Meshes/:
       SM_Seles_SmokePlume, SM_Seles_FireFlames, SM_Seles_EmberCloud, SM_Seles_StardustGlint,
       SM_Seles_GrassTuft, SM_Seles_FernBush, SM_Seles_CharredDebris,
-      SM_Seles_ArcheryTarget, SM_Seles_WeaponRack, SM_Seles_LogPile, SM_Seles_PorchLantern
+      SM_Seles_ArcheryTarget, SM_Seles_WeaponRack, SM_Seles_LogPile, SM_Seles_PorchLantern,
+      SM_Seles_CreekReeds, SM_Seles_SteppingStone, SM_Seles_FallenLeaves, SM_Seles_Waterfall
 
 Run:
     /Applications/Blender.app/Contents/MacOS/Blender --background --python Content/SourceArt/Seles/build_seles_dressing.py
@@ -175,6 +176,70 @@ def _synthesize_dressing_pbr(kind: str, size: int = 1024) -> tuple[np.ndarray, n
         ao = 0.48 + 0.52 * height
         return bc, height, rough, ao, 4.2, 0.0
 
+    if kind == "CreekReeds":
+        # Left band u in [0..0.74] = bright sunlit emerald-gold sedge blades;
+        # Right band u in [0.74..1.0] = olive cattail stems + dark velvety brown cattail heads in upper V band.
+        u = np.linspace(0.0, 1.0, size, endpoint=False, dtype=np.float32)[None, :]
+        fibers = bsw._periodic_fbm_xy(size, 72, 6, 3, 1301)
+        fine = bsw._periodic_value_noise_xy(size, 256, 24, 1302)
+        rib = 0.5 + 0.5 * np.sin(u * 20.0 * np.pi)
+        reed_h = 0.45 * fibers + 0.30 * fine + 0.25 * rib
+
+        c_root = np.array([0.14, 0.25, 0.08], dtype=np.float32)
+        c_mid = np.array([0.28, 0.44, 0.14], dtype=np.float32)
+        c_tip = np.array([0.56, 0.52, 0.20], dtype=np.float32)
+        t_mid = np.clip(v_top_to_bot * 1.45, 0.0, 1.0)
+        t_tip = np.clip((v_top_to_bot - 0.52) / 0.48, 0.0, 1.0)
+        reed_bc = c_root * (1.0 - t_mid[..., None]) + c_mid * t_mid[..., None]
+        reed_bc = reed_bc * (1.0 - t_tip[..., None]) + c_tip * t_tip[..., None]
+        reed_bc = np.clip(reed_bc * (0.80 + 0.38 * (0.65 * fibers + 0.35 * fine)[..., None]), 0.0, 1.0)
+
+        is_cattail = u >= 0.74
+        in_head = (v_top_to_bot >= 0.66) & (v_top_to_bot <= 0.92)
+        in_spike = v_top_to_bot > 0.92
+        fuzz = bsw._periodic_value_noise(size, 192, 1303)
+        c_stem = np.array([0.24, 0.37, 0.12], dtype=np.float32) * (0.82 + 0.34 * fibers[..., None])
+        c_head = np.array([0.19, 0.10, 0.055], dtype=np.float32) * (0.76 + 0.48 * fuzz[..., None])
+        c_spike = np.array([0.45, 0.36, 0.16], dtype=np.float32) * (0.82 + 0.32 * fine[..., None])
+        cat_bc = np.where(in_head[..., None], c_head, np.where(in_spike[..., None], c_spike, c_stem))
+
+        bc = np.clip(np.where(is_cattail[..., None], cat_bc, reed_bc), 0.0, 1.0)
+        height = np.where(is_cattail & in_head, 0.55 * fuzz + 0.45 * fibers, reed_h)
+        rough = np.where(is_cattail & in_head, 0.86 + 0.10 * (1.0 - fuzz), 0.54 + 0.24 * (1.0 - reed_h))
+        ao = 0.42 + 0.58 * np.clip(0.35 * v_top_to_bot + 0.65 * height, 0.0, 1.0)
+        return bc, height, rough, ao, 4.0, 0.0
+
+    if kind == "FallenLeaves":
+        # 2x2 opaque leaf-vein quadrants: golden-amber, russet-orange, warm ochre, copper-gold (no alpha artifacts).
+        u = np.linspace(0.0, 1.0, size, endpoint=False, dtype=np.float32)[None, :]
+        v = np.linspace(1.0, 0.0, size, endpoint=False, dtype=np.float32)[:, None]
+        uq = (u * 2.0) % 1.0 * 2.0 - 1.0
+        vq = (v * 2.0) % 1.0
+        mottle = bsw._periodic_fbm(size, 16, 4, 1311)
+        fine = bsw._periodic_value_noise(size, 192, 1312)
+        midrib = np.exp(-90.0 * uq * uq)
+        lat_vein = np.exp(-30.0 * (np.sin(24.0 * (vq + 0.55 * np.abs(uq))) ** 2)) * np.clip(1.0 - np.abs(uq) * 0.5, 0.2, 1.0)
+        vein = np.clip(np.maximum(midrib, 0.72 * lat_vein), 0.0, 1.0)
+        height = np.clip(0.42 * mottle + 0.18 * fine + 0.40 * vein, 0.0, 1.0)
+
+        q_left = u < 0.5
+        q_low = v < 0.5
+        c_gold = np.array([0.82, 0.58, 0.14], dtype=np.float32)
+        c_russet = np.array([0.74, 0.34, 0.09], dtype=np.float32)
+        c_ochre = np.array([0.78, 0.62, 0.20], dtype=np.float32)
+        c_copper = np.array([0.66, 0.28, 0.10], dtype=np.float32)
+        base_q = np.where(
+            q_low[..., None],
+            np.where(q_left[..., None], c_gold, c_russet),
+            np.where(q_left[..., None], c_ochre, c_copper),
+        )
+        c_vein = np.array([0.92, 0.76, 0.34], dtype=np.float32)
+        bc = base_q * (0.78 + 0.42 * (0.7 * mottle + 0.3 * fine)[..., None])
+        bc = np.clip(bc * (1.0 - 0.38 * vein[..., None]) + c_vein * (0.38 * vein[..., None]), 0.0, 1.0)
+        rough = 0.50 + 0.24 * (1.0 - mottle) - 0.08 * vein
+        ao = 0.46 + 0.54 * np.clip(0.65 * mottle + 0.35 * vein, 0.0, 1.0)
+        return bc, height, rough, ao, 4.2, 0.0
+
     # Lantern: left half [0..0.50] = dark forged wrought iron (metallic=0.85);
     # right half [0.50..1.00] = warm glowing amber glass panes (metallic=0.0, bright R >> B for emissive mask).
     u = np.linspace(0.0, 1.0, size, endpoint=False, dtype=np.float32)[None, :]
@@ -198,23 +263,44 @@ def _synthesize_dressing_pbr(kind: str, size: int = 1024) -> tuple[np.ndarray, n
     return bc, height, rough, ao, 3.8, metallic
 
 
+def _save_dressing_pbr_set(kind: str, size: int = 1024) -> dict[str, str]:
+    prefix = f"T_Seles_{kind}"
+    bc, height, rough, ao, strength, metallic = _synthesize_dressing_pbr(kind, size)
+    bsw._save_pbr_set(prefix, bc, height, rough, ao, normal_strength=strength, metallic=metallic)
+    return {
+        "BC": os.path.join(TEX_DIR, f"{prefix}_BC.png"),
+        "N": os.path.join(TEX_DIR, f"{prefix}_N.png"),
+        "ORM": os.path.join(TEX_DIR, f"{prefix}_ORM.png"),
+    }
+
+
+def generate_creek_reeds_textures(size: int = 1024) -> dict[str, str]:
+    """Generates 1024x1024 sunlit sedge blade + cattail head PBR set (T_Seles_CreekReeds_{BC,N,ORM})."""
+    return _save_dressing_pbr_set("CreekReeds", size)
+
+
+def generate_fallen_leaves_textures(size: int = 1024) -> dict[str, str]:
+    """Generates 1024x1024 autumn oak leaf vein PBR set (T_Seles_FallenLeaves_{BC,N,ORM})."""
+    return _save_dressing_pbr_set("FallenLeaves", size)
+
+
 def generate_dressing_textures() -> dict[str, dict[str, str] | str]:
     paths: dict[str, dict[str, str] | str] = {
         "VfxNoise": generate_vfx_noise_texture(1024),
     }
     for kind in ("FoliageGrass", "FoliageFern", "CharredWood", "ArcheryTarget", "Lantern"):
-        prefix = f"T_Seles_{kind}"
-        bc, height, rough, ao, strength, metallic = _synthesize_dressing_pbr(kind, 1024)
-        bsw._save_pbr_set(prefix, bc, height, rough, ao, normal_strength=strength, metallic=metallic)
-        paths[kind] = {
-            "BC": os.path.join(TEX_DIR, f"{prefix}_BC.png"),
-            "N": os.path.join(TEX_DIR, f"{prefix}_N.png"),
-            "ORM": os.path.join(TEX_DIR, f"{prefix}_ORM.png"),
-        }
+        paths[kind] = _save_dressing_pbr_set(kind, 1024)
+    paths["CreekReeds"] = generate_creek_reeds_textures(1024)
+    paths["FallenLeaves"] = generate_fallen_leaves_textures(1024)
     paths["Wood"] = {
         "BC": os.path.join(TEX_DIR, "T_Seles_Wood_BC.png"),
         "N": os.path.join(TEX_DIR, "T_Seles_Wood_N.png"),
         "ORM": os.path.join(TEX_DIR, "T_Seles_Wood_ORM.png"),
+    }
+    paths["Stone"] = {
+        "BC": os.path.join(TEX_DIR, "T_Seles_Stone_BC.png"),
+        "N": os.path.join(TEX_DIR, "T_Seles_Stone_N.png"),
+        "ORM": os.path.join(TEX_DIR, "T_Seles_Stone_ORM.png"),
     }
     return paths
 
@@ -831,6 +917,269 @@ def build_porch_lantern(mat: bpy.types.Material, col: bpy.types.Collection) -> b
     return _finalize_dressing_mesh("SM_Seles_PorchLantern", bm, [mat], col)
 
 
+def build_creek_reeds(mat: bpy.types.Material, col: bpy.types.Collection) -> bpy.types.Object:
+    """14 gently arcing sedge blades + 3 cattail stalks (1.10..1.65 m tall, grounded Z=0, V=0->1)."""
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.verify()
+    rng = random.Random(601)
+
+    # 14 curved tapered reed blades mapped into left sedge band u in [0.06, 0.66]
+    n_blades = 14
+    n_segs = 5
+    for i in range(n_blades):
+        ang = (2.0 * math.pi * i / n_blades) + rng.uniform(-0.18, 0.18)
+        dist = 0.05 + 0.34 * math.sqrt((i + 0.5) / n_blades)
+        bx = dist * math.cos(ang)
+        by = dist * math.sin(ang)
+        h = 1.10 + 0.35 * (1.0 - dist / 0.42) + rng.uniform(-0.04, 0.05)
+        lean = 0.22 + 0.24 * (dist / 0.38)
+        base_w = rng.uniform(0.045, 0.068)
+        yaw = ang + rng.uniform(-0.40, 0.40)
+        tx, ty = -math.sin(yaw), math.cos(yaw)
+        lx, ly = math.cos(yaw), math.sin(yaw)
+
+        rows = []
+        for s in range(n_segs):
+            t = s / n_segs
+            w = base_w * (1.0 - 0.72 * t)
+            reach = lean * (t * t)
+            z = h * math.sin(t * math.pi * 0.5)
+            cx = bx + reach * lx
+            cy = by + reach * ly
+            vl = bm.verts.new((cx - w * 0.5 * tx, cy - w * 0.5 * ty, z))
+            vr = bm.verts.new((cx + w * 0.5 * tx, cy + w * 0.5 * ty, z))
+            rows.append((vl, vr, t))
+        tip_v = bm.verts.new((bx + lean * lx, by + lean * ly, h))
+
+        u0, u1 = 0.08 + 0.14 * (i % 3), 0.24 + 0.18 * (i % 3)
+        for s in range(n_segs - 1):
+            vl0, vr0, t0 = rows[s]
+            vl1, vr1, t1 = rows[s + 1]
+            f = bm.faces.new((vl0, vr0, vr1, vl1))
+            f.material_index = 0
+            f.smooth = True
+            for loop, uv in zip(f.loops, ((u0, t0), (u1, t0), (u1, t1), (u0, t1))):
+                set_uv_gltf(loop, uv_layer, *uv)
+        vl_top, vr_top, t_top = rows[-1]
+        ft = bm.faces.new((vl_top, vr_top, tip_v))
+        ft.material_index = 0
+        ft.smooth = True
+        for loop, uv in zip(ft.loops, ((u0, t_top), (u1, t_top), (0.5 * (u0 + u1), 1.0))):
+            set_uv_gltf(loop, uv_layer, *uv)
+
+    # 3 cattail stalks (stem + velvety head + top spike) mapped into right band u in [0.78, 0.96]
+    cattails = (
+        (0.06, -0.05, 1.65, 0.12, 0.4),
+        (-0.11, 0.08, 1.52, 0.14, 2.5),
+        (0.04, 0.13, 1.38, 0.11, 4.4),
+    )
+    n_sides = 6
+    for cx0, cy0, h, lean, yaw in cattails:
+        lx, ly = math.cos(yaw), math.sin(yaw)
+        profile = (
+            (0.00, 0.016),
+            (0.33, 0.014),
+            (0.65, 0.012),
+            (0.67, 0.032),
+            (0.79, 0.034),
+            (0.90, 0.030),
+            (0.92, 0.010),
+        )
+        rings = []
+        for t, rad in profile:
+            px = cx0 + lean * (t * t) * lx
+            py = cy0 + lean * (t * t) * ly
+            pz = h * t
+            ring = []
+            for k in range(n_sides):
+                ang = 2.0 * math.pi * k / n_sides
+                ring.append(bm.verts.new((px + rad * math.cos(ang), py + rad * math.sin(ang), pz)))
+            rings.append((t, ring))
+
+        bot_ctr = bm.verts.new((cx0, cy0, 0.0))
+        tip_pt = bm.verts.new((cx0 + lean * lx, cy0 + lean * ly, h))
+        for k in range(n_sides):
+            kn = (k + 1) % n_sides
+            fb = bm.faces.new((rings[0][1][kn], rings[0][1][k], bot_ctr))
+            fb.material_index = 0
+            fb.smooth = False
+            for loop in fb.loops:
+                set_uv_gltf(loop, uv_layer, 0.87, 0.0)
+
+        for r in range(len(rings) - 1):
+            t0, r0 = rings[r]
+            t1, r1 = rings[r + 1]
+            for k in range(n_sides):
+                kn = (k + 1) % n_sides
+                u_a = 0.78 + 0.18 * (k / n_sides)
+                u_b = 0.78 + 0.18 * ((k + 1) / n_sides)
+                fq = bm.faces.new((r0[k], r0[kn], r1[kn], r1[k]))
+                fq.material_index = 0
+                fq.smooth = True
+                for loop, uv in zip(fq.loops, ((u_a, t0), (u_b, t0), (u_b, t1), (u_a, t1))):
+                    set_uv_gltf(loop, uv_layer, *uv)
+
+        t_last, r_last = rings[-1]
+        for k in range(n_sides):
+            kn = (k + 1) % n_sides
+            u_a = 0.78 + 0.18 * (k / n_sides)
+            u_b = 0.78 + 0.18 * ((k + 1) / n_sides)
+            ft = bm.faces.new((r_last[k], r_last[kn], tip_pt))
+            ft.material_index = 0
+            ft.smooth = True
+            for loop, uv in zip(ft.loops, ((u_a, t_last), (u_b, t_last), (0.5 * (u_a + u_b), 1.0))):
+                set_uv_gltf(loop, uv_layer, *uv)
+
+    return _finalize_dressing_mesh("SM_Seles_CreekReeds", bm, [mat], col, recalc_normals=False, verify_vertical_v=True)
+
+
+def build_stepping_stone(mat: bpy.types.Material, col: bpy.types.Collection) -> bpy.types.Object:
+    """Cluster of 3 weathered beveled highland flagstones (~1.05 x 0.85 m, top Z=+0.045 m, skirt Z=-0.05 m)."""
+    bm = bmesh.new()
+    rng = random.Random(602)
+    slabs = (
+        (-0.10, 0.05, 0.38, 0.30, 0.045, 0.15),
+        (0.32, -0.17, 0.22, 0.19, 0.040, -0.35),
+        (0.24, 0.22, 0.20, 0.17, 0.038, 0.65),
+    )
+    n_pts = 10
+    for cx, cy, rx, ry, z_top, yaw in slabs:
+        ca, sa = math.cos(yaw), math.sin(yaw)
+        radii = [1.0 + 0.12 * math.sin(2.0 * k + cx * 5.0) + rng.uniform(-0.05, 0.05) for k in range(n_pts)]
+        rings = []
+        for z_ring, scale_r in ((-0.050, 1.12), (0.025, 1.00), (z_top, 0.84)):
+            ring = []
+            for k in range(n_pts):
+                ang = 2.0 * math.pi * k / n_pts
+                lx = rx * radii[k] * scale_r * math.cos(ang)
+                ly = ry * radii[k] * scale_r * math.sin(ang)
+                wx = cx + lx * ca - ly * sa
+                wy = cy + lx * sa + ly * ca
+                ring.append(bm.verts.new((wx, wy, z_ring)))
+            rings.append(ring)
+
+        bot_ctr = bm.verts.new((cx, cy, -0.050))
+        top_ctr = bm.verts.new((cx, cy, z_top + 0.003))
+        for k in range(n_pts):
+            kn = (k + 1) % n_pts
+            bm.faces.new((rings[0][kn], rings[0][k], bot_ctr)).material_index = 0
+            bm.faces.new((rings[0][k], rings[0][kn], rings[1][kn], rings[1][k])).material_index = 0
+            bm.faces.new((rings[1][k], rings[1][kn], rings[2][kn], rings[2][k])).material_index = 0
+            bm.faces.new((rings[2][k], rings[2][kn], top_ctr)).material_index = 0
+
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    for f in bm.faces:
+        f.smooth = False
+    bsw.apply_box_uv(bm, uv_scale=0.8)
+    return _finalize_dressing_mesh("SM_Seles_SteppingStone", bm, [mat], col)
+
+
+def build_fallen_leaves(mat: bpy.types.Material, col: bpy.types.Collection) -> bpy.types.Object:
+    """22 scattered 3D curved pointed autumn leaf cards (~1.4 m radius, Z=+0.015..+0.05 m)."""
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.verify()
+    rng = random.Random(603)
+    quadrants = ((0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5))
+
+    for i in range(22):
+        ang = (2.0 * math.pi * i / 22.0) + rng.uniform(-0.22, 0.22)
+        rad = 0.14 + 1.24 * math.sqrt((i + 0.4) / 22.0)
+        cx = rad * math.cos(ang)
+        cy = rad * math.sin(ang)
+        yaw = rng.uniform(0.0, 2.0 * math.pi)
+        ca, sa = math.cos(yaw), math.sin(yaw)
+
+        half_len = rng.uniform(0.095, 0.145)
+        half_w = rng.uniform(0.055, 0.088)
+        z0 = rng.uniform(0.016, 0.032)
+        curl = rng.uniform(0.008, 0.018)
+
+        def _leaf_pt(lx: float, ly: float, dz: float) -> tuple[float, float, float]:
+            return (cx + lx * ca - ly * sa, cy + lx * sa + ly * ca, max(0.015, min(0.050, z0 + dz)))
+
+        v_stem = bm.verts.new(_leaf_pt(0.0, -half_len, 0.0))
+        v_mid = bm.verts.new(_leaf_pt(0.0, 0.0, curl * 0.5))
+        v_tip = bm.verts.new(_leaf_pt(0.0, half_len, curl * 1.1))
+        v_l1 = bm.verts.new(_leaf_pt(-0.88 * half_w, -0.30 * half_len, curl * 0.9))
+        v_r1 = bm.verts.new(_leaf_pt(0.88 * half_w, -0.30 * half_len, curl * 0.9))
+        v_l2 = bm.verts.new(_leaf_pt(-0.74 * half_w, 0.34 * half_len, curl * 1.2))
+        v_r2 = bm.verts.new(_leaf_pt(0.74 * half_w, 0.34 * half_len, curl * 1.2))
+
+        qx, qy = quadrants[i % 4]
+
+        def _q_uv(u_n: float, v_n: float) -> tuple[float, float]:
+            return (qx + 0.06 + 0.38 * u_n, qy + 0.06 + 0.38 * v_n)
+
+        leaf_tris = (
+            ((v_stem, v_r1, v_mid), ((0.5, 0.0), (1.0, 0.35), (0.5, 0.5))),
+            ((v_stem, v_mid, v_l1), ((0.5, 0.0), (0.5, 0.5), (0.0, 0.35))),
+            ((v_mid, v_r1, v_r2), ((0.5, 0.5), (1.0, 0.35), (0.92, 0.68))),
+            ((v_mid, v_l2, v_l1), ((0.5, 0.5), (0.08, 0.68), (0.0, 0.35))),
+            ((v_mid, v_r2, v_tip), ((0.5, 0.5), (0.92, 0.68), (0.5, 1.0))),
+            ((v_mid, v_tip, v_l2), ((0.5, 0.5), (0.5, 1.0), (0.08, 0.68))),
+        )
+        for tri_verts, tri_uvs in leaf_tris:
+            f = bm.faces.new(tri_verts)
+            f.material_index = 0
+            f.smooth = True
+            for loop, (un, vn) in zip(f.loops, tri_uvs):
+                set_uv_gltf(loop, uv_layer, *_q_uv(un, vn))
+
+    return _finalize_dressing_mesh("SM_Seles_FallenLeaves", bm, [mat], col, recalc_normals=False)
+
+
+def build_waterfall(mat: bpy.types.Material, col: bpy.types.Collection) -> bpy.types.Object:
+    """Curved 2-layer 7.5 m cascade sheet (4.2 m horizontal drop, 5.0 m width) + plunge apron (Z=0, V=0->1)."""
+    bm = bmesh.new()
+
+    def _build_cascade_layer(
+        n_v: int,
+        n_u: int,
+        x_offset: float,
+        width_scale: float,
+        t_start: float,
+        t_end: float,
+        include_apron: bool,
+    ) -> None:
+        pts: list[list[tuple[float, float, float]]] = []
+        uvs: list[list[tuple[float, float]]] = []
+        for r in range(n_v + 1):
+            t = t_start + (t_end - t_start) * (r / n_v)
+            row_p, row_u = [], []
+            for c in range(n_u + 1):
+                u = c / n_u
+                s = u * 2.0 - 1.0
+                if include_apron and t <= 0.18:
+                    sa = t / 0.18
+                    x_base = 2.2 - 1.4 * sa
+                    z_base = 0.22 * sa + 0.04 * math.sin(s * 5.0 * math.pi) * math.sin(sa * math.pi)
+                    half_w = (3.20 - 0.70 * sa) * width_scale
+                    arch = 0.55 * (1.0 - s * s)
+                else:
+                    sc = max(0.0, min(1.0, (t - 0.18) / 0.82)) if include_apron else t
+                    x_base = -3.4 + 4.2 * (math.sin((1.0 - sc) * math.pi * 0.5) ** 0.78)
+                    z_start = 0.22 if include_apron else 0.02
+                    z_base = z_start + (7.50 - z_start) * sc
+                    half_w = 2.50 * width_scale
+                    arch = 0.45 * (1.0 - s * s) + 0.06 * math.cos(s * 3.0 * math.pi) * (1.0 - sc)
+                px = x_base + x_offset + arch
+                py = s * half_w
+                pz = max(0.0, z_base)
+                row_p.append((px, py, pz))
+                row_u.append((u, t))
+            pts.append(row_p)
+            uvs.append(row_u)
+        _add_uv_ribbon_grid(bm, pts, uvs, smooth=True)
+
+    # Outer frothy veil with integrated flared plunge-pool foam apron at base Z=0
+    _build_cascade_layer(n_v=22, n_u=14, x_offset=0.0, width_scale=1.0, t_start=0.0, t_end=1.0, include_apron=True)
+    # Inner turbulent stream core layer offset slightly behind outer veil for volumetric depth
+    _build_cascade_layer(n_v=16, n_u=12, x_offset=-0.24, width_scale=0.94, t_start=0.04, t_end=0.98, include_apron=False)
+
+    return _finalize_dressing_mesh("SM_Seles_Waterfall", bm, [mat], col, recalc_normals=False, verify_vertical_v=True)
+
+
 # ---------------------------------------------------------------------------
 # Main Pipeline
 # ---------------------------------------------------------------------------
@@ -849,10 +1198,14 @@ def main() -> None:
 
     m_grass = bsw.make_pbr_material("M_Seles_FoliageGrass", tex_paths["FoliageGrass"])
     m_fern = bsw.make_pbr_material("M_Seles_FoliageFern", tex_paths["FoliageFern"])
+    m_reeds = bsw.make_pbr_material("M_Seles_CreekReeds", tex_paths["CreekReeds"])
+    m_leaves = bsw.make_pbr_material("M_Seles_FallenLeaves", tex_paths["FallenLeaves"])
     m_charred = bsw.make_pbr_material("M_Seles_CharredWood", tex_paths["CharredWood"])
     m_target = bsw.make_pbr_material("M_Seles_ArcheryTarget", tex_paths["ArcheryTarget"])
     m_wood = bsw.make_pbr_material("M_Seles_Wood", tex_paths["Wood"])
+    m_stone = bsw.make_pbr_material("M_Seles_Stone", tex_paths["Stone"])
     m_lantern = bsw.make_pbr_material("M_Seles_Lantern", tex_paths["Lantern"])
+    m_waterfall = make_vfx_material("M_Seles_Waterfall", tex_paths["VfxNoise"], (0.45, 0.78, 0.84))
 
     col = bpy.data.collections.new("SelesDressingAndVFX")
     bpy.context.scene.collection.children.link(col)
@@ -869,6 +1222,10 @@ def main() -> None:
         build_weapon_rack(m_wood, col),
         build_log_pile(m_wood, col),
         build_porch_lantern(m_lantern, col),
+        build_creek_reeds(m_reeds, col),
+        build_stepping_stone(m_stone, col),
+        build_fallen_leaves(m_leaves, col),
+        build_waterfall(m_waterfall, col),
     ]
 
     for obj in objs:
