@@ -35,6 +35,21 @@ namespace
 		double ByCm;
 	};
 
+	struct FSteppingPathCm
+	{
+		double AxCm;
+		double AyCm;
+		double BxCm;
+		double ByCm;
+		int32 Count;
+	};
+
+	struct FObbFootprintCm
+	{
+		double HalfXCm;
+		double HalfYCm;
+	};
+
 	struct FTreeSpecCm
 	{
 		double XCm;
@@ -117,6 +132,34 @@ namespace
 		{ 28.5, -29.5, 2.20, 3.6, 5.8 },     // Ancient Gnarled Oak Tree
 		{ -23.5, 27.0, 0.15, 3.2, 5.5 },     // SE Splintered Palisade Gate
 		{ 38.5, 4.5, 0.60, 3.4, 5.8 },       // North Forest Exit Gate
+	};
+
+	// Shared chain line tables used for both placement and clearance checks
+	constexpr FChainLineCm GStoneWallLines[] = {
+		{ 1420.0, -3280.0, 3050.0, -3280.0 },
+		{ 3050.0, -3280.0, 3050.0, -1720.0 },
+		{ 1420.0, -1720.0, 3050.0, -1720.0 },
+		{ 1420.0, -3280.0, 1420.0, -2340.0 },
+		{ 1420.0, -1920.0, 1420.0, -1720.0 },
+	};
+
+	constexpr FChainLineCm GPalisadeLines[] = {
+		{ -2540.0, 2510.0, -3120.0, 1930.0 },
+		{ -2160.0, 2890.0, -1580.0, 3470.0 },
+		{ 2350.0, -780.0, 3600.0, -780.0 },
+		{ 3600.0, -780.0, 3780.0, 150.0 },
+		{ 2350.0, 580.0, 3550.0, 620.0 },
+		{ 2350.0, -780.0, 2350.0, -250.0 },
+		{ 2350.0, 300.0, 2350.0, 580.0 },
+	};
+
+	constexpr FChainLineCm GSplitRailLines[] = {
+		{ -1200.0, -2800.0, -1200.0, -1700.0 },
+		{ -1200.0, -2800.0, 100.0, -2800.0 },
+		{ -2300.0, -1200.0, -2300.0, 200.0 },
+		{ -2300.0, 200.0, -1900.0, 1200.0 },
+		{ -2750.0, 3450.0, -3450.0, 4250.0 },
+		{ -3150.0, 3050.0, -3850.0, 3850.0 },
 	};
 
 	double SmoothStep(double Edge0, double Edge1, double Value)
@@ -267,6 +310,72 @@ namespace
 		return false;
 	}
 
+	double DistChains2D(double XCm, double YCm, const FChainLineCm* Lines, int32 NumLines)
+	{
+		double Best = 1e9;
+		for (int32 Idx = 0; Idx < NumLines; ++Idx)
+		{
+			double UnusedT = 0.0;
+			Best = FMath::Min(Best, DistPointSegment2D(XCm, YCm, Lines[Idx].AxCm, Lines[Idx].AyCm, Lines[Idx].BxCm, Lines[Idx].ByCm, UnusedT));
+		}
+		return Best;
+	}
+
+	double DistObb2D(double XCm, double YCm, const FTransform& BoxXf, const FObbFootprintCm& HalfExtents)
+	{
+		const FVector Local = BoxXf.InverseTransformPosition(FVector(XCm, YCm, BoxXf.GetLocation().Z));
+		return BoxSdf2D(Local.X, Local.Y, 0.0, 0.0, HalfExtents.HalfXCm, HalfExtents.HalfYCm);
+	}
+
+	bool IsClearOfBuildingWalls2D(double XCm, double YCm, const FSelesVillagePlacement& Placement, double MinClearanceCm)
+	{
+		static constexpr FObbFootprintCm ManorExtents{ 490.0, 371.0 };
+		static constexpr FObbFootprintCm IntactExtents{ 317.0, 368.0 };
+		static constexpr FObbFootprintCm ShingledExtents{ 325.0, 357.0 };
+		static constexpr FObbFootprintCm BurnedExtents{ 414.0, 308.0 };
+
+		if (DistObb2D(XCm, YCm, Placement.ManorHouseTransform, ManorExtents) < MinClearanceCm)
+		{
+			return false;
+		}
+		for (const FTransform& Xf : Placement.IntactCottages)
+		{
+			if (DistObb2D(XCm, YCm, Xf, IntactExtents) < MinClearanceCm)
+			{
+				return false;
+			}
+		}
+		for (const FTransform& Xf : Placement.ShingledCottages)
+		{
+			if (DistObb2D(XCm, YCm, Xf, ShingledExtents) < MinClearanceCm)
+			{
+				return false;
+			}
+		}
+		for (const FTransform& Xf : Placement.BurnedCottages)
+		{
+			if (DistObb2D(XCm, YCm, Xf, BurnedExtents) < MinClearanceCm)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool IsTooCloseToAnyBoulder2D(double XCm, double YCm, const TArray<FTransform>& Boulders, double RadiusScaleCm, double PaddingCm)
+	{
+		for (const FTransform& BoulderXf : Boulders)
+		{
+			const FVector BLoc = BoulderXf.GetLocation();
+			const double MinClear = RadiusScaleCm * BoulderXf.GetScale3D().X + PaddingCm;
+			if (std::hypot(XCm - BLoc.X, YCm - BLoc.Y) < MinClear)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	bool IsFoliageCandidateClear(
 		double XCm,
 		double YCm,
@@ -301,7 +410,7 @@ namespace
 			return false;
 		}
 
-		// Hero landmarks, gravestones, and boulder cores
+		// Hero landmarks, gravestones, stepping stones, clutter carts, and boulder cores
 		const FVector SaveLoc = Placement.SavePointTransform.GetLocation();
 		const FVector ChestLoc = Placement.TreasureChestTransform.GetLocation();
 		const FVector OakLoc = Placement.AncientTreeTransform.GetLocation();
@@ -311,18 +420,15 @@ namespace
 		{
 			return false;
 		}
-		if (IsTooCloseToAny2D(XCm, YCm, Placement.Gravestones, 60.0))
+		if (IsTooCloseToAny2D(XCm, YCm, Placement.Gravestones, 60.0)
+			|| IsTooCloseToAny2D(XCm, YCm, Placement.SteppingStones, 85.0)
+			|| IsTooCloseToAny2D(XCm, YCm, Placement.ClutterProps, 210.0))
 		{
 			return false;
 		}
-		for (const FTransform& BoulderXf : Placement.CliffBoulders)
+		if (IsTooCloseToAnyBoulder2D(XCm, YCm, Placement.CliffBoulders, 90.0, 0.0))
 		{
-			const FVector BLoc = BoulderXf.GetLocation();
-			const double MinClear = 90.0 * BoulderXf.GetScale3D().X;
-			if (std::hypot(XCm - BLoc.X, YCm - BLoc.Y) < MinClear)
-			{
-				return false;
-			}
+			return false;
 		}
 
 		// Roads, graveyard stone stair corridor, graveyard aisle, and north training clearing
@@ -352,6 +458,186 @@ namespace
 
 		OutCreekDistM = DistPolyline2D(XM, YM, GCreekPointsUeM, UE_ARRAY_COUNT(GCreekPointsUeM));
 		return OutCreekDistM >= 1.5;
+	}
+
+	bool IsWildflowerCandidateClear(double XCm, double YCm, const FSelesVillagePlacement& Placement)
+	{
+		double CreekDistM = 0.0;
+		double CliffWeight = 0.0;
+		if (!IsFoliageCandidateClear(XCm, YCm, Placement, CreekDistM, CliffWeight) || CliffWeight >= 0.25)
+		{
+			return false;
+		}
+		if (std::hypot(XCm + 2350.0, YCm - 2700.0) < 420.0 || std::hypot(XCm - 3850.0, YCm - 450.0) < 420.0)
+		{
+			return false;
+		}
+		if (DistChains2D(XCm, YCm, GStoneWallLines, UE_ARRAY_COUNT(GStoneWallLines)) < 135.0
+			|| DistChains2D(XCm, YCm, GPalisadeLines, UE_ARRAY_COUNT(GPalisadeLines)) < 115.0
+			|| DistChains2D(XCm, YCm, GSplitRailLines, UE_ARRAY_COUNT(GSplitRailLines)) < 115.0)
+		{
+			return false;
+		}
+		if (!IsClearOfBuildingWalls2D(XCm, YCm, Placement, 125.0))
+		{
+			return false;
+		}
+		if (IsTooCloseToAny2D(XCm, YCm, Placement.SteppingStones, 120.0)
+			|| IsTooCloseToAny2D(XCm, YCm, Placement.ClutterProps, 240.0)
+			|| IsTooCloseToAny2D(XCm, YCm, Placement.WildflowerBushes, 175.0))
+		{
+			return false;
+		}
+		return true;
+	}
+
+	bool IsCreekReedCandidateClear(double XCm, double YCm, const FSelesVillagePlacement& Placement)
+	{
+		if (std::hypot(XCm + 1750.0, YCm - 2100.0) < 430.0
+			|| std::hypot(XCm - 3350.0, YCm - 4150.0) < 450.0
+			|| std::hypot(XCm + 2350.0, YCm - 2700.0) < 420.0
+			|| std::hypot(XCm - 3850.0, YCm - 450.0) < 420.0)
+		{
+			return false;
+		}
+		double UnusedT = 0.0;
+		if (DistPointSegment2D(XCm, YCm, 700.0, -1850.0, 1350.0, -2100.0, UnusedT) < 260.0)
+		{
+			return false;
+		}
+		if (!IsClearOfBuildingWalls2D(XCm, YCm, Placement, 150.0))
+		{
+			return false;
+		}
+		const double XM = XCm / 100.0;
+		const double YM = YCm / 100.0;
+		if (MinRoadEdgeDistM(XM, YM) < 0.25)
+		{
+			return false;
+		}
+		if (IsTooCloseToAnyBoulder2D(XCm, YCm, Placement.CliffBoulders, 120.0, 60.0)
+			|| IsTooCloseToAny2D(XCm, YCm, Placement.CreekReeds, 95.0))
+		{
+			return false;
+		}
+		const double CreekDistM = DistPolyline2D(XM, YM, GCreekPointsUeM, UE_ARRAY_COUNT(GCreekPointsUeM));
+		return CreekDistM >= 1.55 && CreekDistM <= 3.15;
+	}
+
+	bool IsForestTreeCandidateClear(double XCm, double YCm, const FSelesVillagePlacement& Placement, bool bRequireOuterRim)
+	{
+		if (XCm < -6200.0 || XCm > 6200.0 || YCm < -6200.0 || YCm > 6200.0)
+		{
+			return false;
+		}
+		const double XM = XCm / 100.0;
+		const double YM = YCm / 100.0;
+		if (bRequireOuterRim)
+		{
+			const double DRimM = FMath::Max(0.0, BoxSdf2D(XM, YM, 0.0, 1.0, 38.0, 35.0));
+			if (DRimM < 2.0)
+			{
+				return false;
+			}
+		}
+
+		constexpr double Ux = -0.7071067811865475;
+		constexpr double Uy = 0.7071067811865475;
+		const double DxSe = XM - (-21.0);
+		const double DySe = YM - 24.5;
+		const double SSe = DxSe * Ux + DySe * Uy;
+		const double PerpSe = FMath::Abs(DxSe * Uy - DySe * Ux);
+		if (SSe > -2.0 && PerpSe < 7.5)
+		{
+			return false;
+		}
+		if (FMath::Abs(YCm - 450.0) < 650.0 && XCm > 3000.0)
+		{
+			return false;
+		}
+		if (DistPolyline2D(XM, YM, GCreekPointsUeM, UE_ARRAY_COUNT(GCreekPointsUeM)) < 3.4)
+		{
+			return false;
+		}
+		if (std::hypot(XCm - 3350.0, YCm - 4150.0) < 650.0)
+		{
+			return false;
+		}
+		if (MinRoadEdgeDistM(XM, YM) < 1.5)
+		{
+			return false;
+		}
+		if (std::hypot(XCm + 2350.0, YCm - 2700.0) < 450.0
+			|| std::hypot(XCm - 3850.0, YCm - 450.0) < 450.0
+			|| std::hypot(XCm + 1750.0, YCm - 2100.0) < 520.0
+			|| std::hypot(XCm - 2850.0, YCm + 2950.0) < 520.0)
+		{
+			return false;
+		}
+		double UnusedT = 0.0;
+		if (DistPointSegment2D(XCm, YCm, 700.0, -1850.0, 1350.0, -2100.0, UnusedT) < 340.0)
+		{
+			return false;
+		}
+		if (!IsClearOfBuildingWalls2D(XCm, YCm, Placement, 220.0))
+		{
+			return false;
+		}
+		if (IsTooCloseToAnyBoulder2D(XCm, YCm, Placement.CliffBoulders, 120.0, 110.0))
+		{
+			return false;
+		}
+		if (DistChains2D(XCm, YCm, GStoneWallLines, UE_ARRAY_COUNT(GStoneWallLines)) < 200.0
+			|| DistChains2D(XCm, YCm, GPalisadeLines, UE_ARRAY_COUNT(GPalisadeLines)) < 200.0)
+		{
+			return false;
+		}
+
+		constexpr double MinTreeSpacingCm = 420.0;
+		if (IsTooCloseToAny2D(XCm, YCm, Placement.PineTrees, MinTreeSpacingCm)
+			|| IsTooCloseToAny2D(XCm, YCm, Placement.SpruceTrees, MinTreeSpacingCm)
+			|| IsTooCloseToAny2D(XCm, YCm, Placement.AutumnTrees, MinTreeSpacingCm))
+		{
+			return false;
+		}
+		return true;
+	}
+
+	bool IsFallenLeavesCandidateClear(double XCm, double YCm, const FSelesVillagePlacement& Placement)
+	{
+		if (std::hypot(XCm + 2350.0, YCm - 2700.0) < 420.0
+			|| std::hypot(XCm - 3850.0, YCm - 450.0) < 420.0
+			|| std::hypot(XCm + 1750.0, YCm - 2100.0) < 450.0
+			|| std::hypot(XCm - 2850.0, YCm + 2950.0) < 160.0
+			|| std::hypot(XCm - 2410.0, YCm + 2420.0) < 120.0)
+		{
+			return false;
+		}
+		double UnusedT = 0.0;
+		if (DistPointSegment2D(XCm, YCm, 700.0, -1850.0, 1350.0, -2100.0, UnusedT) < 260.0
+			|| DistPointSegment2D(XCm, YCm, 1350.0, -2100.0, 2500.0, -2550.0, UnusedT) < 130.0)
+		{
+			return false;
+		}
+		if (!IsClearOfBuildingWalls2D(XCm, YCm, Placement, 120.0))
+		{
+			return false;
+		}
+		const double XM = XCm / 100.0;
+		const double YM = YCm / 100.0;
+		if (DistPolyline2D(XM, YM, GCreekPointsUeM, UE_ARRAY_COUNT(GCreekPointsUeM)) < 2.0
+			|| MinRoadEdgeDistM(XM, YM) < 0.25)
+		{
+			return false;
+		}
+		if (DistChains2D(XCm, YCm, GStoneWallLines, UE_ARRAY_COUNT(GStoneWallLines)) < 110.0
+			|| IsTooCloseToAny2D(XCm, YCm, Placement.Gravestones, 95.0)
+			|| IsTooCloseToAnyBoulder2D(XCm, YCm, Placement.CliffBoulders, 120.0, 50.0)
+			|| IsTooCloseToAny2D(XCm, YCm, Placement.FallenLeaves, 155.0))
+		{
+			return false;
+		}
+		return true;
 	}
 
 	void AppendTrunkBlockersForTrees(TArray<FSelesTrunkColliderSpec>& OutBlockers, const TArray<FTransform>& TreeTransforms)
@@ -385,16 +671,6 @@ namespace
 		{
 			const FPoseSpecCm& Spec = Specs[PoseIdx];
 			OutTransforms.Add(MakeGroundedTransform(Spec.XCm, Spec.YCm, Spec.YawDeg, Spec.Scale));
-		}
-	}
-
-	void AppendTreePoses(TArray<FTransform>& OutTransforms, const FTreeSpecCm* Specs, int32 Count, double YawStepDeg)
-	{
-		OutTransforms.Reserve(OutTransforms.Num() + Count);
-		for (int32 TreeIdx = 0; TreeIdx < Count; ++TreeIdx)
-		{
-			const double YawDeg = std::fmod(static_cast<double>(TreeIdx) * YawStepDeg, 360.0);
-			OutTransforms.Add(MakeGroundedTransform(Specs[TreeIdx].XCm, Specs[TreeIdx].YCm, YawDeg, Specs[TreeIdx].Scale));
 		}
 	}
 
@@ -542,9 +818,11 @@ FSelesVillagePlacement FSelesVillageLayout::BuildSelesAftermath()
 {
 	FSelesVillagePlacement Out;
 
-	// 1. Terrain & Creek Water (world origin matching SM_Seles_Terrain / SM_Seles_CreekWater)
+	// 1. Terrain, Alpine Vista Ring, Creek Water & North Waterfall
 	Out.TerrainTransform = FTransform::Identity;
+	Out.VistaRingTransform = FTransform::Identity;
 	Out.CreekWaterTransform = FTransform::Identity;
+	Out.WaterfallTransform = MakeGroundedTransform(3350.0, 4150.0, -148.0, 1.0, -35.0);
 
 	// 2. Hero Landmarks (aligned with verified render_seles_overview.py transforms)
 	Out.WellTransform = MakeGroundedTransform(0.0, 0.0, 15.0);
@@ -604,37 +882,13 @@ FSelesVillagePlacement FSelesVillageLayout::BuildSelesAftermath()
 		}
 	}
 
-	static constexpr FChainLineCm StoneWallLines[] = {
-		{ 1420.0, -3280.0, 3050.0, -3280.0 },
-		{ 3050.0, -3280.0, 3050.0, -1720.0 },
-		{ 1420.0, -1720.0, 3050.0, -1720.0 },
-		{ 1420.0, -3280.0, 1420.0, -2340.0 },
-		{ 1420.0, -1920.0, 1420.0, -1720.0 },
-	};
-	AppendChainSegments(Out.StoneWalls, StoneWallLines, UE_ARRAY_COUNT(StoneWallLines), 300.0);
+	AppendChainSegments(Out.StoneWalls, GStoneWallLines, UE_ARRAY_COUNT(GStoneWallLines), 300.0);
 
 	// 5. Palisade fences flanking SE Gate perpendicular to road and enclosing North Training Yard
-	static constexpr FChainLineCm PalisadeLines[] = {
-		{ -2540.0, 2510.0, -3120.0, 1930.0 },
-		{ -2160.0, 2890.0, -1580.0, 3470.0 },
-		{ 2350.0, -780.0, 3600.0, -780.0 },
-		{ 3600.0, -780.0, 3780.0, 150.0 },
-		{ 2350.0, 580.0, 3550.0, 620.0 },
-		{ 2350.0, -780.0, 2350.0, -250.0 },
-		{ 2350.0, 300.0, 2350.0, 580.0 },
-	};
-	AppendChainSegments(Out.PalisadeFences, PalisadeLines, UE_ARRAY_COUNT(PalisadeLines), 315.0);
+	AppendChainSegments(Out.PalisadeFences, GPalisadeLines, UE_ARRAY_COUNT(GPalisadeLines), 315.0);
 
 	// 6. Split-rail fences along manor & arrival meadow
-	static constexpr FChainLineCm SplitRailLines[] = {
-		{ -1200.0, -2800.0, -1200.0, -1700.0 },
-		{ -1200.0, -2800.0, 100.0, -2800.0 },
-		{ -2300.0, -1200.0, -2300.0, 200.0 },
-		{ -2300.0, 200.0, -1900.0, 1200.0 },
-		{ -2750.0, 3450.0, -3450.0, 4250.0 },
-		{ -3150.0, 3050.0, -3850.0, 3850.0 },
-	};
-	AppendChainSegments(Out.SplitRailFences, SplitRailLines, UE_ARRAY_COUNT(SplitRailLines), 315.0);
+	AppendChainSegments(Out.SplitRailFences, GSplitRailLines, UE_ARRAY_COUNT(GSplitRailLines), 315.0);
 
 	// 7. North Training Yard kit, village clutter, and post-mounted porch lanterns
 	static constexpr FPoseSpecCm TrainingSpecs[] = {
@@ -654,9 +908,9 @@ FSelesVillagePlacement FSelesVillageLayout::BuildSelesAftermath()
 
 	static constexpr FPoseSpecCm ClutterSpecs[] = {
 		{ -1250.0, -1450.0, 35.0, 1.0 },
-		{ -900.0, 550.0, -55.0, 1.0 },
-		{ 650.0, -750.0, 110.0, 1.0 },
-		{ 1750.0, 1500.0, -125.0, 1.0 },
+		{ -950.0, 320.0, -45.0, 1.0 },
+		{ 480.0, -950.0, 20.0, 1.0 },
+		{ 1950.0, 1200.0, -45.0, 1.0 },
 	};
 	AppendGroundedPoses(Out.ClutterProps, ClutterSpecs, UE_ARRAY_COUNT(ClutterSpecs));
 
@@ -696,6 +950,19 @@ FSelesVillagePlacement FSelesVillageLayout::BuildSelesAftermath()
 		{ -2100.0, -1650.0, 0.75, 65.0, -22.0 }, { -1500.0, -2750.0, 0.80, 155.0, -25.0 }, { 1650.0, 2900.0, 0.72, 245.0, -22.0 },
 		{ 2700.0, 2650.0, 0.78, 10.0, -25.0 }, { 3050.0, 1400.0, 0.70, 118.0, -22.0 }, { -3300.0, 2600.0, 0.68, 200.0, -22.0 },
 		{ -2600.0, 3750.0, 0.75, 290.0, -24.0 },
+		// Waterfall cliff frame boulders flanking (3350, 4150)
+		{ 3150.0, 4480.0, 0.92, 24.0, -30.0 }, { 3500.0, 4620.0, 1.05, 110.0, -35.0 }, { 3850.0, 4450.0, 1.15, 215.0, -35.0 },
+		{ 3820.0, 3980.0, 0.98, 68.0, -30.0 }, { 3520.0, 3760.0, 0.88, 152.0, -26.0 }, { 3180.0, 3680.0, 0.82, 285.0, -24.0 },
+		{ 2820.0, 4220.0, 0.86, 40.0, -26.0 },
+		// Mossy riverbank rocks along creek bends (clear of footbridge at (-1750, +2100))
+		{ 2550.0, 3550.0, 0.68, 95.0, -22.0 }, { 2420.0, 3960.0, 0.74, 185.0, -24.0 }, { 1750.0, 3260.0, 0.62, 310.0, -20.0 },
+		{ 1220.0, 3920.0, 0.72, 52.0, -24.0 }, { 320.0, 2460.0, 0.58, 134.0, -18.0 }, { -280.0, 2920.0, 0.66, 228.0, -22.0 },
+		{ -820.0, 2580.0, 0.60, 16.0, -20.0 }, { -1400.0, 2600.0, 0.56, 108.0, -18.0 }, { -2120.0, 1540.0, 0.64, 202.0, -22.0 },
+		{ -2680.0, 1080.0, 0.70, 294.0, -22.0 }, { -3200.0, 1340.0, 0.62, 74.0, -20.0 }, { -3850.0, 220.0, 0.74, 164.0, -24.0 },
+		{ -4520.0, -150.0, 0.78, 250.0, -25.0 }, { -4900.0, -450.0, 0.82, 338.0, -26.0 },
+		// Cottage foundation & graveyard ridge accent rocks
+		{ -1020.0, -2780.0, 0.52, 42.0, -16.0 }, { -80.0, -2680.0, 0.48, 136.0, -16.0 }, { 1560.0, -960.0, 0.50, 226.0, -16.0 },
+		{ 2680.0, 1850.0, 0.52, 314.0, -16.0 }, { 1460.0, 3080.0, 0.48, 84.0, -16.0 }, { 1150.0, -3050.0, 0.55, 192.0, -18.0 },
 	};
 	Out.CliffBoulders.Reserve(UE_ARRAY_COUNT(CliffBoulderSpecs));
 	for (const FBoulderSpecCm& Boulder : CliffBoulderSpecs)
@@ -703,7 +970,42 @@ FSelesVillagePlacement FSelesVillageLayout::BuildSelesAftermath()
 		Out.CliffBoulders.Add(MakeGroundedTransform(Boulder.XCm, Boulder.YCm, Boulder.YawDeg, Boulder.Scale, Boulder.ZOffsetCm));
 	}
 
-	// 9. Deterministic charred debris rings + scattered grass tufts & woodland ferns (fixed LCG seed)
+	// 9. Deterministic stepping stone walkway chains connecting cobble square, cottages, save point, footbridge & gates
+	static constexpr FSteppingPathCm SteppingPaths[] = {
+		{ -380.0, -1120.0, -450.0, -1860.0, 7 },   // Cobble Square -> Manor House porch
+		{ 500.0, -260.0, 770.0, -430.0, 4 },       // Cobble Square -> Intact Cottage 1
+		{ 1540.0, 1360.0, 1900.0, 1680.0, 4 },     // Village Lane -> Shingled Cottage 1
+		{ 1000.0, 1850.0, 1120.0, 2320.0, 5 },     // Village Lane -> Shingled Cottage 2
+		{ -700.0, 880.0, -930.0, 1210.0, 4 },      // Cobble Square -> Save Point
+		{ -1180.0, 1480.0, -1510.0, 1850.0, 5 },   // Save Point -> Footbridge NW ramp
+		{ -1990.0, 2350.0, -2260.0, 2610.0, 4 },   // Footbridge SE ramp -> SE Timber Gate
+		{ -2440.0, 2790.0, -2840.0, 3210.0, 5 },   // SE Timber Gate -> Arrival Spawn Trail
+		{ 340.0, -1580.0, 650.0, -1810.0, 4 },     // Cobble Square -> Graveyard Stone Stair base
+		{ 1580.0, 340.0, 2250.0, 100.0, 6 },       // Main Road -> North Training Yard entry
+	};
+	Out.SteppingStones.Reserve(48);
+	int32 StoneStepIdx = 0;
+	for (const FSteppingPathCm& Path : SteppingPaths)
+	{
+		const double Dx = Path.BxCm - Path.AxCm;
+		const double Dy = Path.ByCm - Path.AyCm;
+		const double Len = FMath::Max(1.0, std::hypot(Dx, Dy));
+		const double PerpX = -Dy / Len;
+		const double PerpY = Dx / Len;
+		const double BaseYaw = FMath::RadiansToDegrees(FMath::Atan2(Dy, Dx));
+		for (int32 K = 0; K < Path.Count; ++K)
+		{
+			const double T = (static_cast<double>(K) + 0.5) / static_cast<double>(Path.Count);
+			const double LateralCm = static_cast<double>((StoneStepIdx % 3) - 1) * 7.0;
+			const double Sx = LerpDouble(Path.AxCm, Path.BxCm, T) + PerpX * LateralCm;
+			const double Sy = LerpDouble(Path.AyCm, Path.ByCm, T) + PerpY * LateralCm;
+			const double StoneYaw = BaseYaw + ((StoneStepIdx % 2 == 0) ? -10.0 : 14.0);
+			Out.SteppingStones.Add(MakeGroundedTransform(Sx, Sy, StoneYaw, 1.0, 0.0));
+			++StoneStepIdx;
+		}
+	}
+
+	// 10. Deterministic charred debris rings + expanded meadow grass tufts, ferns, wildflowers & creek reeds (fixed LCG seed)
 	uint64 LcgState = 20261213ULL;
 	constexpr int32 DebrisPerBurnSite = 12;
 	Out.CharredDebris.Reserve(Out.BurnedCottages.Num() * DebrisPerBurnSite);
@@ -723,9 +1025,9 @@ FSelesVillagePlacement FSelesVillageLayout::BuildSelesAftermath()
 		}
 	}
 
-	constexpr int32 TargetGrassCount = 260;
-	constexpr int32 TargetFernCount = 95;
-	constexpr int32 MaxFoliageAttempts = 12000;
+	constexpr int32 TargetGrassCount = 420;
+	constexpr int32 TargetFernCount = 135;
+	constexpr int32 MaxFoliageAttempts = 22000;
 	Out.GrassTufts.Reserve(TargetGrassCount);
 	Out.FernBushes.Reserve(TargetFernCount);
 	for (int32 Attempt = 0;
@@ -764,24 +1066,202 @@ FSelesVillagePlacement FSelesVillageLayout::BuildSelesAftermath()
 		}
 	}
 
-	// 10. Perimeter Mountain Pines & Golden-Amber Autumn Trees + inner walkable trunk colliders
+	// Curated sunny cottage flowerbeds + well outer apron + sunny meadow wildflower clusters (~65)
+	static constexpr FTreeSpecCm WildflowerCuratedSpecs[] = {
+		{ -1040.0, -1820.0, 0.94 }, { 220.0, -2450.0, 0.90 }, { -150.0, -2950.0, 0.96 }, { -950.0, -3020.0, 0.92 },
+		{ 150.0, -2050.0, 0.88 }, { 1120.0, -1200.0, 0.92 }, { 1680.0, -780.0, 0.95 }, { 1460.0, -180.0, 0.90 },
+		{ 2050.0, 2560.0, 0.94 }, { 2680.0, 1700.0, 0.92 }, { 2820.0, 2220.0, 0.96 }, { 1660.0, 2860.0, 0.90 },
+		{ 520.0, 1280.0, 0.88 }, { 720.0, -1200.0, 0.86 }, { -1240.0, 420.0, 0.90 }, { 220.0, -1280.0, 0.88 },
+		{ 1240.0, -2950.0, 0.92 }, { 1240.0, -1620.0, 0.88 }, { 3220.0, -2950.0, 0.94 }, { 3220.0, -2100.0, 0.90 },
+		{ -1850.0, 3220.0, 0.92 }, { -2750.0, 2150.0, 0.95 },
+	};
+	constexpr int32 TargetWildflowerCount = 65;
+	Out.WildflowerBushes.Reserve(TargetWildflowerCount);
+	for (int32 Idx = 0; Idx < UE_ARRAY_COUNT(WildflowerCuratedSpecs); ++Idx)
+	{
+		const FTreeSpecCm& Spec = WildflowerCuratedSpecs[Idx];
+		if (IsWildflowerCandidateClear(Spec.XCm, Spec.YCm, Out))
+		{
+			const double YawDeg = std::fmod(static_cast<double>(Idx) * 67.0, 360.0);
+			Out.WildflowerBushes.Add(MakeGroundedTransform(Spec.XCm, Spec.YCm, YawDeg, Spec.Scale));
+		}
+	}
+	constexpr int32 MaxWildflowerAttempts = 15000;
+	for (int32 Attempt = 0; Attempt < MaxWildflowerAttempts && Out.WildflowerBushes.Num() < TargetWildflowerCount; ++Attempt)
+	{
+		const double Wx = NextLcgRange(LcgState, -3400.0, 3500.0);
+		const double Wy = NextLcgRange(LcgState, -3300.0, 3400.0);
+		if (!IsWildflowerCandidateClear(Wx, Wy, Out))
+		{
+			continue;
+		}
+		const double WScale = NextLcgRange(LcgState, 0.84, 1.14);
+		const double WYaw = NextLcgRange(LcgState, 0.0, 360.0);
+		Out.WildflowerBushes.Add(MakeGroundedTransform(Wx, Wy, WYaw, WScale));
+	}
+
+	// Creek Reeds along both creek banks (~85)
+	constexpr int32 TargetCreekReedCount = 85;
+	constexpr int32 MaxReedAttempts = 8000;
+	Out.CreekReeds.Reserve(TargetCreekReedCount);
+	for (int32 Attempt = 0; Attempt < MaxReedAttempts && Out.CreekReeds.Num() < TargetCreekReedCount; ++Attempt)
+	{
+		const double Rx = NextLcgRange(LcgState, -4600.0, 3250.0);
+		const double Ry = NextLcgRange(LcgState, -600.0, 4250.0);
+		if (!IsCreekReedCandidateClear(Rx, Ry, Out))
+		{
+			continue;
+		}
+		const double ReedScale = NextLcgRange(LcgState, 0.82, 1.18);
+		const double ReedYaw = NextLcgRange(LcgState, 0.0, 360.0);
+		Out.CreekReeds.Add(MakeGroundedTransform(Rx, Ry, ReedYaw, ReedScale, -4.0));
+	}
+
+	// 11. Dense Valley Forest (~215 trees total: 75 Pine, 95 Spruce, 45 Autumn) + inner walkable trunk colliders
 	static constexpr FTreeSpecCm PineSpecs[] = {
-		{ -3800.0, -3200.0, 1.10 }, { -3400.0, -2000.0, 1.00 }, { -3600.0, -600.0, 1.15 }, { -3400.0, 800.0, 1.00 }, { -3800.0, 2200.0, 1.10 },
+		{ -3800.0, -3200.0, 1.10 }, { -3400.0, -2000.0, 1.00 }, { -3600.0, -600.0, 1.15 }, { -3550.0, 1550.0, 1.00 }, { -3800.0, 2200.0, 1.10 },
 		{ -2800.0, -3600.0, 1.05 }, { -1600.0, -3800.0, 1.20 }, { -200.0, -3700.0, 1.05 }, { 1000.0, -3700.0, 1.15 }, { 3600.0, -3600.0, 1.10 },
 		{ 3800.0, -2200.0, 1.00 }, { 4000.0, -1000.0, 1.15 }, { 4200.0, 1400.0, 1.10 }, { 3600.0, 2600.0, 1.05 }, { 3200.0, 3400.0, 1.10 },
-		{ 1800.0, 3600.0, 1.00 }, { 400.0, 3400.0, 1.15 }, { -1000.0, 3300.0, 1.05 }, { -2200.0, 3700.0, 1.00 }, { -3800.0, 4600.0, 1.10 },
-		{ 4500.0, -200.0, 1.15 }, { 4600.0, 1000.0, 1.05 }, { 2600.0, 3200.0, 1.00 }, { -2600.0, -2400.0, 0.95 }, { 200.0, 3800.0, 1.00 },
+		{ 1550.0, 4050.0, 1.00 }, { 400.0, 3400.0, 1.15 }, { -1000.0, 3300.0, 1.05 }, { -2200.0, 3700.0, 1.00 }, { -4500.0, 3550.0, 1.10 },
+		{ 4500.0, -200.0, 1.15 }, { 4600.0, 1300.0, 1.05 }, { 2600.0, 3200.0, 1.00 }, { -2600.0, -2400.0, 0.95 }, { 200.0, 3800.0, 1.00 },
 	};
-	AppendTreePoses(Out.PineTrees, PineSpecs, UE_ARRAY_COUNT(PineSpecs), 47.0);
-
+	static constexpr FTreeSpecCm SpruceSpecs[] = {
+		{ -4200.0, -2600.0, 1.08 }, { -4200.0, -1200.0, 1.02 }, { -4200.0, 1400.0, 1.12 }, { -3200.0, -3200.0, 0.96 }, { -2200.0, -3800.0, 1.10 },
+		{ -800.0, -4000.0, 1.04 }, { 600.0, -3900.0, 1.12 }, { 2000.0, -3900.0, 1.06 }, { 3250.0, -4050.0, 1.14 }, { 4200.0, -3000.0, 1.08 },
+		{ 4400.0, -1800.0, 1.00 }, { 4400.0, 2200.0, 1.12 }, { 3800.0, 3600.0, 1.04 }, { 2400.0, 4150.0, 1.10 }, { 1000.0, 4100.0, 1.02 },
+		{ -400.0, 4000.0, 1.08 }, { -1600.0, 4100.0, 1.00 }, { -2800.0, 4450.0, 1.12 }, { -4400.0, 2800.0, 1.06 }, { -2800.0, -1400.0, 0.92 },
+		{ 2100.0, 3150.0, 0.94 }, { -1400.0, 2800.0, 0.90 }, { 3650.0, -1950.0, 0.95 }, { -4750.0, -350.0, 1.15 }, { 4800.0, 2800.0, 1.12 },
+	};
 	static constexpr FTreeSpecCm AutumnSpecs[] = {
-		{ -1800.0, -2900.0, 0.95 }, { 600.0, -3000.0, 0.90 }, { 1900.0, 3100.0, 0.95 }, { -900.0, 2500.0, 0.90 },
-		{ -2900.0, 1400.0, 0.95 }, { 3400.0, -1500.0, 0.90 }, { 1800.0, -1100.0, 0.85 }, { -2500.0, -1000.0, 0.90 },
+		{ -1800.0, -2900.0, 0.95 }, { 600.0, -3000.0, 0.90 }, { 1900.0, 3100.0, 0.95 }, { -800.0, 2850.0, 0.90 },
+		{ -2900.0, 1850.0, 0.95 }, { 3400.0, -1500.0, 0.90 }, { 1800.0, -1100.0, 0.85 }, { -2500.0, -1000.0, 0.90 },
 	};
-	AppendTreePoses(Out.AutumnTrees, AutumnSpecs, UE_ARRAY_COUNT(AutumnSpecs), 63.0);
+
+	constexpr int32 TargetPineCount = 75;
+	constexpr int32 TargetSpruceCount = 95;
+	constexpr int32 TargetAutumnCount = 45;
+	Out.PineTrees.Reserve(TargetPineCount);
+	Out.SpruceTrees.Reserve(TargetSpruceCount);
+	Out.AutumnTrees.Reserve(TargetAutumnCount);
+
+	auto AppendCheckedCuratedTrees = [&](TArray<FTransform>& Dest, const FTreeSpecCm* Specs, int32 Count, double YawStepDeg)
+	{
+		for (int32 Idx = 0; Idx < Count; ++Idx)
+		{
+			const FTreeSpecCm& Spec = Specs[Idx];
+			if (IsForestTreeCandidateClear(Spec.XCm, Spec.YCm, Out, false))
+			{
+				const double YawDeg = std::fmod(static_cast<double>(Idx) * YawStepDeg, 360.0);
+				Dest.Add(MakeGroundedTransform(Spec.XCm, Spec.YCm, YawDeg, Spec.Scale));
+			}
+		}
+	};
+	AppendCheckedCuratedTrees(Out.PineTrees, PineSpecs, UE_ARRAY_COUNT(PineSpecs), 47.0);
+	AppendCheckedCuratedTrees(Out.SpruceTrees, SpruceSpecs, UE_ARRAY_COUNT(SpruceSpecs), 53.0);
+	AppendCheckedCuratedTrees(Out.AutumnTrees, AutumnSpecs, UE_ARRAY_COUNT(AutumnSpecs), 63.0);
+
+	constexpr int32 MaxForestAttempts = 40000;
+	for (int32 Attempt = 0;
+		Attempt < MaxForestAttempts
+		&& (Out.PineTrees.Num() < TargetPineCount || Out.SpruceTrees.Num() < TargetSpruceCount || Out.AutumnTrees.Num() < TargetAutumnCount);
+		++Attempt)
+	{
+		const double Tx = NextLcgRange(LcgState, -6200.0, 6200.0);
+		const double Ty = NextLcgRange(LcgState, -6200.0, 6200.0);
+		const double SpeciesRoll = NextLcgUnit(LcgState);
+		const double TreeYaw = NextLcgRange(LcgState, 0.0, 360.0);
+		const double TreeScale = NextLcgRange(LcgState, 0.88, 1.24);
+		if (!IsForestTreeCandidateClear(Tx, Ty, Out, true))
+		{
+			continue;
+		}
+
+		if (Out.SpruceTrees.Num() < TargetSpruceCount
+			&& (SpeciesRoll < 0.45 || (Out.PineTrees.Num() >= TargetPineCount && Out.AutumnTrees.Num() >= TargetAutumnCount)))
+		{
+			Out.SpruceTrees.Add(MakeGroundedTransform(Tx, Ty, TreeYaw, TreeScale));
+		}
+		else if (Out.PineTrees.Num() < TargetPineCount
+			&& (SpeciesRoll < 0.80 || Out.AutumnTrees.Num() >= TargetAutumnCount))
+		{
+			Out.PineTrees.Add(MakeGroundedTransform(Tx, Ty, TreeYaw, TreeScale));
+		}
+		else if (Out.AutumnTrees.Num() < TargetAutumnCount)
+		{
+			const double AutumnScale = FMath::Clamp(TreeScale * 0.90, 0.80, 1.10);
+			Out.AutumnTrees.Add(MakeGroundedTransform(Tx, Ty, TreeYaw, AutumnScale));
+		}
+	}
 
 	AppendTrunkBlockersForTrees(Out.TreeTrunkBlockers, Out.PineTrees);
+	AppendTrunkBlockersForTrees(Out.TreeTrunkBlockers, Out.SpruceTrees);
 	AppendTrunkBlockersForTrees(Out.TreeTrunkBlockers, Out.AutumnTrees);
+
+	// 12. Golden-amber Fallen Leaves beneath Ancient Oak, across graveyard meadow, and under inner AutumnTrees (~55)
+	constexpr int32 TargetFallenLeafCount = 55;
+	Out.FallenLeaves.Reserve(TargetFallenLeafCount);
+
+	const FVector OakLoc = Out.AncientTreeTransform.GetLocation();
+	for (int32 Attempt = 0; Attempt < 800 && Out.FallenLeaves.Num() < 12; ++Attempt)
+	{
+		const double Ang = NextLcgRange(LcgState, 0.0, 2.0 * UE_DOUBLE_PI);
+		const double RadCm = NextLcgRange(LcgState, 180.0, 560.0);
+		const double Lx = OakLoc.X + RadCm * std::cos(Ang);
+		const double Ly = OakLoc.Y + RadCm * std::sin(Ang);
+		if (IsFallenLeavesCandidateClear(Lx, Ly, Out))
+		{
+			Out.FallenLeaves.Add(MakeGroundedTransform(Lx, Ly, NextLcgRange(LcgState, 0.0, 360.0), NextLcgRange(LcgState, 0.84, 1.16)));
+		}
+	}
+
+	for (int32 Attempt = 0; Attempt < 1400 && Out.FallenLeaves.Num() < 27; ++Attempt)
+	{
+		const double Lx = NextLcgRange(LcgState, 1500.0, 2960.0);
+		const double Ly = NextLcgRange(LcgState, -3180.0, -1820.0);
+		if (IsFallenLeavesCandidateClear(Lx, Ly, Out))
+		{
+			Out.FallenLeaves.Add(MakeGroundedTransform(Lx, Ly, NextLcgRange(LcgState, 0.0, 360.0), NextLcgRange(LcgState, 0.82, 1.12)));
+		}
+	}
+
+	TArray<FVector> InnerAutumnLocs;
+	for (const FTransform& AutumnXf : Out.AutumnTrees)
+	{
+		const FVector Loc = AutumnXf.GetLocation();
+		if (Loc.X >= -4000.0 && Loc.X <= 4000.0 && Loc.Y >= -4000.0 && Loc.Y <= 4000.0)
+		{
+			InnerAutumnLocs.Add(Loc);
+		}
+	}
+	for (const FVector& TreeLoc : InnerAutumnLocs)
+	{
+		int32 PlacedUnderTree = 0;
+		for (int32 Attempt = 0; Attempt < 150 && PlacedUnderTree < 3 && Out.FallenLeaves.Num() < TargetFallenLeafCount; ++Attempt)
+		{
+			const double Ang = NextLcgRange(LcgState, 0.0, 2.0 * UE_DOUBLE_PI);
+			const double RadCm = NextLcgRange(LcgState, 110.0, 360.0);
+			const double Lx = TreeLoc.X + RadCm * std::cos(Ang);
+			const double Ly = TreeLoc.Y + RadCm * std::sin(Ang);
+			if (IsFallenLeavesCandidateClear(Lx, Ly, Out))
+			{
+				Out.FallenLeaves.Add(MakeGroundedTransform(Lx, Ly, NextLcgRange(LcgState, 0.0, 360.0), NextLcgRange(LcgState, 0.84, 1.14)));
+				++PlacedUnderTree;
+			}
+		}
+	}
+	for (int32 Attempt = 0; Attempt < 1500 && Out.FallenLeaves.Num() < TargetFallenLeafCount && !InnerAutumnLocs.IsEmpty(); ++Attempt)
+	{
+		const int32 TreeIdx = FMath::Clamp(static_cast<int32>(NextLcgUnit(LcgState) * static_cast<double>(InnerAutumnLocs.Num())), 0, InnerAutumnLocs.Num() - 1);
+		const FVector& TreeLoc = InnerAutumnLocs[TreeIdx];
+		const double Ang = NextLcgRange(LcgState, 0.0, 2.0 * UE_DOUBLE_PI);
+		const double RadCm = NextLcgRange(LcgState, 120.0, 440.0);
+		const double Lx = TreeLoc.X + RadCm * std::cos(Ang);
+		const double Ly = TreeLoc.Y + RadCm * std::sin(Ang);
+		if (IsFallenLeavesCandidateClear(Lx, Ly, Out))
+		{
+			Out.FallenLeaves.Add(MakeGroundedTransform(Lx, Ly, NextLcgRange(LcgState, 0.0, 360.0), NextLcgRange(LcgState, 0.84, 1.14)));
+		}
+	}
 
 	return Out;
 }

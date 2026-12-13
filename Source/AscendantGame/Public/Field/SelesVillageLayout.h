@@ -25,7 +25,9 @@ struct FSelesTrunkColliderSpec
 struct FSelesVillagePlacement
 {
 	FTransform TerrainTransform = FTransform::Identity;
+	FTransform VistaRingTransform = FTransform::Identity;
 	FTransform CreekWaterTransform = FTransform::Identity;
+	FTransform WaterfallTransform = FTransform::Identity;
 	FTransform ManorHouseTransform = FTransform::Identity;
 	FTransform WellTransform = FTransform::Identity;
 	FTransform AncientTreeTransform = FTransform::Identity;
@@ -44,10 +46,15 @@ struct FSelesVillagePlacement
 	TArray<FSelesTrunkColliderSpec> TreeTrunkBlockers;
 
 	TArray<FTransform> PineTrees;
+	TArray<FTransform> SpruceTrees;
 	TArray<FTransform> AutumnTrees;
 	TArray<FTransform> CliffBoulders;
 	TArray<FTransform> GrassTufts;
 	TArray<FTransform> FernBushes;
+	TArray<FTransform> WildflowerBushes;
+	TArray<FTransform> CreekReeds;
+	TArray<FTransform> SteppingStones;
+	TArray<FTransform> FallenLeaves;
 	TArray<FTransform> CharredDebris;
 	TArray<FTransform> SplitRailFences;
 	TArray<FTransform> PalisadeFences;

@@ -133,14 +133,22 @@ void FSelesVillageLayoutSpec::Define()
 		TestEqual(TEXT("4 village clutter props placed"), Layout.ClutterProps.Num(), 4);
 		TestEqual(TEXT("3 porch lanterns placed"), Layout.PorchLanterns.Num(), 3);
 		TestEqual(TEXT("3 lantern light locations placed"), Layout.LanternLightLocations.Num(), 3);
+		TestTrue(TEXT("VistaRingTransform finite"), !Layout.VistaRingTransform.ContainsNaN());
+		TestTrue(TEXT("WaterfallTransform finite and north of creek"), !Layout.WaterfallTransform.ContainsNaN() && Layout.WaterfallTransform.GetLocation().X > 2500.0);
 		TestTrue(TEXT("Split-rail fences placed"), Layout.SplitRailFences.Num() >= 18);
 		TestTrue(TEXT("Palisade fences placed"), Layout.PalisadeFences.Num() >= 18);
 		TestTrue(TEXT("Stone graveyard walls placed"), Layout.StoneWalls.Num() >= 16);
-		TestTrue(TEXT("Pine trees frame valley"), Layout.PineTrees.Num() >= 25);
-		TestTrue(TEXT("Autumn trees add dusk contrast"), Layout.AutumnTrees.Num() >= 8);
-		TestTrue(TEXT("Cliff/creek boulders placed (>= 35)"), Layout.CliffBoulders.Num() >= 35);
-		TestTrue(TEXT("Grass tufts placed (>= 200)"), Layout.GrassTufts.Num() >= 200);
-		TestTrue(TEXT("Fern bushes placed (>= 70)"), Layout.FernBushes.Num() >= 70);
+		TestTrue(TEXT("Dense valley forest >= 190 total trees"), (Layout.PineTrees.Num() + Layout.SpruceTrees.Num() + Layout.AutumnTrees.Num()) >= 190);
+		TestTrue(TEXT("Pine trees frame valley (>= 65)"), Layout.PineTrees.Num() >= 65);
+		TestTrue(TEXT("SpruceTrees >= 80"), Layout.SpruceTrees.Num() >= 80);
+		TestTrue(TEXT("Autumn trees add dusk contrast (>= 35)"), Layout.AutumnTrees.Num() >= 35);
+		TestTrue(TEXT("CliffBoulders >= 65"), Layout.CliffBoulders.Num() >= 65);
+		TestTrue(TEXT("GrassTufts >= 400"), Layout.GrassTufts.Num() >= 400);
+		TestTrue(TEXT("FernBushes >= 120"), Layout.FernBushes.Num() >= 120);
+		TestTrue(TEXT("WildflowerBushes >= 55"), Layout.WildflowerBushes.Num() >= 55);
+		TestTrue(TEXT("CreekReeds >= 70"), Layout.CreekReeds.Num() >= 70);
+		TestTrue(TEXT("SteppingStones >= 40"), Layout.SteppingStones.Num() >= 40);
+		TestTrue(TEXT("FallenLeaves >= 45"), Layout.FallenLeaves.Num() >= 45);
 		TestTrue(TEXT("Charred debris clusters placed (>= 25)"), Layout.CharredDebris.Num() >= 25);
 		TestTrue(TEXT("Inner tree trunk blockers placed (>= 6)"), Layout.TreeTrunkBlockers.Num() >= 6);
 
@@ -291,6 +299,110 @@ void FSelesVillageLayoutSpec::Define()
 		};
 		VerifyFoliageExclusion(TEXT("GrassTuft"), Layout.GrassTufts);
 		VerifyFoliageExclusion(TEXT("FernBush"), Layout.FernBushes);
+		VerifyFoliageExclusion(TEXT("WildflowerBush"), Layout.WildflowerBushes);
+
+		// Verify finite bounds [-6500, 6500] and gate/footbridge/stair clearances across forest, dressing, and clutter
+		const FVector SeGatePos(-2350.0, 2700.0, 0.0);
+		const FVector NorthGatePos(3850.0, 450.0, 0.0);
+		const FVector FootbridgePos(-1750.0, 2100.0, 0.0);
+		const FVector2D StairA(700.0, -1850.0);
+		const FVector2D StairB(1350.0, -2100.0);
+
+		auto VerifyTransformsFiniteAndInTerrain = [&](const TCHAR* GroupLabel, const TArray<FTransform>& Transforms)
+		{
+			for (int32 Idx = 0; Idx < Transforms.Num(); ++Idx)
+			{
+				const FTransform& Xf = Transforms[Idx];
+				const FVector Loc = Xf.GetLocation();
+				TestFalse(FString::Printf(TEXT("%s_%d finite"), GroupLabel, Idx), Xf.ContainsNaN());
+				TestTrue(
+					FString::Printf(TEXT("%s_%d within [-6500, 6500]"), GroupLabel, Idx),
+					Loc.X >= -6500.0 && Loc.X <= 6500.0 && Loc.Y >= -6500.0 && Loc.Y <= 6500.0);
+			}
+		};
+
+		auto VerifyTreesClear = [&](const TCHAR* GroupLabel, const TArray<FTransform>& Transforms)
+		{
+			VerifyTransformsFiniteAndInTerrain(GroupLabel, Transforms);
+			for (int32 Idx = 0; Idx < Transforms.Num(); ++Idx)
+			{
+				const FVector Loc = Transforms[Idx].GetLocation();
+				TestTrue(FString::Printf(TEXT("%s_%d clear of SE Gate"), GroupLabel, Idx), FVector::Dist2D(Loc, SeGatePos) >= 420.0 - 0.05);
+				TestTrue(FString::Printf(TEXT("%s_%d clear of North Gate"), GroupLabel, Idx), FVector::Dist2D(Loc, NorthGatePos) >= 420.0 - 0.05);
+				TestTrue(FString::Printf(TEXT("%s_%d clear of Footbridge deck"), GroupLabel, Idx), FVector::Dist2D(Loc, FootbridgePos) >= 500.0 - 0.05);
+				TestTrue(FString::Printf(TEXT("%s_%d clear of Graveyard Stair ramp"), GroupLabel, Idx), DistPointSegment2D(Loc, StairA, StairB) >= 320.0 - 0.05);
+			}
+		};
+
+		VerifyTreesClear(TEXT("PineTree"), Layout.PineTrees);
+		VerifyTreesClear(TEXT("SpruceTree"), Layout.SpruceTrees);
+		VerifyTreesClear(TEXT("AutumnTree"), Layout.AutumnTrees);
+
+		VerifyTransformsFiniteAndInTerrain(TEXT("WildflowerBush"), Layout.WildflowerBushes);
+		static const TPair<FVector2D, FVector2D> StoneWallSegments[] = {
+			{ FVector2D(1420.0, -3280.0), FVector2D(3050.0, -3280.0) },
+			{ FVector2D(3050.0, -3280.0), FVector2D(3050.0, -1720.0) },
+			{ FVector2D(1420.0, -1720.0), FVector2D(3050.0, -1720.0) },
+			{ FVector2D(1420.0, -3280.0), FVector2D(1420.0, -2340.0) },
+			{ FVector2D(1420.0, -1920.0), FVector2D(1420.0, -1720.0) },
+		};
+		for (int32 Idx = 0; Idx < Layout.WildflowerBushes.Num(); ++Idx)
+		{
+			const FVector Loc = Layout.WildflowerBushes[Idx].GetLocation();
+			TestTrue(FString::Printf(TEXT("WildflowerBush_%d clear of SE Gate"), Idx), FVector::Dist2D(Loc, SeGatePos) >= 400.0 - 0.05);
+			TestTrue(FString::Printf(TEXT("WildflowerBush_%d clear of North Gate"), Idx), FVector::Dist2D(Loc, NorthGatePos) >= 400.0 - 0.05);
+			for (const TPair<FVector2D, FVector2D>& Seg : StoneWallSegments)
+			{
+				TestTrue(
+					FString::Printf(TEXT("WildflowerBush_%d >= 120 cm from stone wall centerline"), Idx),
+					DistPointSegment2D(Loc, Seg.Key, Seg.Value) >= 120.0 - 0.05);
+			}
+		}
+
+		VerifyTransformsFiniteAndInTerrain(TEXT("CreekReed"), Layout.CreekReeds);
+		for (int32 Idx = 0; Idx < Layout.CreekReeds.Num(); ++Idx)
+		{
+			const FVector Loc = Layout.CreekReeds[Idx].GetLocation();
+			TestTrue(FString::Printf(TEXT("CreekReed_%d clear of Footbridge deck"), Idx), FVector::Dist2D(Loc, FootbridgePos) >= 430.0 - 0.05);
+			TestTrue(FString::Printf(TEXT("CreekReed_%d clear of SE Gate"), Idx), FVector::Dist2D(Loc, SeGatePos) >= 400.0 - 0.05);
+			TestTrue(FString::Printf(TEXT("CreekReed_%d clear of North Gate"), Idx), FVector::Dist2D(Loc, NorthGatePos) >= 400.0 - 0.05);
+			TestTrue(FString::Printf(TEXT("CreekReed_%d clear of Graveyard Stair ramp"), Idx), DistPointSegment2D(Loc, StairA, StairB) >= 260.0 - 0.05);
+		}
+
+		VerifyTransformsFiniteAndInTerrain(TEXT("SteppingStone"), Layout.SteppingStones);
+		for (int32 Idx = 0; Idx < Layout.SteppingStones.Num(); ++Idx)
+		{
+			const FVector Loc = Layout.SteppingStones[Idx].GetLocation();
+			TestTrue(FString::Printf(TEXT("SteppingStone_%d clear of Footbridge wooden deck"), Idx), FVector::Dist2D(Loc, FootbridgePos) >= 290.0 - 0.05);
+		}
+
+		VerifyTransformsFiniteAndInTerrain(TEXT("FallenLeaf"), Layout.FallenLeaves);
+		for (int32 Idx = 0; Idx < Layout.FallenLeaves.Num(); ++Idx)
+		{
+			const FVector Loc = Layout.FallenLeaves[Idx].GetLocation();
+			TestTrue(FString::Printf(TEXT("FallenLeaf_%d clear of SE Gate"), Idx), FVector::Dist2D(Loc, SeGatePos) >= 400.0 - 0.05);
+			TestTrue(FString::Printf(TEXT("FallenLeaf_%d clear of North Gate"), Idx), FVector::Dist2D(Loc, NorthGatePos) >= 400.0 - 0.05);
+			TestTrue(FString::Printf(TEXT("FallenLeaf_%d clear of Footbridge deck"), Idx), FVector::Dist2D(Loc, FootbridgePos) >= 450.0 - 0.05);
+			TestTrue(FString::Printf(TEXT("FallenLeaf_%d clear of Graveyard Stair ramp"), Idx), DistPointSegment2D(Loc, StairA, StairB) >= 260.0 - 0.05);
+		}
+
+		VerifyTransformsFiniteAndInTerrain(TEXT("CliffBoulder"), Layout.CliffBoulders);
+		VerifyTransformsFiniteAndInTerrain(TEXT("GrassTuft"), Layout.GrassTufts);
+		VerifyTransformsFiniteAndInTerrain(TEXT("FernBush"), Layout.FernBushes);
+		VerifyTransformsFiniteAndInTerrain(TEXT("ClutterProp"), Layout.ClutterProps);
+		for (int32 Idx = 0; Idx < Layout.ClutterProps.Num(); ++Idx)
+		{
+			const FVector Loc = Layout.ClutterProps[Idx].GetLocation();
+			TestTrue(FString::Printf(TEXT("Clutter_%d clear of Manor House"), Idx), FVector::Dist2D(Loc, Layout.ManorHouseTransform.GetLocation()) >= 600.0 - 0.05);
+			for (const FTransform& CottageXf : Layout.IntactCottages)
+			{
+				TestTrue(FString::Printf(TEXT("Clutter_%d clear of IntactCottage"), Idx), FVector::Dist2D(Loc, CottageXf.GetLocation()) >= 550.0 - 0.05);
+			}
+			for (const FTransform& ShingledXf : Layout.ShingledCottages)
+			{
+				TestTrue(FString::Printf(TEXT("Clutter_%d clear of ShingledCottage"), Idx), FVector::Dist2D(Loc, ShingledXf.GetLocation()) >= 550.0 - 0.05);
+			}
+		}
 
 		for (int32 BoulderIdx = 0; BoulderIdx < Layout.CliffBoulders.Num(); ++BoulderIdx)
 		{
@@ -371,12 +483,20 @@ void FSelesVillageLayoutSpec::Define()
 
 		// Determinism check
 		const FSelesVillagePlacement SecondLayout = FSelesVillageLayout::BuildSelesAftermath();
+		TestTrue(TEXT("Deterministic VistaRing transform"), Layout.VistaRingTransform.Equals(SecondLayout.VistaRingTransform, 1e-4));
+		TestTrue(TEXT("Deterministic Waterfall transform"), Layout.WaterfallTransform.Equals(SecondLayout.WaterfallTransform, 1e-4));
 		TestEqual(TEXT("Deterministic shingled cottage count"), Layout.ShingledCottages.Num(), SecondLayout.ShingledCottages.Num());
 		TestEqual(TEXT("Deterministic stone wall count"), Layout.StoneWalls.Num(), SecondLayout.StoneWalls.Num());
 		TestEqual(TEXT("Deterministic pine tree count"), Layout.PineTrees.Num(), SecondLayout.PineTrees.Num());
+		TestEqual(TEXT("Deterministic spruce tree count"), Layout.SpruceTrees.Num(), SecondLayout.SpruceTrees.Num());
+		TestEqual(TEXT("Deterministic autumn tree count"), Layout.AutumnTrees.Num(), SecondLayout.AutumnTrees.Num());
 		TestEqual(TEXT("Deterministic cliff boulder count"), Layout.CliffBoulders.Num(), SecondLayout.CliffBoulders.Num());
 		TestEqual(TEXT("Deterministic grass tuft count"), Layout.GrassTufts.Num(), SecondLayout.GrassTufts.Num());
 		TestEqual(TEXT("Deterministic fern bush count"), Layout.FernBushes.Num(), SecondLayout.FernBushes.Num());
+		TestEqual(TEXT("Deterministic wildflower bush count"), Layout.WildflowerBushes.Num(), SecondLayout.WildflowerBushes.Num());
+		TestEqual(TEXT("Deterministic creek reed count"), Layout.CreekReeds.Num(), SecondLayout.CreekReeds.Num());
+		TestEqual(TEXT("Deterministic stepping stone count"), Layout.SteppingStones.Num(), SecondLayout.SteppingStones.Num());
+		TestEqual(TEXT("Deterministic fallen leaves count"), Layout.FallenLeaves.Num(), SecondLayout.FallenLeaves.Num());
 		TestEqual(TEXT("Deterministic charred debris count"), Layout.CharredDebris.Num(), SecondLayout.CharredDebris.Num());
 		TestEqual(TEXT("Deterministic trunk blocker count"), Layout.TreeTrunkBlockers.Num(), SecondLayout.TreeTrunkBlockers.Num());
 		TestTrue(TEXT("Deterministic manor transform"), Layout.ManorHouseTransform.Equals(SecondLayout.ManorHouseTransform, 1e-4));
@@ -385,18 +505,23 @@ void FSelesVillageLayoutSpec::Define()
 		TestTrue(TEXT("Deterministic Stardust transform"), Layout.StardustTransform.Equals(SecondLayout.StardustTransform, 1e-4));
 
 		AddInfo(FString::Printf(
-			TEXT("Seles layout counts: Intact=%d Shingled=%d Burned=%d Gates=%d GatePosts=%d Pines=%d Autumn=%d Trunks=%d Boulders=%d Grass=%d Ferns=%d Debris=%d SplitRail=%d Palisade=%d StoneWalls=%d Gravestones=%d Training=%d Targets=%d Clutter=%d Lanterns=%d LanternLights=%d"),
+			TEXT("Seles layout counts: Intact=%d Shingled=%d Burned=%d Gates=%d GatePosts=%d Pines=%d Spruce=%d Autumn=%d Trunks=%d Boulders=%d Grass=%d Ferns=%d Wildflowers=%d Reeds=%d Stones=%d Leaves=%d Debris=%d SplitRail=%d Palisade=%d StoneWalls=%d Gravestones=%d Training=%d Targets=%d Clutter=%d Lanterns=%d LanternLights=%d"),
 			Layout.IntactCottages.Num(),
 			Layout.ShingledCottages.Num(),
 			Layout.BurnedCottages.Num(),
 			Layout.TimberGates.Num(),
 			Layout.GatePostBlockers.Num(),
 			Layout.PineTrees.Num(),
+			Layout.SpruceTrees.Num(),
 			Layout.AutumnTrees.Num(),
 			Layout.TreeTrunkBlockers.Num(),
 			Layout.CliffBoulders.Num(),
 			Layout.GrassTufts.Num(),
 			Layout.FernBushes.Num(),
+			Layout.WildflowerBushes.Num(),
+			Layout.CreekReeds.Num(),
+			Layout.SteppingStones.Num(),
+			Layout.FallenLeaves.Num(),
 			Layout.CharredDebris.Num(),
 			Layout.SplitRailFences.Num(),
 			Layout.PalisadeFences.Num(),
