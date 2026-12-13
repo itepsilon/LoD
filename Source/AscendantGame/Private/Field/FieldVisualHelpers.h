@@ -211,7 +211,21 @@ namespace FieldActorHelpers
 				SocketName);
 		}
 		InWeaponComp->SetRelativeTransform(InRelativeTransform);
-		PopulateMeshMaterialSlots(InOuter, InWeaponComp, InBaseMaterial, InWeaponTint, OutWeaponMids);
+		InWeaponComp->EmptyOverrideMaterials();
+		const int32 NumWeaponSlots = FMath::Max(1, InWeaponComp->GetNumMaterials());
+		for (int32 SlotIdx = 0; SlotIdx < NumWeaponSlots; ++SlotIdx)
+		{
+			UMaterialInterface* SourceMat = InWeaponComp->GetMaterial(SlotIdx);
+			if (!SourceMat)
+			{
+				SourceMat = InBaseMaterial;
+			}
+			if (UMaterialInstanceDynamic* Mid = CreateAndAssignMid(InOuter, InWeaponComp, SlotIdx, SourceMat))
+			{
+				SetDynamicMaterialParams(Mid, InWeaponTint, FLinearColor::Black, 0.0f);
+				OutWeaponMids.Add(Mid);
+			}
+		}
 		InWeaponComp->SetVisibility(true);
 	}
 

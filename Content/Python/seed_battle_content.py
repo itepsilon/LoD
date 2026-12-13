@@ -613,22 +613,29 @@ def seed_arena_materials() -> dict[str, unreal.Material]:
 DART_TEXTURE_SLOTS: tuple[str, ...] = ("CrimsonArmor", "HairBlonde", "HeadbandRed", "Skin", "DarkCloth", "BrownLeather")
 DART_TEXTURE_SOURCE_DIR = os.path.normpath(os.path.join(SCRIPT_DIR, "..", "SourceArt", "Dart", "Textures"))
 DART_TEXTURE_PACKAGE = "/Game/Characters/Dart/Textures"
+BROADBLADE_TEXTURE_SOURCE_DIR = os.path.normpath(os.path.join(SCRIPT_DIR, "..", "SourceArt", "Weapons", "Textures"))
+BROADBLADE_TEXTURE_PACKAGE = "/Game/Weapons/Textures"
 
 
-def import_dart_textures() -> dict[str, unreal.Texture2D]:
-    """Imports Dart's 2048² PBR atlas PNGs (BC/N/ORM), sha256-stamped so unchanged maps are not re-saved."""
-    stamp_dir = os.path.join(unreal.Paths.project_intermediate_dir(), "DartTextureStamps")
+def _import_pbr_atlas_textures(
+    source_dir: str,
+    dest_package: str,
+    prefix: str,
+    stamp_subdir: str,
+) -> dict[str, unreal.Texture2D]:
+    """Imports a BC/N/ORM PBR texture trio with sha256 stamps so unchanged maps are not re-saved."""
+    stamp_dir = os.path.join(unreal.Paths.project_intermediate_dir(), stamp_subdir)
     os.makedirs(stamp_dir, exist_ok=True)
     textures: dict[str, unreal.Texture2D] = {}
     pending: list[tuple[str, str, str, str]] = []
     for kind in ("BC", "N", "ORM"):
-        name = f"T_Dart_Atlas_{kind}"
-        src = os.path.join(DART_TEXTURE_SOURCE_DIR, f"{name}.png")
+        name = f"{prefix}_{kind}"
+        src = os.path.join(source_dir, f"{name}.png")
         if not os.path.isfile(src):
-            raise RuntimeError(f"Missing Dart texture {src}")
+            raise RuntimeError(f"Missing PBR texture {src}")
         digest = sha256_file(src)
         stamp = os.path.join(stamp_dir, f"{name}.sha256")
-        asset_path = f"{DART_TEXTURE_PACKAGE}/{name}"
+        asset_path = f"{dest_package}/{name}"
         if os.path.isfile(stamp) and ASSET_SUBSYSTEM.does_asset_exist(asset_path):
             with open(stamp, "r", encoding="utf-8") as f:
                 if f.read().strip() == digest:
@@ -643,7 +650,7 @@ def import_dart_textures() -> dict[str, unreal.Texture2D]:
         for _kind, name, src, _digest in pending:
             task = unreal.AssetImportTask()
             task.set_editor_property("filename", src)
-            task.set_editor_property("destination_path", DART_TEXTURE_PACKAGE)
+            task.set_editor_property("destination_path", dest_package)
             task.set_editor_property("destination_name", name)
             task.set_editor_property("automated", True)
             task.set_editor_property("replace_existing", True)
@@ -651,10 +658,10 @@ def import_dart_textures() -> dict[str, unreal.Texture2D]:
             tasks.append(task)
         ASSET_TOOLS.import_asset_tasks(tasks)
         for kind, name, _src, digest in pending:
-            asset_path = f"{DART_TEXTURE_PACKAGE}/{name}"
+            asset_path = f"{dest_package}/{name}"
             tex = ASSET_SUBSYSTEM.load_asset(asset_path)
             if not isinstance(tex, unreal.Texture2D):
-                raise RuntimeError(f"Failed to import Dart texture {asset_path}")
+                raise RuntimeError(f"Failed to import PBR texture {asset_path}")
             if kind == "N":
                 tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
                 tex.set_editor_property("srgb", False)
@@ -672,6 +679,24 @@ def import_dart_textures() -> dict[str, unreal.Texture2D]:
                 f.write(digest)
             textures[kind] = tex
     return textures
+
+
+def import_dart_textures() -> dict[str, unreal.Texture2D]:
+    """Imports Dart's 2048² PBR atlas PNGs (BC/N/ORM), sha256-stamped so unchanged maps are not re-saved."""
+    return _import_pbr_atlas_textures(DART_TEXTURE_SOURCE_DIR, DART_TEXTURE_PACKAGE, "T_Dart_Atlas", "DartTextureStamps")
+
+
+def seed_broadblade_material() -> unreal.Material | None:
+    """Seeds M_Weapon_Broadblade PBR material if authored Broadblade textures exist."""
+    if not os.path.isfile(os.path.join(BROADBLADE_TEXTURE_SOURCE_DIR, "T_Broadblade_BC.png")):
+        return None
+    atlas = _import_pbr_atlas_textures(
+        BROADBLADE_TEXTURE_SOURCE_DIR,
+        BROADBLADE_TEXTURE_PACKAGE,
+        "T_Broadblade",
+        "BroadbladeTextureStamps",
+    )
+    return seed_character_pbr_material("/Game/Weapons/Materials", "M_Weapon_Broadblade", (1.0, 1.0, 1.0), 0.0, 0.5, atlas)
 
 
 def seed_character_pbr_material(
@@ -973,11 +998,11 @@ def import_character_pack(
     return skel_mesh, anims
 
 
-def import_weapon_mesh(weapon_name: str, glb_path: str, greybox_mat: unreal.Material) -> unreal.StaticMesh:
+def import_weapon_mesh(weapon_name: str, glb_path: str, weapon_mat: unreal.Material) -> unreal.StaticMesh:
     dest_dir = "/Game/Weapons"
     full_path = f"{dest_dir}/{weapon_name}"
     stamp_path = f"{glb_path}.sha256"
-    digest = sha256_file(glb_path)
+    digest = f"{sha256_file(glb_path)}|{weapon_mat.get_path_name()}"
 
     if os.path.isfile(stamp_path) and ASSET_SUBSYSTEM.does_asset_exist(full_path):
         with open(stamp_path, "r", encoding="utf-8") as f:
@@ -1001,7 +1026,7 @@ def import_weapon_mesh(weapon_name: str, glb_path: str, greybox_mat: unreal.Mate
     if weapon_mesh is None:
         raise RuntimeError(f"No StaticMesh imported for {weapon_name}")
 
-    weapon_mesh.set_material(0, greybox_mat)
+    weapon_mesh.set_material(0, weapon_mat)
     save_asset_checked(weapon_mesh, full_path)
     with open(stamp_path, "w", encoding="utf-8") as f:
         f.write(digest)
@@ -1011,6 +1036,7 @@ def import_weapon_mesh(weapon_name: str, glb_path: str, greybox_mat: unreal.Mate
 def seed_anim_sets_and_weapons(
     greybox_mat: unreal.Material,
     dart_materials: list[unreal.Material],
+    broadblade_mat: unreal.Material | None = None,
 ) -> tuple[dict[str, unreal.CombatantAnimSet], dict[str, unreal.StaticMesh]]:
     seed_dir = os.path.join(unreal.Paths.project_intermediate_dir(), "SkeletalSeed")
     glb_paths = synth_battle_skeletal.generate_all(seed_dir)
@@ -1038,7 +1064,8 @@ def seed_anim_sets_and_weapons(
 
     weapons: dict[str, unreal.StaticMesh] = {}
     for weapon_name in ("SM_Weapon_Broadblade", "SM_Weapon_RapierLance", "SM_Weapon_Warhammer"):
-        weapons[weapon_name] = import_weapon_mesh(weapon_name, glb_paths[weapon_name], greybox_mat)
+        mat = broadblade_mat if (weapon_name == "SM_Weapon_Broadblade" and broadblade_mat is not None) else greybox_mat
+        weapons[weapon_name] = import_weapon_mesh(weapon_name, glb_paths[weapon_name], mat)
 
     return anim_sets, weapons
 
@@ -1228,7 +1255,8 @@ def seed_field_map() -> None:
 def main() -> None:
     greybox_mat = seed_greybox_material()
     dart_materials = seed_dart_materials()
-    anim_sets, weapons = seed_anim_sets_and_weapons(greybox_mat, dart_materials)
+    broadblade_mat = seed_broadblade_material()
+    anim_sets, weapons = seed_anim_sets_and_weapons(greybox_mat, dart_materials, broadblade_mat)
 
     # Dart Chain Strikes (3, 4, 5 beats)
     ember_rush = seed_chain_strike(

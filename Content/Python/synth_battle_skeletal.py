@@ -468,6 +468,9 @@ def build_humanoid_mesh(bones: dict[str, tuple[float, float, float]]) -> MeshBui
 DART_AUTHORED_GLB: str = os.path.normpath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "SourceArt", "Dart", "Dart_Authored.glb")
 )
+BROADBLADE_AUTHORED_GLB: str = os.path.normpath(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "SourceArt", "Weapons", "Broadblade_Authored.glb")
+)
 
 _GLTF_COMPONENT_FORMATS: dict[int, str] = {5120: "b", 5121: "B", 5122: "h", 5123: "H", 5125: "I", 5126: "f"}
 _GLTF_TYPE_COUNTS: dict[str, int] = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
@@ -663,7 +666,50 @@ def build_wisp_mesh(bones: dict[str, tuple[float, float, float]]) -> MeshBuilder
     return mb
 
 
+def load_authored_static_mesh(path: str) -> MeshBuilder:
+    """Loads a Blender-authored static glb into a MeshBuilder (glTF space, outward-CCW guaranteed)."""
+    doc, blob = _read_glb_document(path)
+    mb = MeshBuilder(skinned=False)
+    for mesh in doc["meshes"]:
+        for prim in mesh["primitives"]:
+            attrs = prim["attributes"]
+            positions = _read_gltf_accessor(doc, blob, attrs["POSITION"])
+            normals = _read_gltf_accessor(doc, blob, attrs["NORMAL"])
+            uvs = _read_gltf_accessor(doc, blob, attrs["TEXCOORD_0"]) if "TEXCOORD_0" in attrs else [(0.0, 0.0)] * len(positions)
+            indices = [i[0] for i in _read_gltf_accessor(doc, blob, prim["indices"])]
+
+            base = len(mb.positions)
+            for p, n, uv in zip(positions, normals, uvs):
+                n_len = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) or 1.0
+                mb.positions.append((p[0], p[1], p[2]))
+                mb.normals.append((_f32(n[0] / n_len), _f32(n[1] / n_len), _f32(n[2] / n_len)))
+                mb.uvs.append((uv[0], uv[1]))
+
+            for t in range(0, len(indices) - 2, 3):
+                tri = [base + indices[t], base + indices[t + 1], base + indices[t + 2]]
+                p0, p1, p2 = (mb.positions[i] for i in tri)
+                e1 = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
+                e2 = (p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2])
+                c = (e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0])
+                c_len = math.sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2])
+                if c_len < 1e-10:
+                    continue
+                face_n = (_f32(c[0] / c_len), _f32(c[1] / c_len), _f32(c[2] / c_len))
+                for k in range(3):
+                    n = mb.normals[tri[k]]
+                    if c[0] * n[0] + c[1] * n[1] + c[2] * n[2] <= c_len * 1e-4:
+                        src = tri[k]
+                        mb.positions.append(mb.positions[src])
+                        mb.normals.append(face_n)
+                        mb.uvs.append(mb.uvs[src])
+                        tri[k] = len(mb.positions) - 1
+                mb.indices.extend(tri)
+    return mb
+
+
 def build_weapon_broadblade() -> MeshBuilder:
+    if os.path.isfile(BROADBLADE_AUTHORED_GLB):
+        return load_authored_static_mesh(BROADBLADE_AUTHORED_GLB)
     mb = MeshBuilder(skinned=False)
     # Grip (z=-14..+6), pommel, crossguard, beveled broad blade extending along +Z (upward from hand grip)
     mb.add_tapered_box_ue((0.0, 0.0, -20.0), 6.0, 4.0, 4.0, 3.0, 3.0)

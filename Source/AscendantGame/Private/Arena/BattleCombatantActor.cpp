@@ -281,12 +281,15 @@ void ABattleCombatantActor::BuildVisualGeometry(const FCombatantVisualSpec& Visu
 					NAME_None);
 			}
 			WeaponMeshComp->SetRelativeTransform(Visual.WeaponRelativeTransform);
+			WeaponMeshComp->EmptyOverrideMaterials();
 			const int32 NumWeaponSlots = FMath::Max(1, WeaponMeshComp->GetNumMaterials());
 			for (int32 SlotIdx = 0; SlotIdx < NumWeaponSlots; ++SlotIdx)
 			{
-				if (BaseMaterial)
+				UMaterialInterface* SourceWeaponMat = WeaponMeshComp->GetMaterial(SlotIdx);
+				UMaterialInterface* MatToUse = SourceWeaponMat ? SourceWeaponMat : BaseMaterial;
+				if (MatToUse)
 				{
-					if (UMaterialInstanceDynamic* WeaponMid = UMaterialInstanceDynamic::Create(BaseMaterial, this))
+					if (UMaterialInstanceDynamic* WeaponMid = UMaterialInstanceDynamic::Create(MatToUse, this))
 					{
 						WeaponMeshComp->SetMaterial(SlotIdx, WeaponMid);
 						WeaponMaterials.Add(WeaponMid);
