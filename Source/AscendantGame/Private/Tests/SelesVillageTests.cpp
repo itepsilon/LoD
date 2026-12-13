@@ -338,6 +338,54 @@ void FSelesVillageLayoutSpec::Define()
 		VerifyTreesClear(TEXT("SpruceTree"), Layout.SpruceTrees);
 		VerifyTreesClear(TEXT("AutumnTree"), Layout.AutumnTrees);
 
+		// Verify >= 420 cm pairwise horizontal spacing across all 215 forest trees and exact inner TreeTrunkBlockers match
+		TArray<FVector> AllTreeLocs;
+		AllTreeLocs.Reserve(Layout.PineTrees.Num() + Layout.SpruceTrees.Num() + Layout.AutumnTrees.Num());
+		TArray<FVector> InnerWalkableTrees;
+		int32 InnerSpruceCount = 0;
+		auto CollectTrees = [&](const TArray<FTransform>& Trees, bool bIsSpruce)
+		{
+			for (const FTransform& TreeXf : Trees)
+			{
+				const FVector Loc = TreeXf.GetLocation();
+				AllTreeLocs.Add(Loc);
+				if (Loc.X >= -4200.0 && Loc.X <= 4400.0 && Loc.Y >= -4000.0 && Loc.Y <= 4200.0)
+				{
+					InnerWalkableTrees.Add(Loc);
+					if (bIsSpruce)
+					{
+						++InnerSpruceCount;
+					}
+				}
+			}
+		};
+		CollectTrees(Layout.PineTrees, false);
+		CollectTrees(Layout.SpruceTrees, true);
+		CollectTrees(Layout.AutumnTrees, false);
+
+		for (int32 i = 0; i < AllTreeLocs.Num(); ++i)
+		{
+			for (int32 j = i + 1; j < AllTreeLocs.Num(); ++j)
+			{
+				const double DistCm = FVector::Dist2D(AllTreeLocs[i], AllTreeLocs[j]);
+				TestTrue(
+					FString::Printf(TEXT("Trees %d and %d separated >= 420 cm (%.1f cm)"), i, j, DistCm),
+					DistCm >= 420.0 - 0.05);
+			}
+		}
+
+		TestTrue(TEXT("Inner walkable SpruceTrees included in trunk blockers"), InnerSpruceCount >= 12);
+		TestEqual(TEXT("TreeTrunkBlockers count matches inner walkable trees"), Layout.TreeTrunkBlockers.Num(), InnerWalkableTrees.Num());
+		for (int32 TreeIdx = 0; TreeIdx < InnerWalkableTrees.Num(); ++TreeIdx)
+		{
+			const FVector ExpectedCenter = InnerWalkableTrees[TreeIdx] + FVector(0.0, 0.0, 220.0);
+			const bool bFound = Layout.TreeTrunkBlockers.ContainsByPredicate([&](const FSelesTrunkColliderSpec& Spec)
+			{
+				return Spec.Location.Equals(ExpectedCenter, 0.05);
+			});
+			TestTrue(FString::Printf(TEXT("Inner tree %d has matching TreeTrunkBlocker"), TreeIdx), bFound);
+		}
+
 		VerifyTransformsFiniteAndInTerrain(TEXT("WildflowerBush"), Layout.WildflowerBushes);
 		static const TPair<FVector2D, FVector2D> StoneWallSegments[] = {
 			{ FVector2D(1420.0, -3280.0), FVector2D(3050.0, -3280.0) },
@@ -402,6 +450,10 @@ void FSelesVillageLayoutSpec::Define()
 			{
 				TestTrue(FString::Printf(TEXT("Clutter_%d clear of ShingledCottage"), Idx), FVector::Dist2D(Loc, ShingledXf.GetLocation()) >= 550.0 - 0.05);
 			}
+			for (const FTransform& BurnedXf : Layout.BurnedCottages)
+			{
+				TestTrue(FString::Printf(TEXT("Clutter_%d clear of BurnedCottage"), Idx), FVector::Dist2D(Loc, BurnedXf.GetLocation()) >= 550.0 - 0.05);
+			}
 		}
 
 		for (int32 BoulderIdx = 0; BoulderIdx < Layout.CliffBoulders.Num(); ++BoulderIdx)
@@ -413,6 +465,15 @@ void FSelesVillageLayoutSpec::Define()
 			TestTrue(
 				FString::Printf(TEXT("CliffBoulder_%d outside central cobble plaza"), BoulderIdx),
 				FVector::Dist2D(BoulderLoc, FVector::ZeroVector) >= 1200.0 - 0.05);
+			TestTrue(
+				FString::Printf(TEXT("CliffBoulder_%d clear of SE Gate"), BoulderIdx),
+				FVector::Dist2D(BoulderLoc, SeGatePos) >= 450.0 - 0.05);
+			TestTrue(
+				FString::Printf(TEXT("CliffBoulder_%d clear of North Gate"), BoulderIdx),
+				FVector::Dist2D(BoulderLoc, NorthGatePos) >= 450.0 - 0.05);
+			TestTrue(
+				FString::Printf(TEXT("CliffBoulder_%d clear of Graveyard Stair ramp"), BoulderIdx),
+				DistPointSegment2D(BoulderLoc, StairA, StairB) >= 260.0 - 0.05);
 		}
 
 		// Burn sites pair cleanly with the 3 burned cottages

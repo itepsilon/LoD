@@ -1070,17 +1070,19 @@ FSelesVillagePlacement FSelesVillageLayout::BuildSelesAftermath()
 	static constexpr FTreeSpecCm WildflowerCuratedSpecs[] = {
 		{ -1040.0, -1820.0, 0.94 }, { 220.0, -2450.0, 0.90 }, { -150.0, -2950.0, 0.96 }, { -950.0, -3020.0, 0.92 },
 		{ 150.0, -2050.0, 0.88 }, { 1120.0, -1200.0, 0.92 }, { 1680.0, -780.0, 0.95 }, { 1460.0, -180.0, 0.90 },
-		{ 2050.0, 2560.0, 0.94 }, { 2680.0, 1700.0, 0.92 }, { 2820.0, 2220.0, 0.96 }, { 1660.0, 2860.0, 0.90 },
+		{ 2050.0, 2560.0, 0.94 }, { 2680.0, 1700.0, 0.92 }, { 2820.0, 2220.0, 0.96 }, { 1700.0, 2600.0, 0.90 },
 		{ 520.0, 1280.0, 0.88 }, { 720.0, -1200.0, 0.86 }, { -1240.0, 420.0, 0.90 }, { 220.0, -1280.0, 0.88 },
 		{ 1240.0, -2950.0, 0.92 }, { 1240.0, -1620.0, 0.88 }, { 3220.0, -2950.0, 0.94 }, { 3220.0, -2100.0, 0.90 },
-		{ -1850.0, 3220.0, 0.92 }, { -2750.0, 2150.0, 0.95 },
+		{ -1750.0, 3580.0, 0.92 }, { -2780.0, 2020.0, 0.95 },
 	};
 	constexpr int32 TargetWildflowerCount = 65;
 	Out.WildflowerBushes.Reserve(TargetWildflowerCount);
 	for (int32 Idx = 0; Idx < UE_ARRAY_COUNT(WildflowerCuratedSpecs); ++Idx)
 	{
 		const FTreeSpecCm& Spec = WildflowerCuratedSpecs[Idx];
-		if (IsWildflowerCandidateClear(Spec.XCm, Spec.YCm, Out))
+		const bool bClear = IsWildflowerCandidateClear(Spec.XCm, Spec.YCm, Out);
+		ensureMsgf(bClear, TEXT("Curated wildflower[%d] rejected at (%.0f, %.0f)"), Idx, Spec.XCm, Spec.YCm);
+		if (bClear)
 		{
 			const double YawDeg = std::fmod(static_cast<double>(Idx) * 67.0, 360.0);
 			Out.WildflowerBushes.Add(MakeGroundedTransform(Spec.XCm, Spec.YCm, YawDeg, Spec.Scale));
@@ -1120,21 +1122,21 @@ FSelesVillagePlacement FSelesVillageLayout::BuildSelesAftermath()
 	// 11. Dense Valley Forest (~215 trees total: 75 Pine, 95 Spruce, 45 Autumn) + inner walkable trunk colliders
 	static constexpr FTreeSpecCm PineSpecs[] = {
 		{ -3800.0, -3200.0, 1.10 }, { -3400.0, -2000.0, 1.00 }, { -3600.0, -600.0, 1.15 }, { -3550.0, 1550.0, 1.00 }, { -3800.0, 2200.0, 1.10 },
-		{ -2800.0, -3600.0, 1.05 }, { -1600.0, -3800.0, 1.20 }, { -200.0, -3700.0, 1.05 }, { 1000.0, -3700.0, 1.15 }, { 3600.0, -3600.0, 1.10 },
-		{ 3800.0, -2200.0, 1.00 }, { 4000.0, -1000.0, 1.15 }, { 4200.0, 1400.0, 1.10 }, { 3600.0, 2600.0, 1.05 }, { 3200.0, 3400.0, 1.10 },
-		{ 1550.0, 4050.0, 1.00 }, { 400.0, 3400.0, 1.15 }, { -1000.0, 3300.0, 1.05 }, { -2200.0, 3700.0, 1.00 }, { -4500.0, 3550.0, 1.10 },
-		{ 4500.0, -200.0, 1.15 }, { 4600.0, 1300.0, 1.05 }, { 2600.0, 3200.0, 1.00 }, { -2600.0, -2400.0, 0.95 }, { 200.0, 3800.0, 1.00 },
+		{ -2800.0, -3600.0, 1.05 }, { -1600.0, -3800.0, 1.20 }, { -200.0, -3700.0, 1.05 }, { 1050.0, -3900.0, 1.15 }, { 3650.0, -3750.0, 1.10 },
+		{ 3850.0, -2300.0, 1.00 }, { 4000.0, -1000.0, 1.15 }, { 4200.0, 1400.0, 1.10 }, { 3600.0, 2600.0, 1.05 }, { 3200.0, 3400.0, 1.10 },
+		{ 1550.0, 4150.0, 1.00 }, { 400.0, 3400.0, 1.15 }, { -1000.0, 3300.0, 1.05 }, { -2200.0, 3700.0, 1.00 }, { -4500.0, 3550.0, 1.10 },
+		{ 4500.0, -200.0, 1.15 }, { 4650.0, 1450.0, 1.05 }, { 2600.0, 3200.0, 1.00 }, { -2600.0, -2400.0, 0.95 }, { 200.0, 3800.0, 1.00 },
 	};
 	static constexpr FTreeSpecCm SpruceSpecs[] = {
-		{ -4200.0, -2600.0, 1.08 }, { -4200.0, -1200.0, 1.02 }, { -4200.0, 1400.0, 1.12 }, { -3200.0, -3200.0, 0.96 }, { -2200.0, -3800.0, 1.10 },
-		{ -800.0, -4000.0, 1.04 }, { 600.0, -3900.0, 1.12 }, { 2000.0, -3900.0, 1.06 }, { 3250.0, -4050.0, 1.14 }, { 4200.0, -3000.0, 1.08 },
-		{ 4400.0, -1800.0, 1.00 }, { 4400.0, 2200.0, 1.12 }, { 3800.0, 3600.0, 1.04 }, { 2400.0, 4150.0, 1.10 }, { 1000.0, 4100.0, 1.02 },
+		{ -4200.0, -2600.0, 1.08 }, { -4350.0, -1300.0, 1.02 }, { -4450.0, 1550.0, 1.12 }, { -3200.0, -3200.0, 0.96 }, { -2100.0, -3950.0, 1.10 },
+		{ -750.0, -4150.0, 1.04 }, { 600.0, -3900.0, 1.12 }, { 2000.0, -3900.0, 1.06 }, { 3250.0, -4050.0, 1.14 }, { 4200.0, -3000.0, 1.08 },
+		{ 4400.0, -1800.0, 1.00 }, { 4400.0, 2200.0, 1.12 }, { 3800.0, 3600.0, 1.04 }, { 2550.0, 4250.0, 1.10 }, { 1000.0, 4100.0, 1.02 },
 		{ -400.0, 4000.0, 1.08 }, { -1600.0, 4100.0, 1.00 }, { -2800.0, 4450.0, 1.12 }, { -4400.0, 2800.0, 1.06 }, { -2800.0, -1400.0, 0.92 },
-		{ 2100.0, 3150.0, 0.94 }, { -1400.0, 2800.0, 0.90 }, { 3650.0, -1950.0, 0.95 }, { -4750.0, -350.0, 1.15 }, { 4800.0, 2800.0, 1.12 },
+		{ 2150.0, 3000.0, 0.94 }, { -1400.0, 2800.0, 0.90 }, { 3350.0, -2350.0, 0.95 }, { -4650.0, -680.0, 1.15 }, { 4800.0, 2800.0, 1.12 },
 	};
 	static constexpr FTreeSpecCm AutumnSpecs[] = {
-		{ -1800.0, -2900.0, 0.95 }, { 600.0, -3000.0, 0.90 }, { 1900.0, 3100.0, 0.95 }, { -800.0, 2850.0, 0.90 },
-		{ -2900.0, 1850.0, 0.95 }, { 3400.0, -1500.0, 0.90 }, { 1800.0, -1100.0, 0.85 }, { -2500.0, -1000.0, 0.90 },
+		{ -1800.0, -2900.0, 0.95 }, { 600.0, -3000.0, 0.90 }, { 1850.0, 2550.0, 0.95 }, { -800.0, 2850.0, 0.90 },
+		{ -2900.0, 1850.0, 0.95 }, { 3550.0, -1400.0, 0.90 }, { 1800.0, -1100.0, 0.85 }, { -2500.0, -1000.0, 0.90 },
 	};
 
 	constexpr int32 TargetPineCount = 75;
@@ -1144,21 +1146,23 @@ FSelesVillagePlacement FSelesVillageLayout::BuildSelesAftermath()
 	Out.SpruceTrees.Reserve(TargetSpruceCount);
 	Out.AutumnTrees.Reserve(TargetAutumnCount);
 
-	auto AppendCheckedCuratedTrees = [&](TArray<FTransform>& Dest, const FTreeSpecCm* Specs, int32 Count, double YawStepDeg)
+	auto AppendCheckedCuratedTrees = [&](const TCHAR* SpeciesLabel, TArray<FTransform>& Dest, const FTreeSpecCm* Specs, int32 Count, double YawStepDeg)
 	{
 		for (int32 Idx = 0; Idx < Count; ++Idx)
 		{
 			const FTreeSpecCm& Spec = Specs[Idx];
-			if (IsForestTreeCandidateClear(Spec.XCm, Spec.YCm, Out, false))
+			const bool bClear = IsForestTreeCandidateClear(Spec.XCm, Spec.YCm, Out, false);
+			ensureMsgf(bClear, TEXT("Curated %s[%d] rejected at (%.0f, %.0f)"), SpeciesLabel, Idx, Spec.XCm, Spec.YCm);
+			if (bClear)
 			{
 				const double YawDeg = std::fmod(static_cast<double>(Idx) * YawStepDeg, 360.0);
 				Dest.Add(MakeGroundedTransform(Spec.XCm, Spec.YCm, YawDeg, Spec.Scale));
 			}
 		}
 	};
-	AppendCheckedCuratedTrees(Out.PineTrees, PineSpecs, UE_ARRAY_COUNT(PineSpecs), 47.0);
-	AppendCheckedCuratedTrees(Out.SpruceTrees, SpruceSpecs, UE_ARRAY_COUNT(SpruceSpecs), 53.0);
-	AppendCheckedCuratedTrees(Out.AutumnTrees, AutumnSpecs, UE_ARRAY_COUNT(AutumnSpecs), 63.0);
+	AppendCheckedCuratedTrees(TEXT("Pine"), Out.PineTrees, PineSpecs, UE_ARRAY_COUNT(PineSpecs), 47.0);
+	AppendCheckedCuratedTrees(TEXT("Spruce"), Out.SpruceTrees, SpruceSpecs, UE_ARRAY_COUNT(SpruceSpecs), 53.0);
+	AppendCheckedCuratedTrees(TEXT("Autumn"), Out.AutumnTrees, AutumnSpecs, UE_ARRAY_COUNT(AutumnSpecs), 63.0);
 
 	constexpr int32 MaxForestAttempts = 40000;
 	for (int32 Attempt = 0;
