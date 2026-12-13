@@ -16,6 +16,7 @@
 #include "Engine/Level.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Field/FieldHeroCharacter.h"
@@ -1005,7 +1006,7 @@ END_DEFINE_SPEC(FSelesVillageContentAssetsSpec)
 
 void FSelesVillageContentAssetsSpec::Define()
 {
-	It(TEXT("loads all 17 Seles meshes, PBR/water materials, Niagara VFX, L_SelesVillage map, authored stage slots, and walkable line-trace collisions"), [this]()
+	It(TEXT("loads all 32 Seles meshes, vertex-blended terrain & AAA VFX/landmark materials, Niagara VFX, L_SelesVillage map, authored stage slots, and walkable line-trace collisions"), [this]()
 	{
 		struct FSelesMeshExpectation
 		{
@@ -1016,23 +1017,38 @@ void FSelesVillageContentAssetsSpec::Define()
 		};
 
 		static constexpr FSelesMeshExpectation ExpectedMeshes[] = {
-			{ TEXT("SM_Seles_Terrain"), 4, true, true },
+			{ TEXT("SM_Seles_Terrain"), 1, true, true },
 			{ TEXT("SM_Seles_CreekWater"), 1, false, false },
-			{ TEXT("SM_Seles_PineTree"), 2, true, false },
-			{ TEXT("SM_Seles_AutumnTree"), 2, true, false },
+			{ TEXT("SM_Seles_ManorHouse"), 1, true, true },
+			{ TEXT("SM_Seles_CottageIntact"), 1, true, true },
+			{ TEXT("SM_Seles_CottageShingled"), 1, true, true },
+			{ TEXT("SM_Seles_CottageBurned"), 1, true, true },
+			{ TEXT("SM_Seles_Well"), 1, true, true },
+			{ TEXT("SM_Seles_AncientTree"), 1, true, true },
+			{ TEXT("SM_Seles_PineTree"), 1, true, false },
+			{ TEXT("SM_Seles_AutumnTree"), 1, true, false },
+			{ TEXT("SM_Seles_CliffBoulder"), 1, true, true },
+			{ TEXT("SM_Seles_SavePoint"), 1, true, true },
+			{ TEXT("SM_Seles_TreasureChest"), 1, true, true },
+			{ TEXT("SM_Seles_Footbridge"), 1, true, true },
+			{ TEXT("SM_Seles_TimberGate"), 1, true, false },
 			{ TEXT("SM_Seles_FenceSplitRail"), 1, true, true },
 			{ TEXT("SM_Seles_FencePalisade"), 1, true, true },
 			{ TEXT("SM_Seles_StoneWall"), 1, true, true },
 			{ TEXT("SM_Seles_Gravestone"), 1, true, true },
 			{ TEXT("SM_Seles_TrainingDummy"), 1, true, true },
+			{ TEXT("SM_Seles_ArcheryTarget"), 1, true, true },
+			{ TEXT("SM_Seles_WeaponRack"), 1, true, true },
+			{ TEXT("SM_Seles_LogPile"), 1, true, true },
 			{ TEXT("SM_Seles_VillageClutter"), 1, true, true },
-			{ TEXT("SM_Seles_ManorHouse"), 1, true, true },
-			{ TEXT("SM_Seles_CottageIntact"), 1, true, true },
-			{ TEXT("SM_Seles_CottageBurned"), 1, true, true },
-			{ TEXT("SM_Seles_Well"), 1, true, true },
-			{ TEXT("SM_Seles_AncientTree"), 1, true, true },
-			{ TEXT("SM_Seles_Footbridge"), 1, true, true },
-			{ TEXT("SM_Seles_TimberGate"), 1, true, false },
+			{ TEXT("SM_Seles_CharredDebris"), 1, true, true },
+			{ TEXT("SM_Seles_PorchLantern"), 1, true, true },
+			{ TEXT("SM_Seles_SmokePlume"), 1, false, false },
+			{ TEXT("SM_Seles_FireFlames"), 1, false, false },
+			{ TEXT("SM_Seles_EmberCloud"), 1, false, false },
+			{ TEXT("SM_Seles_StardustGlint"), 1, false, false },
+			{ TEXT("SM_Seles_GrassTuft"), 1, false, false },
+			{ TEXT("SM_Seles_FernBush"), 1, false, false },
 		};
 
 		for (const FSelesMeshExpectation& Spec : ExpectedMeshes)
@@ -1059,6 +1075,18 @@ void FSelesVillageContentAssetsSpec::Define()
 					TestTrue(
 						FString::Printf(TEXT("%s slot %d uses authored M_Seles_* material (%s)"), Spec.AssetName, SlotIdx, *SlotMat->GetName()),
 						SlotMat->GetName().StartsWith(TEXT("M_Seles_")));
+					if (FCString::Strcmp(Spec.AssetName, TEXT("SM_Seles_Terrain")) == 0 && SlotIdx == 0)
+					{
+						TestEqual(TEXT("SM_Seles_Terrain uses M_Seles_TerrainMaster"), SlotMat->GetName(), FString(TEXT("M_Seles_TerrainMaster")));
+					}
+					else if (FCString::Strcmp(Spec.AssetName, TEXT("SM_Seles_PineTree")) == 0 && SlotIdx == 0)
+					{
+						TestEqual(TEXT("SM_Seles_PineTree uses M_Seles_PineTree"), SlotMat->GetName(), FString(TEXT("M_Seles_PineTree")));
+					}
+					else if (FCString::Strcmp(Spec.AssetName, TEXT("SM_Seles_AutumnTree")) == 0 && SlotIdx == 0)
+					{
+						TestEqual(TEXT("SM_Seles_AutumnTree uses M_Seles_AutumnTree"), SlotMat->GetName(), FString(TEXT("M_Seles_AutumnTree")));
+					}
 				}
 			}
 
@@ -1075,35 +1103,68 @@ void FSelesVillageContentAssetsSpec::Define()
 			}
 		}
 
-		// Verify materials (including translucent M_Seles_Water and emissive M_Seles_CottageBurned)
-		static constexpr const TCHAR* ExpectedMaterialNames[] = {
-			TEXT("M_Seles_Grass"),
-			TEXT("M_Seles_DirtRoad"),
-			TEXT("M_Seles_Cobble"),
-			TEXT("M_Seles_ScorchedAsh"),
-			TEXT("M_Seles_Wood"),
-			TEXT("M_Seles_Stone"),
-			TEXT("M_Seles_FoliagePine"),
-			TEXT("M_Seles_FoliageAutumn"),
-			TEXT("M_Seles_Manor"),
-			TEXT("M_Seles_CottageIntact"),
-			TEXT("M_Seles_CottageBurned"),
-			TEXT("M_Seles_Well"),
-			TEXT("M_Seles_AncientTree"),
-			TEXT("M_Seles_Footbridge"),
-			TEXT("M_Seles_TimberGate"),
-			TEXT("M_Seles_Water"),
-		};
-		for (const TCHAR* MatName : ExpectedMaterialNames)
+		// Verify T_Seles_VfxNoise linear texture
+		TestTrue(TEXT("T_Seles_VfxNoise package exists"), FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Textures/T_Seles_VfxNoise")));
+		const UTexture2D* VfxNoiseTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Environment/Seles/Textures/T_Seles_VfxNoise.T_Seles_VfxNoise"));
+		if (TestNotNull(TEXT("T_Seles_VfxNoise loaded"), VfxNoiseTex))
 		{
-			const FString MatPkg = FString::Printf(TEXT("/Game/Environment/Seles/Materials/%s"), MatName);
-			const FString MatObj = FString::Printf(TEXT("%s.%s"), *MatPkg, MatName);
+			TestFalse(TEXT("T_Seles_VfxNoise is non-sRGB linear"), static_cast<bool>(VfxNoiseTex->SRGB));
+		}
+
+		// Verify all 33 Seles materials (vertex-blended TerrainMaster, foam Water, animated 3D VFX, wind-sway foliage, emissive landmarks, and PBR sets)
+		struct FSelesMatExpectation
+		{
+			const TCHAR* MatName;
+			EBlendMode ExpectedBlendMode;
+			bool bExpectUnlit;
+			bool bExpectTwoSided;
+		};
+		static constexpr FSelesMatExpectation ExpectedMaterials[] = {
+			{ TEXT("M_Seles_TerrainMaster"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_Water"), EBlendMode::BLEND_Translucent, false, true },
+			{ TEXT("M_Seles_SmokePlume"), EBlendMode::BLEND_Translucent, false, true },
+			{ TEXT("M_Seles_FireFlame"), EBlendMode::BLEND_Additive, true, true },
+			{ TEXT("M_Seles_Embers"), EBlendMode::BLEND_Additive, true, true },
+			{ TEXT("M_Seles_Stardust"), EBlendMode::BLEND_Additive, true, true },
+			{ TEXT("M_Seles_FoliageGrass"), EBlendMode::BLEND_Opaque, false, true },
+			{ TEXT("M_Seles_FoliageFern"), EBlendMode::BLEND_Opaque, false, true },
+			{ TEXT("M_Seles_SavePoint"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_Lantern"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_CharredWood"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_CottageShingled"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_PineTree"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_AutumnTree"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_CliffBoulder"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_TreasureChest"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_ArcheryTarget"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_CliffRock"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_Grass"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_DirtRoad"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_Cobble"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_ScorchedAsh"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_Wood"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_Stone"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_FoliagePine"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_FoliageAutumn"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_Manor"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_CottageIntact"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_CottageBurned"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_Well"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_AncientTree"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_Footbridge"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_TimberGate"), EBlendMode::BLEND_Opaque, false, false },
+		};
+		for (const FSelesMatExpectation& MatSpec : ExpectedMaterials)
+		{
+			const FString MatPkg = FString::Printf(TEXT("/Game/Environment/Seles/Materials/%s"), MatSpec.MatName);
+			const FString MatObj = FString::Printf(TEXT("%s.%s"), *MatPkg, MatSpec.MatName);
 			TestTrue(FString::Printf(TEXT("Material package exists: %s"), *MatPkg), FPackageName::DoesPackageExist(MatPkg));
 			const UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, *MatObj);
-			TestNotNull(FString::Printf(TEXT("Material loaded: %s"), MatName), Mat);
-			if (Mat && FCString::Strcmp(MatName, TEXT("M_Seles_Water")) == 0)
+			if (TestNotNull(FString::Printf(TEXT("Material loaded: %s"), MatSpec.MatName), Mat))
 			{
-				TestEqual(TEXT("M_Seles_Water uses BLEND_Translucent"), Mat->GetBlendMode(), EBlendMode::BLEND_Translucent);
+				TestEqual(FString::Printf(TEXT("%s blend mode"), MatSpec.MatName), Mat->GetBlendMode(), MatSpec.ExpectedBlendMode);
+				TestEqual(FString::Printf(TEXT("%s IsUnlit"), MatSpec.MatName), Mat->GetShadingModels().IsUnlit(), MatSpec.bExpectUnlit);
+				TestEqual(FString::Printf(TEXT("%s IsTwoSided"), MatSpec.MatName), Mat->IsTwoSided(), MatSpec.bExpectTwoSided);
 			}
 		}
 
@@ -1187,28 +1248,55 @@ void FSelesVillageContentAssetsSpec::Define()
 		VerifyAuthoredComp(TEXT("WellComp"), Stage->GetWellComp());
 		VerifyAuthoredComp(TEXT("AncientTreeComp"), Stage->GetAncientTreeComp());
 		VerifyAuthoredComp(TEXT("FootbridgeComp"), Stage->GetFootbridgeComp());
+		VerifyAuthoredComp(TEXT("SavePointComp"), Stage->GetSavePointComp());
+		VerifyAuthoredComp(TEXT("TreasureChestComp"), Stage->GetTreasureChestComp());
+		VerifyAuthoredComp(TEXT("StardustGlintComp"), Stage->GetStardustGlintComp());
+		VerifyAuthoredComp(TEXT("WeaponRackComp"), Stage->GetWeaponRackComp());
+		VerifyAuthoredComp(TEXT("LogPileComp"), Stage->GetLogPileComp());
 		VerifyAuthoredComp(TEXT("IntactCottagesHISM"), Stage->GetIntactCottagesHISM());
+		VerifyAuthoredComp(TEXT("ShingledCottagesHISM"), Stage->GetShingledCottagesHISM());
 		VerifyAuthoredComp(TEXT("BurnedCottagesHISM"), Stage->GetBurnedCottagesHISM());
 		VerifyAuthoredComp(TEXT("TimberGatesHISM"), Stage->GetTimberGatesHISM());
 		VerifyAuthoredComp(TEXT("PineTreesHISM"), Stage->GetPineTreesHISM());
 		VerifyAuthoredComp(TEXT("AutumnTreesHISM"), Stage->GetAutumnTreesHISM());
+		VerifyAuthoredComp(TEXT("CliffBouldersHISM"), Stage->GetCliffBouldersHISM());
+		VerifyAuthoredComp(TEXT("GrassTuftsHISM"), Stage->GetGrassTuftsHISM());
+		VerifyAuthoredComp(TEXT("FernBushesHISM"), Stage->GetFernBushesHISM());
+		VerifyAuthoredComp(TEXT("CharredDebrisHISM"), Stage->GetCharredDebrisHISM());
 		VerifyAuthoredComp(TEXT("SplitRailFencesHISM"), Stage->GetSplitRailFencesHISM());
 		VerifyAuthoredComp(TEXT("PalisadeFencesHISM"), Stage->GetPalisadeFencesHISM());
 		VerifyAuthoredComp(TEXT("StoneWallsHISM"), Stage->GetStoneWallsHISM());
 		VerifyAuthoredComp(TEXT("GravestonesHISM"), Stage->GetGravestonesHISM());
 		VerifyAuthoredComp(TEXT("TrainingPropsHISM"), Stage->GetTrainingPropsHISM());
+		VerifyAuthoredComp(TEXT("ArcheryTargetsHISM"), Stage->GetArcheryTargetsHISM());
 		VerifyAuthoredComp(TEXT("ClutterHISM"), Stage->GetClutterHISM());
+		VerifyAuthoredComp(TEXT("PorchLanternsHISM"), Stage->GetPorchLanternsHISM());
+
+		TestNotNull(TEXT("SavePointLight component exists"), Stage->GetSavePointLight());
+		TestNotNull(TEXT("VolumetricCloud component exists"), Stage->GetVolumetricCloud());
+		TestEqual(TEXT("3 authored 3D SmokePlume meshes active"), Stage->GetSmokePlumeMeshCount(), 3);
+		TestEqual(TEXT("3 authored 3D FireFlames meshes active"), Stage->GetFireFlameMeshCount(), 3);
+		TestEqual(TEXT("3 authored 3D EmberCloud meshes active"), Stage->GetEmberCloudMeshCount(), 3);
+		TestEqual(TEXT("Legacy Niagara SmokePlume components suppressed"), Stage->GetSmokeComponentCount(), 0);
+		TestEqual(TEXT("Legacy Niagara Ember components suppressed"), Stage->GetEmberComponentCount(), 0);
 
 		for (int32 BurnIdx = 0; BurnIdx < 3; ++BurnIdx)
 		{
-			if (const UNiagaraComponent* SmokeComp = Stage->GetSmokePlumeComp(BurnIdx))
+			const UNiagaraComponent* SmokeComp = Stage->GetSmokePlumeComp(BurnIdx);
+			if (TestNotNull(FString::Printf(TEXT("SmokePlume_%d exists"), BurnIdx), SmokeComp))
 			{
 				TestEqual(FString::Printf(TEXT("SmokePlume_%d binds NS_Seles_SmokePlume"), BurnIdx), SmokeComp->GetAsset(), SmokeSystem);
+				TestFalse(FString::Printf(TEXT("SmokePlume_%d legacy Niagara suppressed"), BurnIdx), SmokeComp->IsVisible());
 			}
-			if (const UNiagaraComponent* EmberComp = Stage->GetEmberComp(BurnIdx))
+			const UNiagaraComponent* EmberComp = Stage->GetEmberComp(BurnIdx);
+			if (TestNotNull(FString::Printf(TEXT("Ember_%d exists"), BurnIdx), EmberComp))
 			{
 				TestEqual(FString::Printf(TEXT("Ember_%d binds NS_Seles_Embers"), BurnIdx), EmberComp->GetAsset(), EmberSystem);
+				TestFalse(FString::Printf(TEXT("Ember_%d legacy Niagara suppressed"), BurnIdx), EmberComp->IsVisible());
 			}
+			VerifyAuthoredComp(*FString::Printf(TEXT("SmokePlumeMesh_%d"), BurnIdx), Stage->GetSmokePlumeMeshComp(BurnIdx));
+			VerifyAuthoredComp(*FString::Printf(TEXT("FireFlameMesh_%d"), BurnIdx), Stage->GetFireFlameMeshComp(BurnIdx));
+			VerifyAuthoredComp(*FString::Printf(TEXT("EmberCloudMesh_%d"), BurnIdx), Stage->GetEmberCloudMeshComp(BurnIdx));
 		}
 
 		// Line-trace vertically down against spawned ASelesVillageStage to verify real walkable collision
@@ -1264,6 +1352,21 @@ void FSelesVillageContentAssetsSpec::Define()
 			50.0,
 			300.0,
 			Stage->GetWellComp());
+
+		// Save Point crystal pedestal at (-1050, +1350) hits SavePointComp, and adjacent approach hits terrain
+		const double SavePointGroundZ = FSelesVillageLayout::SampleTerrainHeightCm(-1050.0, 1350.0);
+		TraceDownAt(
+			TEXT("SavePointBeacon"),
+			FVector(-1050.0, 1350.0, SavePointGroundZ + 350.0),
+			SavePointGroundZ + 50.0,
+			SavePointGroundZ + 280.0,
+			Stage->GetSavePointComp());
+		TraceDownAt(
+			TEXT("SavePointGround"),
+			FVector(-1250.0, 1350.0, SavePointGroundZ + 300.0),
+			SavePointGroundZ - 15.0,
+			SavePointGroundZ + 15.0,
+			Stage->GetTerrainComp());
 	});
 }
 
