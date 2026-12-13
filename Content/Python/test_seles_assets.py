@@ -19,8 +19,6 @@ WORLD_MESH_SPECS: dict[str, tuple[int, int, int, tuple[str, ...]]] = {
     # name -> (min_tris, max_tris, expected_slots, expected_materials)
     "SM_Seles_Terrain": (40000, 95000, 1, ("M_Seles_TerrainMaster",)),
     "SM_Seles_CreekWater": (80, 6000, 1, ("M_Seles_Water",)),
-    "SM_Seles_PineTree": (200, 6000, 2, ("M_Seles_Wood", "M_Seles_FoliagePine")),
-    "SM_Seles_AutumnTree": (200, 8000, 2, ("M_Seles_Wood", "M_Seles_FoliageAutumn")),
     "SM_Seles_FenceSplitRail": (40, 2000, 1, ("M_Seles_Wood",)),
     "SM_Seles_FencePalisade": (60, 2500, 1, ("M_Seles_Wood",)),
     "SM_Seles_StoneWall": (40, 2500, 1, ("M_Seles_Stone",)),
@@ -75,9 +73,15 @@ HERO_MESH_SPECS: dict[str, tuple[int, int, float, float, str]] = {
     # name -> (min_tris, max_tris, min_height_m, max_height_m, expected_material)
     "SM_Seles_ManorHouse": (8000, 30000, 7.5, 11.5, "M_Seles_Manor"),
     "SM_Seles_CottageIntact": (6000, 22000, 4.8, 7.8, "M_Seles_CottageIntact"),
+    "SM_Seles_CottageShingled": (8000, 22000, 5.2, 7.6, "M_Seles_CottageShingled"),
     "SM_Seles_CottageBurned": (6000, 24000, 4.2, 7.5, "M_Seles_CottageBurned"),
     "SM_Seles_Well": (2500, 14000, 2.6, 4.2, "M_Seles_Well"),
     "SM_Seles_AncientTree": (6000, 26000, 9.5, 14.5, "M_Seles_AncientTree"),
+    "SM_Seles_PineTree": (4000, 16000, 8.8, 12.2, "M_Seles_PineTree"),
+    "SM_Seles_AutumnTree": (4000, 16000, 7.0, 10.0, "M_Seles_AutumnTree"),
+    "SM_Seles_CliffBoulder": (2000, 8000, 2.0, 3.6, "M_Seles_CliffBoulder"),
+    "SM_Seles_SavePoint": (3000, 10000, 2.0, 3.2, "M_Seles_SavePoint"),
+    "SM_Seles_TreasureChest": (2000, 8000, 0.7, 1.5, "M_Seles_TreasureChest"),
     "SM_Seles_Footbridge": (1500, 12000, 0.4, 2.2, "M_Seles_Footbridge"),
     "SM_Seles_TimberGate": (1500, 12000, 3.4, 5.6, "M_Seles_TimberGate"),
 }
@@ -85,9 +89,15 @@ HERO_MESH_SPECS: dict[str, tuple[int, int, float, float, str]] = {
 HERO_TEX_PREFIXES = (
     "T_Seles_Manor",
     "T_Seles_CottageIntact",
+    "T_Seles_CottageShingled",
     "T_Seles_CottageBurned",
     "T_Seles_Well",
     "T_Seles_AncientTree",
+    "T_Seles_PineTree",
+    "T_Seles_AutumnTree",
+    "T_Seles_CliffBoulder",
+    "T_Seles_SavePoint",
+    "T_Seles_TreasureChest",
     "T_Seles_Footbridge",
     "T_Seles_TimberGate",
 )

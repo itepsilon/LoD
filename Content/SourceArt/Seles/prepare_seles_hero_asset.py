@@ -91,6 +91,8 @@ def import_and_normalize_mesh(path: str, name: str) -> bpy.types.Object:
         mat_w = m.matrix_world.copy()
         m.parent = None
         m.matrix_world = mat_w
+        if m.data.users > 1:
+            m.data = m.data.copy()
         if m.data.uv_layers:
             m.data.uv_layers[0].name = "UVMap"
         _clear_custom_normals(m)
