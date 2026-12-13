@@ -97,15 +97,10 @@ void ASelesFieldGameMode::RestartPlayer(AController* NewPlayer)
 		return;
 	}
 
-	Super::RestartPlayer(NewPlayer);
-
-	if (!NewPlayer->GetPawn())
-	{
-		const FTransform SpawnTransform(
-			FRotator(0.0, FSelesVillageLayout::GetVillageSpawnYaw(), 0.0),
-			FSelesVillageLayout::GetVillageSpawnLocation());
-		RestartPlayerAtTransform(NewPlayer, SpawnTransform);
-	}
+	const FTransform SpawnTransform(
+		FRotator(0.0, FSelesVillageLayout::GetVillageSpawnYaw(), 0.0),
+		FSelesVillageLayout::GetVillageSpawnLocation());
+	RestartPlayerAtTransform(NewPlayer, SpawnTransform);
 
 	PositionHeroAtVillageSpawn(NewPlayer);
 }
