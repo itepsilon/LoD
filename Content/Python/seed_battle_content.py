@@ -9,6 +9,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.append(SCRIPT_DIR)
 
+import seed_seles_village
 import synth_battle_arena
 import synth_battle_audio
 import synth_battle_skeletal
@@ -1942,6 +1943,7 @@ def main() -> None:
 
     seed_arena_map()
     seed_field_map()
+    seed_seles_village.seed_all()
     unreal.log_warning("SEED OK")
 
 
