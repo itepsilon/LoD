@@ -1,11 +1,14 @@
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/VolumetricCloudComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/GameInstance.h"
@@ -430,26 +433,58 @@ void FSelesVillageStageSpec::Define()
 		Stage->BuildFromLayout(Layout);
 		Stage->BuildFromLayout(Layout);
 
-		TestEqual(TEXT("3 intact cottages populated"), Stage->GetIntactCottageCount(), 3);
+		TestEqual(TEXT("3 total intact cottages populated"), Stage->GetIntactCottageCount(), 3);
+		TestEqual(TEXT("1 thatched intact cottage populated"), Stage->GetIntactCottagesHISM() ? Stage->GetIntactCottagesHISM()->GetInstanceCount() : -1, 1);
+		TestEqual(TEXT("2 shingled intact cottages populated"), Stage->GetShingledCottagesHISM() ? Stage->GetShingledCottagesHISM()->GetInstanceCount() : -1, 2);
 		TestEqual(TEXT("3 burned cottages populated"), Stage->GetBurnedCottageCount(), 3);
 		TestEqual(TEXT("2 timber gates populated"), Stage->GetTimberGatesHISM() ? Stage->GetTimberGatesHISM()->GetInstanceCount() : -1, 2);
 		TestEqual(TEXT("12 gravestones populated"), Stage->GetGravestonesHISM() ? Stage->GetGravestonesHISM()->GetInstanceCount() : -1, 12);
 		TestEqual(TEXT("4 gate post blockers active"), Stage->GetGatePostColliderCount(), 4);
+		TestEqual(TEXT("Tree trunk blockers match layout"), Stage->GetTreeTrunkColliderCount(), Layout.TreeTrunkBlockers.Num());
+		TestTrue(TEXT("Tree trunk blockers active (>= 6)"), Stage->GetTreeTrunkColliderCount() >= 6);
 		TestEqual(TEXT("3 fire lights active"), Stage->GetFireLightCount(), 3);
-		TestEqual(TEXT("3 smoke Niagara components active"), Stage->GetSmokeComponentCount(), 3);
-		TestEqual(TEXT("3 ember Niagara components active"), Stage->GetEmberComponentCount(), 3);
+		TestEqual(TEXT("3 lantern lights active"), Stage->GetLanternLightCount(), 3);
+		TestEqual(TEXT("3 smoke plume 3D meshes active"), Stage->GetSmokePlumeMeshCount(), 3);
+		TestEqual(TEXT("3 fire flame 3D meshes active"), Stage->GetFireFlameMeshCount(), 3);
+		TestEqual(TEXT("3 ember cloud 3D meshes active"), Stage->GetEmberCloudMeshCount(), 3);
+		const bool bHasAuthoredSmokeMesh = FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_SmokePlume"));
+		const bool bHasAuthoredEmberMesh = FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_EmberCloud"));
+		TestEqual(TEXT("Legacy smoke Niagara components suppressed iff 3D smoke mesh exists"), Stage->GetSmokeComponentCount(), bHasAuthoredSmokeMesh ? 0 : 3);
+		TestEqual(TEXT("Legacy ember Niagara components suppressed iff 3D ember mesh exists"), Stage->GetEmberComponentCount(), bHasAuthoredEmberMesh ? 0 : 3);
 		TestEqual(TEXT("Pine tree instances match layout"), Stage->GetPineTreesHISM() ? Stage->GetPineTreesHISM()->GetInstanceCount() : -1, Layout.PineTrees.Num());
 		TestEqual(TEXT("Autumn tree instances match layout"), Stage->GetAutumnTreesHISM() ? Stage->GetAutumnTreesHISM()->GetInstanceCount() : -1, Layout.AutumnTrees.Num());
+		TestEqual(TEXT("Cliff boulder instances match layout"), Stage->GetCliffBouldersHISM() ? Stage->GetCliffBouldersHISM()->GetInstanceCount() : -1, Layout.CliffBoulders.Num());
+		TestTrue(TEXT("Cliff boulders populated (>= 35)"), (Stage->GetCliffBouldersHISM() ? Stage->GetCliffBouldersHISM()->GetInstanceCount() : 0) >= 35);
+		TestEqual(TEXT("Grass tuft instances match layout"), Stage->GetGrassTuftsHISM() ? Stage->GetGrassTuftsHISM()->GetInstanceCount() : -1, Layout.GrassTufts.Num());
+		TestTrue(TEXT("Grass tufts populated (>= 200)"), (Stage->GetGrassTuftsHISM() ? Stage->GetGrassTuftsHISM()->GetInstanceCount() : 0) >= 200);
+		TestEqual(TEXT("Fern bush instances match layout"), Stage->GetFernBushesHISM() ? Stage->GetFernBushesHISM()->GetInstanceCount() : -1, Layout.FernBushes.Num());
+		TestTrue(TEXT("Fern bushes populated (>= 70)"), (Stage->GetFernBushesHISM() ? Stage->GetFernBushesHISM()->GetInstanceCount() : 0) >= 70);
+		TestEqual(TEXT("Charred debris instances match layout"), Stage->GetCharredDebrisHISM() ? Stage->GetCharredDebrisHISM()->GetInstanceCount() : -1, Layout.CharredDebris.Num());
 		TestEqual(TEXT("Split-rail fence instances match layout"), Stage->GetSplitRailFencesHISM() ? Stage->GetSplitRailFencesHISM()->GetInstanceCount() : -1, Layout.SplitRailFences.Num());
 		TestEqual(TEXT("Palisade fence instances match layout"), Stage->GetPalisadeFencesHISM() ? Stage->GetPalisadeFencesHISM()->GetInstanceCount() : -1, Layout.PalisadeFences.Num());
 		TestEqual(TEXT("Stone wall instances match layout"), Stage->GetStoneWallsHISM() ? Stage->GetStoneWallsHISM()->GetInstanceCount() : -1, Layout.StoneWalls.Num());
 		TestEqual(TEXT("Training dummy instances match layout"), Stage->GetTrainingPropsHISM() ? Stage->GetTrainingPropsHISM()->GetInstanceCount() : -1, Layout.TrainingProps.Num());
+		TestEqual(TEXT("Archery target instances match layout"), Stage->GetArcheryTargetsHISM() ? Stage->GetArcheryTargetsHISM()->GetInstanceCount() : -1, Layout.ArcheryTargets.Num());
 		TestEqual(TEXT("Clutter instances match layout"), Stage->GetClutterHISM() ? Stage->GetClutterHISM()->GetInstanceCount() : -1, Layout.ClutterProps.Num());
+		TestEqual(TEXT("Porch lantern instances match layout"), Stage->GetPorchLanternsHISM() ? Stage->GetPorchLanternsHISM()->GetInstanceCount() : -1, Layout.PorchLanterns.Num());
 
+		const bool bAllPrimaryAuthoredMeshesExist =
+			FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_Terrain"))
+			&& FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_ManorHouse"))
+			&& FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_Well"))
+			&& FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_AncientTree"))
+			&& FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_Footbridge"))
+			&& FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_CottageIntact"))
+			&& FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_CottageShingled"))
+			&& FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_CottageBurned"))
+			&& FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_TimberGate"))
+			&& FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_CliffBoulder"))
+			&& FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_SavePoint"))
+			&& FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_TreasureChest"));
 		TestEqual(
-			TEXT("Authored mesh flag matches terrain package presence"),
+			TEXT("Authored mesh flag matches all 12 primary/hero package presences"),
 			Stage->IsUsingAuthoredMeshes(),
-			FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_Terrain")));
+			bAllPrimaryAuthoredMeshesExist);
 
 		auto VerifyHeroStaticMesh = [this](const TCHAR* Label, const UStaticMeshComponent* Comp)
 		{
@@ -465,6 +500,11 @@ void FSelesVillageStageSpec::Define()
 		VerifyHeroStaticMesh(TEXT("WellComp"), Stage->GetWellComp());
 		VerifyHeroStaticMesh(TEXT("AncientTreeComp"), Stage->GetAncientTreeComp());
 		VerifyHeroStaticMesh(TEXT("FootbridgeComp"), Stage->GetFootbridgeComp());
+		VerifyHeroStaticMesh(TEXT("SavePointComp"), Stage->GetSavePointComp());
+		VerifyHeroStaticMesh(TEXT("TreasureChestComp"), Stage->GetTreasureChestComp());
+		VerifyHeroStaticMesh(TEXT("StardustGlintComp"), Stage->GetStardustGlintComp());
+		VerifyHeroStaticMesh(TEXT("WeaponRackComp"), Stage->GetWeaponRackComp());
+		VerifyHeroStaticMesh(TEXT("LogPileComp"), Stage->GetLogPileComp());
 
 		auto VerifyBlockingCollision = [this](const TCHAR* Label, const UPrimitiveComponent* Comp)
 		{
@@ -483,13 +523,21 @@ void FSelesVillageStageSpec::Define()
 		VerifyBlockingCollision(TEXT("ManorComp"), Stage->GetManorComp());
 		VerifyBlockingCollision(TEXT("WellComp"), Stage->GetWellComp());
 		VerifyBlockingCollision(TEXT("AncientTreeComp"), Stage->GetAncientTreeComp());
+		VerifyBlockingCollision(TEXT("SavePointComp"), Stage->GetSavePointComp());
+		VerifyBlockingCollision(TEXT("TreasureChestComp"), Stage->GetTreasureChestComp());
+		VerifyBlockingCollision(TEXT("WeaponRackComp"), Stage->GetWeaponRackComp());
+		VerifyBlockingCollision(TEXT("LogPileComp"), Stage->GetLogPileComp());
 		VerifyBlockingCollision(TEXT("IntactCottagesHISM"), Stage->GetIntactCottagesHISM());
+		VerifyBlockingCollision(TEXT("ShingledCottagesHISM"), Stage->GetShingledCottagesHISM());
 		VerifyBlockingCollision(TEXT("BurnedCottagesHISM"), Stage->GetBurnedCottagesHISM());
+		VerifyBlockingCollision(TEXT("CliffBouldersHISM"), Stage->GetCliffBouldersHISM());
+		VerifyBlockingCollision(TEXT("CharredDebrisHISM"), Stage->GetCharredDebrisHISM());
 		VerifyBlockingCollision(TEXT("SplitRailFencesHISM"), Stage->GetSplitRailFencesHISM());
 		VerifyBlockingCollision(TEXT("PalisadeFencesHISM"), Stage->GetPalisadeFencesHISM());
 		VerifyBlockingCollision(TEXT("StoneWallsHISM"), Stage->GetStoneWallsHISM());
 		VerifyBlockingCollision(TEXT("GravestonesHISM"), Stage->GetGravestonesHISM());
 		VerifyBlockingCollision(TEXT("TrainingPropsHISM"), Stage->GetTrainingPropsHISM());
+		VerifyBlockingCollision(TEXT("ArcheryTargetsHISM"), Stage->GetArcheryTargetsHISM());
 		VerifyBlockingCollision(TEXT("ClutterHISM"), Stage->GetClutterHISM());
 
 		for (int32 PostIdx = 0; PostIdx < 4; ++PostIdx)
@@ -508,6 +556,19 @@ void FSelesVillageStageSpec::Define()
 			}
 		}
 
+		for (int32 TrunkIdx = 0; TrunkIdx < Layout.TreeTrunkBlockers.Num(); ++TrunkIdx)
+		{
+			const UCapsuleComponent* TrunkCap = Stage->GetTreeTrunkCollider(TrunkIdx);
+			VerifyBlockingCollision(*FString::Printf(TEXT("TreeTrunkCollider_%d"), TrunkIdx), TrunkCap);
+			if (TrunkCap)
+			{
+				const FSelesTrunkColliderSpec& Spec = Layout.TreeTrunkBlockers[TrunkIdx];
+				TestNearlyEqual(FString::Printf(TEXT("TreeTrunkCollider_%d radius"), TrunkIdx), TrunkCap->GetUnscaledCapsuleRadius(), Spec.Radius, 0.05f);
+				TestNearlyEqual(FString::Printf(TEXT("TreeTrunkCollider_%d half-height"), TrunkIdx), TrunkCap->GetUnscaledCapsuleHalfHeight(), Spec.HalfHeight, 0.05f);
+				TestTrue(FString::Printf(TEXT("TreeTrunkCollider_%d location"), TrunkIdx), TrunkCap->GetRelativeLocation().Equals(Spec.Location, 0.1));
+			}
+		}
+
 		auto VerifyNoCollision = [this](const TCHAR* Label, const UPrimitiveComponent* Comp)
 		{
 			if (TestNotNull(Label, Comp))
@@ -517,28 +578,85 @@ void FSelesVillageStageSpec::Define()
 		};
 		VerifyNoCollision(TEXT("TimberGatesHISM"), Stage->GetTimberGatesHISM());
 		VerifyNoCollision(TEXT("WaterComp"), Stage->GetWaterComp());
+		VerifyNoCollision(TEXT("StardustGlintComp"), Stage->GetStardustGlintComp());
 		VerifyNoCollision(TEXT("PineTreesHISM"), Stage->GetPineTreesHISM());
 		VerifyNoCollision(TEXT("AutumnTreesHISM"), Stage->GetAutumnTreesHISM());
+		VerifyNoCollision(TEXT("GrassTuftsHISM"), Stage->GetGrassTuftsHISM());
+		VerifyNoCollision(TEXT("FernBushesHISM"), Stage->GetFernBushesHISM());
+		VerifyNoCollision(TEXT("PorchLanternsHISM"), Stage->GetPorchLanternsHISM());
+
+		if (const UVolumetricCloudComponent* Cloud = Stage->GetVolumetricCloud(); TestNotNull(TEXT("VolumetricCloud present"), Cloud))
+		{
+			TestNotNull(TEXT("VolumetricCloud has material assigned"), Cloud->GetMaterial());
+			TestNearlyEqual(TEXT("VolumetricCloud bottom altitude 4.5 km"), Cloud->LayerBottomAltitude, 4.5f, 0.05f);
+			TestNearlyEqual(TEXT("VolumetricCloud layer height 5.5 km"), Cloud->LayerHeight, 5.5f, 0.05f);
+		}
 
 		if (const UDirectionalLightComponent* Sun = Stage->GetSunLight(); TestNotNull(TEXT("SunLight present"), Sun))
 		{
-			TestNearlyEqual(TEXT("Dusk SunLight pitch -18"), Sun->GetRelativeRotation().Pitch, -18.0, 0.1);
-			TestNearlyEqual(TEXT("Dusk SunLight yaw -55"), Sun->GetRelativeRotation().Yaw, -55.0, 0.1);
-			TestNearlyEqual(TEXT("Dusk SunLight intensity 6.5"), Sun->Intensity, 6.5f, 0.05f);
-			TestTrue(TEXT("Dusk SunLight color warm golden-orange"), Sun->GetLightColor().Equals(FLinearColor(1.0f, 0.58f, 0.30f), 0.02f));
+			TestNearlyEqual(TEXT("Dusk SunLight pitch -14.5"), Sun->GetRelativeRotation().Pitch, -14.5, 0.1);
+			TestNearlyEqual(TEXT("Dusk SunLight yaw -52.0"), Sun->GetRelativeRotation().Yaw, -52.0, 0.1);
+			TestNearlyEqual(TEXT("Dusk SunLight intensity 8.2"), Sun->Intensity, 8.2f, 0.05f);
+			TestTrue(TEXT("Dusk SunLight color golden sunset"), Sun->GetLightColor().Equals(FLinearColor(1.0f, 0.56f, 0.24f), 0.02f));
+			TestTrue(TEXT("Dusk SunLight light shaft occlusion enabled"), static_cast<bool>(Sun->bEnableLightShaftOcclusion));
+			TestTrue(TEXT("Dusk SunLight light shaft bloom enabled"), static_cast<bool>(Sun->bEnableLightShaftBloom));
+			TestNearlyEqual(TEXT("Dusk SunLight bloom scale 0.35"), Sun->BloomScale, 0.35f, 0.02f);
+			TestNearlyEqual(TEXT("Dusk SunLight bloom threshold 0.8"), Sun->BloomThreshold, 0.8f, 0.02f);
+		}
+
+		if (const USkyLightComponent* Sky = Stage->GetSkyLight(); TestNotNull(TEXT("SkyLight present"), Sky))
+		{
+			TestNearlyEqual(TEXT("SkyLight intensity 1.15"), Sky->Intensity, 1.15f, 0.02f);
+			TestTrue(TEXT("SkyLight real-time capture enabled"), Sky->bRealTimeCapture);
 		}
 
 		if (const UExponentialHeightFogComponent* Fog = Stage->GetHeightFog(); TestNotNull(TEXT("HeightFog present"), Fog))
 		{
-			TestNearlyEqual(TEXT("Dusk fog density 0.012"), Fog->FogDensity, 0.012f, 0.001f);
-			TestNearlyEqual(TEXT("Dusk fog start distance 900"), Fog->StartDistance, 900.0f, 1.0f);
-			TestTrue(TEXT("Dusk fog inscattering warm amber"), Fog->FogInscatteringLuminance.Equals(FLinearColor(0.52f, 0.34f, 0.22f), 0.02f));
+			TestNearlyEqual(TEXT("Dusk fog density 0.015"), Fog->FogDensity, 0.015f, 0.001f);
+			TestNearlyEqual(TEXT("Dusk fog height falloff 0.18"), Fog->FogHeightFalloff, 0.18f, 0.01f);
+			TestNearlyEqual(TEXT("Dusk fog start distance 650"), Fog->StartDistance, 650.0f, 1.0f);
+			TestTrue(TEXT("Dusk fog inscattering warm amber"), Fog->FogInscatteringLuminance.Equals(FLinearColor(0.58f, 0.34f, 0.18f), 0.02f));
+			TestTrue(TEXT("Volumetric fog enabled"), Fog->bEnableVolumetricFog);
+			TestNearlyEqual(TEXT("Volumetric fog scattering distribution 0.65"), Fog->VolumetricFogScatteringDistribution, 0.65f, 0.02f);
+			TestNearlyEqual(TEXT("Volumetric fog extinction scale 0.95"), Fog->VolumetricFogExtinctionScale, 0.95f, 0.02f);
 		}
 
 		if (const UPostProcessComponent* PP = Stage->GetPostProcess(); TestNotNull(TEXT("PostProcess present"), PP))
 		{
 			TestTrue(TEXT("PostProcess is unbound"), static_cast<bool>(PP->bUnbound));
+			TestTrue(TEXT("PostProcess overrides FilmSlope"), static_cast<bool>(PP->Settings.bOverride_FilmSlope));
+			TestNearlyEqual(TEXT("PostProcess FilmSlope 0.90"), PP->Settings.FilmSlope, 0.90f, 0.01f);
+			TestTrue(TEXT("PostProcess overrides FilmToe"), static_cast<bool>(PP->Settings.bOverride_FilmToe));
+			TestNearlyEqual(TEXT("PostProcess FilmToe 0.58"), PP->Settings.FilmToe, 0.58f, 0.01f);
+			TestTrue(TEXT("PostProcess overrides ColorGain"), static_cast<bool>(PP->Settings.bOverride_ColorGain));
+			TestTrue(TEXT("PostProcess ColorGain warm highlight"), PP->Settings.ColorGain.Equals(FVector4(1.04, 0.98, 0.93, 1.0), 0.01));
+			TestTrue(TEXT("PostProcess overrides ColorGamma"), static_cast<bool>(PP->Settings.bOverride_ColorGamma));
+			TestTrue(TEXT("PostProcess ColorGamma cool shadow"), PP->Settings.ColorGamma.Equals(FVector4(0.98, 0.97, 1.02, 1.0), 0.01));
+			TestTrue(TEXT("PostProcess overrides VignetteIntensity"), static_cast<bool>(PP->Settings.bOverride_VignetteIntensity));
+			TestNearlyEqual(TEXT("PostProcess VignetteIntensity 0.28"), PP->Settings.VignetteIntensity, 0.28f, 0.01f);
 			TestTrue(TEXT("PostProcess overrides BloomIntensity"), static_cast<bool>(PP->Settings.bOverride_BloomIntensity));
+			TestNearlyEqual(TEXT("PostProcess BloomIntensity 0.85"), PP->Settings.BloomIntensity, 0.85f, 0.01f);
+			TestTrue(TEXT("PostProcess overrides BloomThreshold"), static_cast<bool>(PP->Settings.bOverride_BloomThreshold));
+			TestNearlyEqual(TEXT("PostProcess BloomThreshold 1.2"), PP->Settings.BloomThreshold, 1.2f, 0.01f);
+		}
+
+		for (int32 LanternIdx = 0; LanternIdx < 3; ++LanternIdx)
+		{
+			const UPointLightComponent* Lantern = Stage->GetLanternLight(LanternIdx);
+			if (TestNotNull(FString::Printf(TEXT("LanternLight_%d exists"), LanternIdx), Lantern))
+			{
+				TestTrue(FString::Printf(TEXT("LanternLight_%d visible"), LanternIdx), Lantern->IsVisible());
+				TestFalse(FString::Printf(TEXT("LanternLight_%d does not cast shadows"), LanternIdx), static_cast<bool>(Lantern->CastShadows));
+				TestTrue(FString::Printf(TEXT("LanternLight_%d warm amber color"), LanternIdx), Lantern->GetLightColor().Equals(FLinearColor(1.0f, 0.68f, 0.32f), 0.02f));
+				TestNearlyEqual(FString::Printf(TEXT("LanternLight_%d intensity 1200"), LanternIdx), Lantern->Intensity, 1200.0f, 1.0f);
+				TestNearlyEqual(FString::Printf(TEXT("LanternLight_%d attenuation 520"), LanternIdx), Lantern->AttenuationRadius, 520.0f, 1.0f);
+				if (Layout.LanternLightLocations.IsValidIndex(LanternIdx))
+				{
+					TestTrue(
+						FString::Printf(TEXT("LanternLight_%d matches location"), LanternIdx),
+						Lantern->GetRelativeLocation().Equals(Layout.LanternLightLocations[LanternIdx], 0.1));
+				}
+			}
 		}
 
 		float BeforeIntensities[3] = { 0.0f, 0.0f, 0.0f };
@@ -549,6 +667,8 @@ void FSelesVillageStageSpec::Define()
 			if (TestNotNull(FString::Printf(TEXT("FireLight_%d exists"), FireIdx), Fire))
 			{
 				TestTrue(FString::Printf(TEXT("FireLight_%d visible"), FireIdx), Fire->IsVisible());
+				TestTrue(FString::Printf(TEXT("FireLight_%d casts dynamic shadows"), FireIdx), static_cast<bool>(Fire->CastShadows));
+				TestTrue(FString::Printf(TEXT("FireLight_%d warm orange color"), FireIdx), Fire->GetLightColor().Equals(FLinearColor(1.0f, 0.42f, 0.10f), 0.02f));
 				TestTrue(
 					FString::Printf(TEXT("FireLight_%d matches burn site location"), FireIdx),
 					Fire->GetRelativeLocation().Equals(BurnSpec.FireLightLocation, 0.1));
@@ -559,7 +679,7 @@ void FSelesVillageStageSpec::Define()
 			const UNiagaraComponent* Smoke = Stage->GetSmokePlumeComp(FireIdx);
 			if (TestNotNull(FString::Printf(TEXT("SmokePlume_%d exists"), FireIdx), Smoke))
 			{
-				TestTrue(FString::Printf(TEXT("SmokePlume_%d visible"), FireIdx), Smoke->IsVisible());
+				TestEqual(FString::Printf(TEXT("SmokePlume_%d Niagara visibility"), FireIdx), Smoke->IsVisible(), !bHasAuthoredSmokeMesh);
 				TestTrue(
 					FString::Printf(TEXT("SmokePlume_%d matches smoke location"), FireIdx),
 					Smoke->GetRelativeLocation().Equals(BurnSpec.SmokeLocation, 0.1));
@@ -567,11 +687,49 @@ void FSelesVillageStageSpec::Define()
 			const UNiagaraComponent* Ember = Stage->GetEmberComp(FireIdx);
 			if (TestNotNull(FString::Printf(TEXT("Ember_%d exists"), FireIdx), Ember))
 			{
-				TestTrue(FString::Printf(TEXT("Ember_%d visible"), FireIdx), Ember->IsVisible());
+				TestEqual(FString::Printf(TEXT("Ember_%d Niagara visibility"), FireIdx), Ember->IsVisible(), !bHasAuthoredEmberMesh);
 				TestTrue(
 					FString::Printf(TEXT("Ember_%d matches fire location"), FireIdx),
 					Ember->GetRelativeLocation().Equals(BurnSpec.FireLightLocation, 0.1));
 			}
+
+			auto VerifyBurnMesh = [&](const TCHAR* MeshLabel, const UStaticMeshComponent* MeshComp)
+			{
+				if (TestNotNull(FString::Printf(TEXT("%s_%d exists"), MeshLabel, FireIdx), MeshComp))
+				{
+					TestTrue(FString::Printf(TEXT("%s_%d visible"), MeshLabel, FireIdx), MeshComp->IsVisible());
+					TestNotNull(FString::Printf(TEXT("%s_%d has mesh"), MeshLabel, FireIdx), MeshComp->GetStaticMesh().Get());
+					TestEqual(FString::Printf(TEXT("%s_%d NoCollision"), MeshLabel, FireIdx), MeshComp->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
+					TestFalse(FString::Printf(TEXT("%s_%d no shadow"), MeshLabel, FireIdx), static_cast<bool>(MeshComp->CastShadow));
+				}
+			};
+			VerifyBurnMesh(TEXT("SmokePlumeMesh"), Stage->GetSmokePlumeMeshComp(FireIdx));
+			VerifyBurnMesh(TEXT("FireFlameMesh"), Stage->GetFireFlameMeshComp(FireIdx));
+			VerifyBurnMesh(TEXT("EmberCloudMesh"), Stage->GetEmberCloudMeshComp(FireIdx));
+		}
+
+		double SavePointBeforeZ = 0.0;
+		double SavePointBeforeYaw = 0.0;
+		float SavePointBeforeLightIntensity = 0.0f;
+		double StardustBeforeYaw = 0.0;
+		FVector StardustBeforeScale = FVector::OneVector;
+
+		if (const UStaticMeshComponent* SavePoint = Stage->GetSavePointComp())
+		{
+			SavePointBeforeZ = SavePoint->GetRelativeLocation().Z;
+			SavePointBeforeYaw = FRotator::NormalizeAxis(SavePoint->GetRelativeRotation().Yaw);
+		}
+		if (const UPointLightComponent* SaveLight = Stage->GetSavePointLight(); TestNotNull(TEXT("SavePointLight exists"), SaveLight))
+		{
+			TestTrue(TEXT("SavePointLight visible"), SaveLight->IsVisible());
+			TestTrue(TEXT("SavePointLight cyan color"), SaveLight->GetLightColor().Equals(FLinearColor(0.22f, 0.72f, 1.0f), 0.02f));
+			TestTrue(TEXT("SavePointLight intensity > 0"), SaveLight->Intensity > 0.0f);
+			SavePointBeforeLightIntensity = SaveLight->Intensity;
+		}
+		if (const UStaticMeshComponent* Stardust = Stage->GetStardustGlintComp())
+		{
+			StardustBeforeYaw = FRotator::NormalizeAxis(Stardust->GetRelativeRotation().Yaw);
+			StardustBeforeScale = Stardust->GetRelativeScale3D();
 		}
 
 		TestWorld.Tick(0.25f);
@@ -588,6 +746,35 @@ void FSelesVillageStageSpec::Define()
 					FMath::IsNearlyEqual(Fire->Intensity, BeforeIntensities[FireIdx], 1.0f));
 			}
 		}
+
+		if (const UStaticMeshComponent* SavePoint = Stage->GetSavePointComp())
+		{
+			const double AfterZ = SavePoint->GetRelativeLocation().Z;
+			const double AfterYaw = FRotator::NormalizeAxis(SavePoint->GetRelativeRotation().Yaw);
+			TestFalse(TEXT("SavePoint Z bobs after 0.25s tick"), FMath::IsNearlyEqual(AfterZ, SavePointBeforeZ, 0.2));
+			TestTrue(TEXT("SavePoint bob amplitude bounded within +/- 6 cm"), FMath::Abs(AfterZ - SavePointBeforeZ) <= 6.1);
+			TestFalse(TEXT("SavePoint rotates in yaw after 0.25s tick"), FMath::IsNearlyEqual(AfterYaw, SavePointBeforeYaw, 0.5));
+		}
+		if (const UPointLightComponent* SaveLight = Stage->GetSavePointLight())
+		{
+			TestFalse(TEXT("SavePointLight intensity pulses after 0.25s tick"), FMath::IsNearlyEqual(SaveLight->Intensity, SavePointBeforeLightIntensity, 1.0f));
+		}
+		if (const UStaticMeshComponent* Stardust = Stage->GetStardustGlintComp())
+		{
+			const double AfterYaw = FRotator::NormalizeAxis(Stardust->GetRelativeRotation().Yaw);
+			TestFalse(TEXT("Stardust yaw rotates after 0.25s tick"), FMath::IsNearlyEqual(AfterYaw, StardustBeforeYaw, 0.5));
+			TestFalse(TEXT("Stardust scale pulses after 0.25s tick"), Stardust->GetRelativeScale3D().Equals(StardustBeforeScale, 0.01));
+		}
+
+		// Verify full idempotency after post-tick rebuild
+		Stage->BuildFromLayout(Layout);
+		TestEqual(TEXT("Idempotent rebuild preserves 3 total intact cottages"), Stage->GetIntactCottageCount(), 3);
+		TestEqual(TEXT("Idempotent rebuild preserves 3 burned cottages"), Stage->GetBurnedCottageCount(), 3);
+		TestEqual(TEXT("Idempotent rebuild preserves tree trunk collider count"), Stage->GetTreeTrunkColliderCount(), Layout.TreeTrunkBlockers.Num());
+		TestEqual(TEXT("Idempotent rebuild preserves 3 lantern lights"), Stage->GetLanternLightCount(), 3);
+		TestEqual(TEXT("Idempotent rebuild preserves 3 smoke plume meshes"), Stage->GetSmokePlumeMeshCount(), 3);
+		TestEqual(TEXT("Idempotent rebuild preserves 3 fire flame meshes"), Stage->GetFireFlameMeshCount(), 3);
+		TestEqual(TEXT("Idempotent rebuild preserves 3 ember cloud meshes"), Stage->GetEmberCloudMeshCount(), 3);
 	});
 }
 
@@ -713,7 +900,8 @@ void FSelesVillageHeroExplorationSpec::Define()
 		TestTrue(TEXT("Dart stays at NW Graveyard plateau"), Hero->GetActorLocation().Equals(GraveyardSpot, 1.0));
 		TestEqual(TEXT("NW Graveyard ThreatVisualTier stays Safe"), Hero->GetThreatVisualTier(), EFieldThreatTier::Safe);
 
-		// Out-of-bounds recovery (Z = -400) cleanly teleports back to Seles spawn and stops velocity
+		// Out-of-bounds recovery (Z = -400) cleanly teleports back to Seles spawn, stops velocity, and resets control pitch to -12
+		PC->SetControlRotation(FRotator(5.0, 25.0, 0.0));
 		if (UCharacterMovementComponent* MoveComp = Hero->GetCharacterMovement())
 		{
 			MoveComp->Velocity = FVector(180.0, -220.0, -760.0);
@@ -727,6 +915,16 @@ void FSelesVillageHeroExplorationSpec::Define()
 		TestNearlyEqual(
 			TEXT("Recovered Hero faces NW"),
 			static_cast<float>(FRotator::NormalizeAxis(Hero->GetActorRotation().Yaw)),
+			ExpectedYaw,
+			0.5f);
+		TestNearlyEqual(
+			TEXT("OOB recovered ControlRotation pitch reset to -12"),
+			static_cast<float>(FRotator::NormalizeAxis(PC->GetControlRotation().Pitch)),
+			-12.0f,
+			0.5f);
+		TestNearlyEqual(
+			TEXT("OOB recovered ControlRotation yaw reset to NW"),
+			static_cast<float>(FRotator::NormalizeAxis(PC->GetControlRotation().Yaw)),
 			ExpectedYaw,
 			0.5f);
 		if (const UCharacterMovementComponent* MoveComp = Hero->GetCharacterMovement())

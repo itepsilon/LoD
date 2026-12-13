@@ -1,5 +1,6 @@
 #include "Field/SelesVillageStage.h"
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -10,6 +11,7 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/VolumetricCloudComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Field/FieldVisualHelpers.h"
@@ -23,7 +25,15 @@ namespace
 {
 	constexpr int32 InitialBurnSitePoolSize = 3;
 	constexpr int32 InitialGatePostPoolSize = 4;
+	constexpr int32 InitialLanternLightPoolSize = 3;
 	constexpr float SelesFireAttenuationRadius = 1250.0f;
+	constexpr float SelesLanternIntensity = 1200.0f;
+	constexpr float SelesLanternAttenuationRadius = 520.0f;
+	constexpr float SelesSavePointAttenuationRadius = 600.0f;
+
+	const FLinearColor SelesFireLightColor(1.0f, 0.42f, 0.10f);
+	const FLinearColor SelesLanternLightColor(1.0f, 0.68f, 0.32f);
+	const FLinearColor SelesSavePointLightColor(0.22f, 0.72f, 1.0f);
 
 	void EnableStaticBlockingCollision(UPrimitiveComponent* Comp)
 	{
@@ -62,18 +72,53 @@ namespace
 		EnableStaticBlockingCollision(Box);
 	}
 
-	void ConfigureFireLightSubobject(UPointLightComponent* Light)
+	void ConfigureCapsuleSubobject(UCapsuleComponent* Capsule)
+	{
+		if (!Capsule)
+		{
+			return;
+		}
+		Capsule->SetCapsuleSize(42.0f, 220.0f, false);
+		EnableStaticBlockingCollision(Capsule);
+	}
+
+	void ConfigurePointLightSubobject(
+		UPointLightComponent* Light,
+		const FLinearColor& LightColor,
+		float AttenuationRadius,
+		bool bCastShadows)
 	{
 		if (!Light)
 		{
 			return;
 		}
 		Light->SetMobility(EComponentMobility::Movable);
-		Light->SetCastShadows(false);
-		Light->SetAttenuationRadius(SelesFireAttenuationRadius);
-		Light->SetLightColor(FLinearColor(1.0f, 0.42f, 0.10f));
+		Light->SetCastShadows(bCastShadows);
+		Light->SetAttenuationRadius(AttenuationRadius);
+		Light->SetLightColor(LightColor);
 		Light->SetIntensity(0.0f);
 		Light->SetVisibility(false);
+	}
+
+	void ConfigureFireLightSubobject(UPointLightComponent* Light)
+	{
+		ConfigurePointLightSubobject(Light, SelesFireLightColor, SelesFireAttenuationRadius, true);
+	}
+
+	void ConfigureLanternLightSubobject(UPointLightComponent* Light)
+	{
+		ConfigurePointLightSubobject(Light, SelesLanternLightColor, SelesLanternAttenuationRadius, false);
+	}
+
+	void ConfigureBurnVfxMeshSubobject(UStaticMeshComponent* Comp)
+	{
+		if (!Comp)
+		{
+			return;
+		}
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetCastShadow(false);
+		Comp->SetVisibility(false);
 	}
 
 	void ConfigureNiagaraSubobject(UNiagaraComponent* Comp)
@@ -95,6 +140,11 @@ namespace
 		return 4600.0f
 			+ 1200.0f * static_cast<float>(FMath::Sin(TimeSeconds * 7.3 + Phase))
 			+ 650.0f * static_cast<float>(FMath::Sin(TimeSeconds * 17.1 + Phase * 1.9));
+	}
+
+	float EvaluateSavePointLightIntensity(double TimeSeconds)
+	{
+		return 1600.0f + 500.0f * static_cast<float>(FMath::Sin(TimeSeconds * 2.4));
 	}
 
 	// Never overwrites authored PBR material slots when the real SM_Seles_* asset is loaded.
@@ -166,7 +216,8 @@ namespace
 		const FVector& RelativeLocation,
 		UNiagaraSystem* System,
 		bool bCanRender,
-		bool bActive)
+		bool bActive,
+		bool bSuppressVisual)
 	{
 		if (!Comp)
 		{
@@ -190,14 +241,19 @@ namespace
 			{
 				Comp->SetAsset(System);
 			}
+			const bool bVisible = !bSuppressVisual;
 			if (!Comp->IsRegistered())
 			{
-				Comp->SetAutoActivate(bCanRender);
+				Comp->SetAutoActivate(bCanRender && bVisible);
 			}
-			Comp->SetVisibility(true);
-			if (bCanRender && Comp->IsRegistered())
+			Comp->SetVisibility(bVisible);
+			if (bVisible && bCanRender && Comp->IsRegistered())
 			{
 				Comp->Activate(true);
+			}
+			else if (!bVisible)
+			{
+				Comp->DeactivateImmediate();
 			}
 		}
 		else
@@ -211,7 +267,7 @@ namespace
 			{
 				Comp->SetAutoActivate(false);
 			}
-			Comp->SetVisibility(true);
+			Comp->SetVisibility(!bSuppressVisual);
 		}
 	}
 
@@ -253,6 +309,20 @@ namespace
 		}
 		return VisibleCount;
 	}
+
+	template <typename TComp>
+	int32 CountActiveColliderComponents(const TArray<TObjectPtr<TComp>>& Pool)
+	{
+		int32 ActiveCount = 0;
+		for (const TObjectPtr<TComp>& Comp : Pool)
+		{
+			if (Comp && Comp->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
+			{
+				++ActiveCount;
+			}
+		}
+		return ActiveCount;
+	}
 }
 
 ASelesVillageStage::ASelesVillageStage()
@@ -265,6 +335,7 @@ ASelesVillageStage::ASelesVillageStage()
 	ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	ConstructorHelpers::FObjectFinder<UMaterialInterface> BasicMatFinder(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	ConstructorHelpers::FObjectFinder<UMaterialInterface> CloudMatFinder(TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"));
 
 	FallbackCubeMesh = CubeFinder.Object;
 	FallbackCylinderMesh = CylinderFinder.Object;
@@ -294,18 +365,39 @@ ASelesVillageStage::ASelesVillageStage()
 	WellComp = InitMeshComp(TEXT("WellComp"), true);
 	AncientTreeComp = InitMeshComp(TEXT("AncientTreeComp"), true);
 	FootbridgeComp = InitMeshComp(TEXT("FootbridgeComp"), true);
+	SavePointComp = InitMeshComp(TEXT("SavePointComp"), true);
+	TreasureChestComp = InitMeshComp(TEXT("TreasureChestComp"), true);
+	StardustGlintComp = InitMeshComp(TEXT("StardustGlintComp"), false);
+	StardustGlintComp->SetCastShadow(false);
+	WeaponRackComp = InitMeshComp(TEXT("WeaponRackComp"), true);
+	LogPileComp = InitMeshComp(TEXT("LogPileComp"), true);
+
+	SavePointLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("SavePointLight"));
+	SavePointLight->SetupAttachment(SceneRoot);
+	ConfigurePointLightSubobject(SavePointLight, SelesSavePointLightColor, SelesSavePointAttenuationRadius, false);
 
 	IntactCottagesHISM = InitHISM(TEXT("IntactCottagesHISM"), true);
+	ShingledCottagesHISM = InitHISM(TEXT("ShingledCottagesHISM"), true);
 	BurnedCottagesHISM = InitHISM(TEXT("BurnedCottagesHISM"), true);
 	TimberGatesHISM = InitHISM(TEXT("TimberGatesHISM"), false);
 	PineTreesHISM = InitHISM(TEXT("PineTreesHISM"), false);
 	AutumnTreesHISM = InitHISM(TEXT("AutumnTreesHISM"), false);
+	CliffBouldersHISM = InitHISM(TEXT("CliffBouldersHISM"), true);
+	GrassTuftsHISM = InitHISM(TEXT("GrassTuftsHISM"), false);
+	GrassTuftsHISM->SetCullDistances(4500, 6200);
+	GrassTuftsHISM->bAffectDistanceFieldLighting = false;
+	FernBushesHISM = InitHISM(TEXT("FernBushesHISM"), false);
+	FernBushesHISM->SetCullDistances(5000, 6800);
+	FernBushesHISM->bAffectDistanceFieldLighting = false;
+	CharredDebrisHISM = InitHISM(TEXT("CharredDebrisHISM"), true);
 	SplitRailFencesHISM = InitHISM(TEXT("SplitRailFencesHISM"), true);
 	PalisadeFencesHISM = InitHISM(TEXT("PalisadeFencesHISM"), true);
 	StoneWallsHISM = InitHISM(TEXT("StoneWallsHISM"), true);
 	GravestonesHISM = InitHISM(TEXT("GravestonesHISM"), true);
 	TrainingPropsHISM = InitHISM(TEXT("TrainingPropsHISM"), true);
+	ArcheryTargetsHISM = InitHISM(TEXT("ArcheryTargetsHISM"), true);
 	ClutterHISM = InitHISM(TEXT("ClutterHISM"), true);
+	PorchLanternsHISM = InitHISM(TEXT("PorchLanternsHISM"), false);
 
 	GatePostColliders.Reserve(InitialGatePostPoolSize);
 	for (int32 Idx = 0; Idx < InitialGatePostPoolSize; ++Idx)
@@ -320,6 +412,9 @@ ASelesVillageStage::ASelesVillageStage()
 	FireLights.Reserve(InitialBurnSitePoolSize);
 	SmokePlumeComps.Reserve(InitialBurnSitePoolSize);
 	EmberComps.Reserve(InitialBurnSitePoolSize);
+	SmokePlumeMeshComps.Reserve(InitialBurnSitePoolSize);
+	FireFlameMeshComps.Reserve(InitialBurnSitePoolSize);
+	EmberCloudMeshComps.Reserve(InitialBurnSitePoolSize);
 	for (int32 Idx = 0; Idx < InitialBurnSitePoolSize; ++Idx)
 	{
 		UPointLightComponent* Light = CreateDefaultSubobject<UPointLightComponent>(
@@ -339,31 +434,75 @@ ASelesVillageStage::ASelesVillageStage()
 		EmberComp->SetupAttachment(SceneRoot);
 		ConfigureNiagaraSubobject(EmberComp);
 		EmberComps.Add(EmberComp);
+
+		UStaticMeshComponent* SmokeMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(
+			*FString::Printf(TEXT("SmokePlumeMesh_%d"), Idx));
+		SmokeMeshComp->SetupAttachment(SceneRoot);
+		ConfigureBurnVfxMeshSubobject(SmokeMeshComp);
+		SmokePlumeMeshComps.Add(SmokeMeshComp);
+
+		UStaticMeshComponent* FlameMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(
+			*FString::Printf(TEXT("FireFlameMesh_%d"), Idx));
+		FlameMeshComp->SetupAttachment(SceneRoot);
+		ConfigureBurnVfxMeshSubobject(FlameMeshComp);
+		FireFlameMeshComps.Add(FlameMeshComp);
+
+		UStaticMeshComponent* EmberMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(
+			*FString::Printf(TEXT("EmberCloudMesh_%d"), Idx));
+		EmberMeshComp->SetupAttachment(SceneRoot);
+		ConfigureBurnVfxMeshSubobject(EmberMeshComp);
+		EmberCloudMeshComps.Add(EmberMeshComp);
+	}
+
+	LanternLights.Reserve(InitialLanternLightPoolSize);
+	for (int32 Idx = 0; Idx < InitialLanternLightPoolSize; ++Idx)
+	{
+		UPointLightComponent* Lantern = CreateDefaultSubobject<UPointLightComponent>(
+			*FString::Printf(TEXT("LanternLight_%d"), Idx));
+		Lantern->SetupAttachment(SceneRoot);
+		ConfigureLanternLightSubobject(Lantern);
+		LanternLights.Add(Lantern);
 	}
 
 	SunLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("SunLight"));
 	SunLight->SetupAttachment(SceneRoot);
 	SunLight->SetMobility(EComponentMobility::Movable);
-	SunLight->SetRelativeRotation(FRotator(-18.0, -55.0, 0.0));
-	SunLight->SetIntensity(6.5f);
-	SunLight->SetLightColor(FLinearColor(1.0f, 0.58f, 0.30f));
+	SunLight->SetRelativeRotation(FRotator(-14.5, -52.0, 0.0));
+	SunLight->SetIntensity(8.2f);
+	SunLight->SetLightColor(FLinearColor(1.0f, 0.56f, 0.24f));
 	SunLight->SetAtmosphereSunLight(true);
+	SunLight->SetEnableLightShaftOcclusion(true);
+	SunLight->SetEnableLightShaftBloom(true);
+	SunLight->SetBloomScale(0.35f);
+	SunLight->SetBloomThreshold(0.8f);
 
 	SkyLight = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyLight"));
 	SkyLight->SetupAttachment(SceneRoot);
 	SkyLight->SetMobility(EComponentMobility::Movable);
 	SkyLight->SetRealTimeCapture(true);
-	SkyLight->SetIntensity(1.05f);
+	SkyLight->SetIntensity(1.15f);
 
 	SkyAtmosphere = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("SkyAtmosphere"));
 	SkyAtmosphere->SetupAttachment(SceneRoot);
 
+	VolumetricCloud = CreateDefaultSubobject<UVolumetricCloudComponent>(TEXT("VolumetricCloud"));
+	VolumetricCloud->SetupAttachment(SceneRoot);
+	VolumetricCloud->SetLayerBottomAltitude(4.5f);
+	VolumetricCloud->SetLayerHeight(5.5f);
+	if (CloudMatFinder.Succeeded() && CloudMatFinder.Object)
+	{
+		VolumetricCloud->SetMaterial(CloudMatFinder.Object);
+	}
+
 	HeightFog = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("HeightFog"));
 	HeightFog->SetupAttachment(SceneRoot);
-	HeightFog->SetFogDensity(0.012f);
-	HeightFog->SetFogHeightFalloff(0.2f);
-	HeightFog->SetFogInscatteringColor(FLinearColor(0.52f, 0.34f, 0.22f));
-	HeightFog->SetStartDistance(900.0f);
+	HeightFog->SetFogDensity(0.015f);
+	HeightFog->SetFogHeightFalloff(0.18f);
+	HeightFog->SetFogInscatteringColor(FLinearColor(0.58f, 0.34f, 0.18f));
+	HeightFog->SetStartDistance(650.0f);
+	HeightFog->SetVolumetricFog(true);
+	HeightFog->SetVolumetricFogScatteringDistribution(0.65f);
+	HeightFog->SetVolumetricFogExtinctionScale(0.95f);
 
 	PostProcess = CreateDefaultSubobject<UPostProcessComponent>(TEXT("PostProcess"));
 	PostProcess->SetupAttachment(SceneRoot);
@@ -376,10 +515,20 @@ ASelesVillageStage::ASelesVillageStage()
 	PostProcess->Settings.AutoExposureMaxBrightness = 1.5f;
 	PostProcess->Settings.bOverride_AutoExposureBias = true;
 	PostProcess->Settings.AutoExposureBias = 0.45f;
+	PostProcess->Settings.bOverride_FilmSlope = true;
+	PostProcess->Settings.FilmSlope = 0.90f;
+	PostProcess->Settings.bOverride_FilmToe = true;
+	PostProcess->Settings.FilmToe = 0.58f;
+	PostProcess->Settings.bOverride_ColorGain = true;
+	PostProcess->Settings.ColorGain = FVector4(1.04, 0.98, 0.93, 1.0);
+	PostProcess->Settings.bOverride_ColorGamma = true;
+	PostProcess->Settings.ColorGamma = FVector4(0.98, 0.97, 1.02, 1.0);
+	PostProcess->Settings.bOverride_VignetteIntensity = true;
+	PostProcess->Settings.VignetteIntensity = 0.28f;
 	PostProcess->Settings.bOverride_BloomIntensity = true;
-	PostProcess->Settings.BloomIntensity = 0.75f;
+	PostProcess->Settings.BloomIntensity = 0.85f;
 	PostProcess->Settings.bOverride_BloomThreshold = true;
-	PostProcess->Settings.BloomThreshold = 0.85f;
+	PostProcess->Settings.BloomThreshold = 1.2f;
 	PostProcess->Settings.bOverride_Bloom1Tint = true;
 	PostProcess->Settings.Bloom1Tint = FLinearColor(1.0f, 0.68f, 0.42f, 1.0f);
 }
@@ -402,7 +551,12 @@ void ASelesVillageStage::ClearStage()
 		ManorComp,
 		WellComp,
 		AncientTreeComp,
-		FootbridgeComp
+		FootbridgeComp,
+		SavePointComp,
+		TreasureChestComp,
+		StardustGlintComp,
+		WeaponRackComp,
+		LogPileComp
 	};
 	for (UStaticMeshComponent* Comp : StaticComps)
 	{
@@ -414,16 +568,23 @@ void ASelesVillageStage::ClearStage()
 
 	UInstancedStaticMeshComponent* InstancedComps[] = {
 		IntactCottagesHISM,
+		ShingledCottagesHISM,
 		BurnedCottagesHISM,
 		TimberGatesHISM,
 		PineTreesHISM,
 		AutumnTreesHISM,
+		CliffBouldersHISM,
+		GrassTuftsHISM,
+		FernBushesHISM,
+		CharredDebrisHISM,
 		SplitRailFencesHISM,
 		PalisadeFencesHISM,
 		StoneWallsHISM,
 		GravestonesHISM,
 		TrainingPropsHISM,
-		ClutterHISM
+		ArcheryTargetsHISM,
+		ClutterHISM,
+		PorchLanternsHISM
 	};
 	for (UInstancedStaticMeshComponent* Comp : InstancedComps)
 	{
@@ -443,26 +604,60 @@ void ASelesVillageStage::ClearStage()
 		}
 	}
 
-	for (UPointLightComponent* Light : FireLights)
+	for (UCapsuleComponent* Capsule : TreeTrunkColliders)
 	{
-		if (Light)
+		if (Capsule)
 		{
-			Light->SetIntensity(0.0f);
-			Light->SetVisibility(false);
+			Capsule->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		}
+	}
+
+	auto ResetLightPool = [](TArray<TObjectPtr<UPointLightComponent>>& Lights)
+	{
+		for (UPointLightComponent* Light : Lights)
+		{
+			if (Light)
+			{
+				Light->SetIntensity(0.0f);
+				Light->SetVisibility(false);
+			}
+		}
+	};
+	ResetLightPool(FireLights);
+	ResetLightPool(LanternLights);
+	if (SavePointLight)
+	{
+		SavePointLight->SetIntensity(0.0f);
+		SavePointLight->SetVisibility(false);
 	}
 
 	for (UNiagaraComponent* Comp : SmokePlumeComps)
 	{
-		ApplyNiagaraBurnSite(Comp, FVector::ZeroVector, nullptr, false, false);
+		ApplyNiagaraBurnSite(Comp, FVector::ZeroVector, nullptr, false, false, false);
 	}
 	for (UNiagaraComponent* Comp : EmberComps)
 	{
-		ApplyNiagaraBurnSite(Comp, FVector::ZeroVector, nullptr, false, false);
+		ApplyNiagaraBurnSite(Comp, FVector::ZeroVector, nullptr, false, false, false);
 	}
+
+	auto HideMeshPool = [](TArray<TObjectPtr<UStaticMeshComponent>>& Comps)
+	{
+		for (UStaticMeshComponent* Comp : Comps)
+		{
+			if (Comp)
+			{
+				Comp->SetVisibility(false);
+			}
+		}
+	};
+	HideMeshPool(SmokePlumeMeshComps);
+	HideMeshPool(FireFlameMeshComps);
+	HideMeshPool(EmberCloudMeshComps);
 
 	CachedBurnSites.Reset();
 	LoadedStageAssets.Reset();
+	SavePointBaseTransform = FTransform::Identity;
+	StardustBaseTransform = FTransform::Identity;
 	bUsingAuthoredMeshes = false;
 }
 
@@ -492,28 +687,51 @@ void ASelesVillageStage::BuildFromLayout(const FSelesVillagePlacement& InPlaceme
 	UStaticMesh* WellMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_Well.SM_Seles_Well"));
 	UStaticMesh* AncientTreeMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_AncientTree.SM_Seles_AncientTree"));
 	UStaticMesh* FootbridgeMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_Footbridge.SM_Seles_Footbridge"));
+	UStaticMesh* SavePointMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_SavePoint.SM_Seles_SavePoint"));
+	UStaticMesh* TreasureChestMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_TreasureChest.SM_Seles_TreasureChest"));
+	UStaticMesh* StardustGlintMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_StardustGlint.SM_Seles_StardustGlint"));
+	UStaticMesh* WeaponRackMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_WeaponRack.SM_Seles_WeaponRack"));
+	UStaticMesh* LogPileMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_LogPile.SM_Seles_LogPile"));
+
 	UStaticMesh* IntactCottageMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_CottageIntact.SM_Seles_CottageIntact"));
+	UStaticMesh* ShingledCottageMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_CottageShingled.SM_Seles_CottageShingled"));
 	UStaticMesh* BurnedCottageMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_CottageBurned.SM_Seles_CottageBurned"));
 	UStaticMesh* TimberGateMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_TimberGate.SM_Seles_TimberGate"));
 	UStaticMesh* PineTreeMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_PineTree.SM_Seles_PineTree"));
 	UStaticMesh* AutumnTreeMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_AutumnTree.SM_Seles_AutumnTree"));
+	UStaticMesh* CliffBoulderMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_CliffBoulder.SM_Seles_CliffBoulder"));
+	UStaticMesh* GrassTuftMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_GrassTuft.SM_Seles_GrassTuft"));
+	UStaticMesh* FernBushMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_FernBush.SM_Seles_FernBush"));
+	UStaticMesh* CharredDebrisMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_CharredDebris.SM_Seles_CharredDebris"));
 	UStaticMesh* SplitRailMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_FenceSplitRail.SM_Seles_FenceSplitRail"));
 	UStaticMesh* PalisadeMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_FencePalisade.SM_Seles_FencePalisade"));
 	UStaticMesh* StoneWallMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_StoneWall.SM_Seles_StoneWall"));
 	UStaticMesh* GravestoneMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_Gravestone.SM_Seles_Gravestone"));
 	UStaticMesh* TrainingDummyMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_TrainingDummy.SM_Seles_TrainingDummy"));
+	UStaticMesh* ArcheryTargetMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_ArcheryTarget.SM_Seles_ArcheryTarget"));
 	UStaticMesh* ClutterMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_VillageClutter.SM_Seles_VillageClutter"));
+	UStaticMesh* PorchLanternMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_PorchLantern.SM_Seles_PorchLantern"));
+
+	UStaticMesh* SmokePlumeMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_SmokePlume.SM_Seles_SmokePlume"));
+	UStaticMesh* FireFlamesMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_FireFlames.SM_Seles_FireFlames"));
+	UStaticMesh* EmberCloudMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_EmberCloud.SM_Seles_EmberCloud"));
 
 	bUsingAuthoredMeshes = TerrainMesh && ManorMesh && WellMesh && AncientTreeMesh
-		&& FootbridgeMesh && IntactCottageMesh && BurnedCottageMesh && TimberGateMesh;
+		&& FootbridgeMesh && IntactCottageMesh && ShingledCottageMesh && BurnedCottageMesh
+		&& TimberGateMesh && CliffBoulderMesh && SavePointMesh && TreasureChestMesh;
 
-	// Fallback transforms adapt 100x100x100 engine basic shapes when running prior to Task 6 seeding.
+	// Fallback transforms adapt 100x100x100 engine basic shapes when running prior to seeding.
 	const FTransform FallbackTerrainLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, -10.0), FVector(100.0, 100.0, 0.2));
 	const FTransform FallbackWaterLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, -45.0), FVector(40.0, 40.0, 0.1));
 	const FTransform FallbackManorLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 350.0), FVector(10.0, 8.0, 7.0));
 	const FTransform FallbackWellLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 110.0), FVector(1.8, 1.8, 2.2));
 	const FTransform FallbackAncientTreeLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 500.0), FVector(2.5, 2.5, 10.0));
 	const FTransform FallbackFootbridgeLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 15.0), FVector(5.2, 2.4, 0.3));
+	const FTransform FallbackSavePointLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 125.0), FVector(0.9, 0.9, 2.5));
+	const FTransform FallbackTreasureChestLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 50.0), FVector(1.3, 0.9, 1.0));
+	const FTransform FallbackStardustLocal(FRotator(45.0, 0.0, 45.0), FVector(0.0, 0.0, 28.0), FVector(0.35, 0.35, 0.35));
+	const FTransform FallbackWeaponRackLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 72.5), FVector(1.9, 0.65, 1.45));
+	const FTransform FallbackLogPileLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 55.0), FVector(2.5, 1.25, 1.1));
 
 	PopulateStageMesh(TerrainComp, TerrainMesh, FallbackCubeMesh, InPlacement.TerrainTransform, FallbackTerrainLocal, GreyboxMat);
 	PopulateStageMesh(WaterComp, CreekWaterMesh, FallbackCubeMesh, InPlacement.CreekWaterTransform, FallbackWaterLocal, GreyboxMat);
@@ -521,33 +739,65 @@ void ASelesVillageStage::BuildFromLayout(const FSelesVillagePlacement& InPlaceme
 	PopulateStageMesh(WellComp, WellMesh, FallbackCylinderMesh, InPlacement.WellTransform, FallbackWellLocal, GreyboxMat);
 	PopulateStageMesh(AncientTreeComp, AncientTreeMesh, FallbackCylinderMesh, InPlacement.AncientTreeTransform, FallbackAncientTreeLocal, GreyboxMat);
 	PopulateStageMesh(FootbridgeComp, FootbridgeMesh, FallbackCubeMesh, InPlacement.FootbridgeTransform, FallbackFootbridgeLocal, GreyboxMat);
+	PopulateStageMesh(SavePointComp, SavePointMesh, FallbackCylinderMesh, InPlacement.SavePointTransform, FallbackSavePointLocal, GreyboxMat);
+	PopulateStageMesh(TreasureChestComp, TreasureChestMesh, FallbackCubeMesh, InPlacement.TreasureChestTransform, FallbackTreasureChestLocal, GreyboxMat);
+	PopulateStageMesh(StardustGlintComp, StardustGlintMesh, FallbackCubeMesh, InPlacement.StardustTransform, FallbackStardustLocal, GreyboxMat);
+	PopulateStageMesh(WeaponRackComp, WeaponRackMesh, FallbackCubeMesh, InPlacement.WeaponRackTransform, FallbackWeaponRackLocal, GreyboxMat);
+	PopulateStageMesh(LogPileComp, LogPileMesh, FallbackCubeMesh, InPlacement.LogPileTransform, FallbackLogPileLocal, GreyboxMat);
+
+	SavePointBaseTransform = SavePointComp ? SavePointComp->GetRelativeTransform() : FTransform::Identity;
+	StardustBaseTransform = StardustGlintComp ? StardustGlintComp->GetRelativeTransform() : FTransform::Identity;
+
+	if (SavePointLight)
+	{
+		SavePointLight->SetRelativeLocation(InPlacement.SavePointTransform.GetLocation() + FVector(0.0, 0.0, 165.0));
+		SavePointLight->SetLightColor(SelesSavePointLightColor);
+		SavePointLight->SetIntensity(EvaluateSavePointLightIntensity(StageClockSeconds));
+		SavePointLight->SetVisibility(true);
+	}
 
 	const FTransform FallbackIntactCottageLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 225.0), FVector(6.0, 5.0, 4.5));
 	const FTransform FallbackBurnedCottageLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 140.0), FVector(6.0, 5.0, 2.8));
 	const FTransform FallbackGateLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 210.0), FVector(5.6, 0.8, 4.2));
 	const FTransform FallbackPineLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 400.0), FVector(1.5, 1.5, 8.0));
 	const FTransform FallbackAutumnLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 325.0), FVector(2.2, 2.2, 6.5));
+	const FTransform FallbackBoulderLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 110.0), FVector(2.6, 2.2, 2.2));
+	const FTransform FallbackGrassLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 25.0), FVector(0.9, 0.9, 0.5));
+	const FTransform FallbackFernLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 40.0), FVector(1.2, 1.2, 0.8));
+	const FTransform FallbackDebrisLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 25.0), FVector(2.4, 1.8, 0.5));
 	const FTransform FallbackSplitRailLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 50.0), FVector(3.1, 0.25, 1.0));
 	const FTransform FallbackPalisadeLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 105.0), FVector(3.1, 0.4, 2.1));
 	const FTransform FallbackStoneWallLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 50.0), FVector(3.0, 0.5, 1.0));
 	const FTransform FallbackGravestoneLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 65.0), FVector(0.7, 0.3, 1.3));
 	const FTransform FallbackTrainingLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 90.0), FVector(0.7, 0.7, 1.8));
+	const FTransform FallbackTargetLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 85.0), FVector(1.1, 0.8, 1.7));
 	const FTransform FallbackClutterLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 45.0), FVector(1.5, 1.2, 0.9));
+	const FTransform FallbackLanternLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 35.0), FVector(0.32, 0.32, 0.7));
 
 	PopulateStageHISM(IntactCottagesHISM, IntactCottageMesh, FallbackCubeMesh, FallbackIntactCottageLocal, InPlacement.IntactCottages, GreyboxMat);
+	PopulateStageHISM(ShingledCottagesHISM, ShingledCottageMesh, FallbackCubeMesh, FallbackIntactCottageLocal, InPlacement.ShingledCottages, GreyboxMat);
 	PopulateStageHISM(BurnedCottagesHISM, BurnedCottageMesh, FallbackCubeMesh, FallbackBurnedCottageLocal, InPlacement.BurnedCottages, GreyboxMat);
 	PopulateStageHISM(TimberGatesHISM, TimberGateMesh, FallbackCubeMesh, FallbackGateLocal, InPlacement.TimberGates, GreyboxMat);
 	PopulateStageHISM(PineTreesHISM, PineTreeMesh, FallbackCylinderMesh, FallbackPineLocal, InPlacement.PineTrees, GreyboxMat);
 	PopulateStageHISM(AutumnTreesHISM, AutumnTreeMesh, FallbackCylinderMesh, FallbackAutumnLocal, InPlacement.AutumnTrees, GreyboxMat);
+	PopulateStageHISM(CliffBouldersHISM, CliffBoulderMesh, FallbackCubeMesh, FallbackBoulderLocal, InPlacement.CliffBoulders, GreyboxMat);
+	PopulateStageHISM(GrassTuftsHISM, GrassTuftMesh, FallbackCylinderMesh, FallbackGrassLocal, InPlacement.GrassTufts, GreyboxMat);
+	PopulateStageHISM(FernBushesHISM, FernBushMesh, FallbackCylinderMesh, FallbackFernLocal, InPlacement.FernBushes, GreyboxMat);
+	PopulateStageHISM(CharredDebrisHISM, CharredDebrisMesh, FallbackCubeMesh, FallbackDebrisLocal, InPlacement.CharredDebris, GreyboxMat);
 	PopulateStageHISM(SplitRailFencesHISM, SplitRailMesh, FallbackCubeMesh, FallbackSplitRailLocal, InPlacement.SplitRailFences, GreyboxMat);
 	PopulateStageHISM(PalisadeFencesHISM, PalisadeMesh, FallbackCubeMesh, FallbackPalisadeLocal, InPlacement.PalisadeFences, GreyboxMat);
 	PopulateStageHISM(StoneWallsHISM, StoneWallMesh, FallbackCubeMesh, FallbackStoneWallLocal, InPlacement.StoneWalls, GreyboxMat);
 	PopulateStageHISM(GravestonesHISM, GravestoneMesh, FallbackCubeMesh, FallbackGravestoneLocal, InPlacement.Gravestones, GreyboxMat);
 	PopulateStageHISM(TrainingPropsHISM, TrainingDummyMesh, FallbackCylinderMesh, FallbackTrainingLocal, InPlacement.TrainingProps, GreyboxMat);
+	PopulateStageHISM(ArcheryTargetsHISM, ArcheryTargetMesh, FallbackCylinderMesh, FallbackTargetLocal, InPlacement.ArcheryTargets, GreyboxMat);
 	PopulateStageHISM(ClutterHISM, ClutterMesh, FallbackCubeMesh, FallbackClutterLocal, InPlacement.ClutterProps, GreyboxMat);
+	PopulateStageHISM(PorchLanternsHISM, PorchLanternMesh, FallbackCylinderMesh, FallbackLanternLocal, InPlacement.PorchLanterns, GreyboxMat);
 
 	PopulateGatePostColliders(InPlacement.GatePostBlockers);
-	PopulateBurnSites(InPlacement.BurnSites);
+	PopulateTreeTrunkColliders(InPlacement.TreeTrunkBlockers);
+	PopulateLanternLights(InPlacement.LanternLightLocations);
+	PopulateBurnSites(InPlacement.BurnSites, SmokePlumeMesh, FireFlamesMesh, EmberCloudMesh, GreyboxMat);
+	UpdateAnimatedStageElements();
 }
 
 void ASelesVillageStage::PopulateGatePostColliders(const TArray<FSelesGatePostBoxSpec>& InGatePostBlockers)
@@ -582,7 +832,77 @@ void ASelesVillageStage::PopulateGatePostColliders(const TArray<FSelesGatePostBo
 	}
 }
 
-void ASelesVillageStage::PopulateBurnSites(const TArray<FSelesBurnSiteSpec>& InBurnSites)
+void ASelesVillageStage::PopulateTreeTrunkColliders(const TArray<FSelesTrunkColliderSpec>& InTrunkBlockers)
+{
+	EnsureComponentPoolSize<UCapsuleComponent>(
+		this,
+		SceneRoot,
+		TreeTrunkColliders,
+		InTrunkBlockers.Num(),
+		TEXT("TreeTrunkCapsule"),
+		ConfigureCapsuleSubobject);
+
+	for (int32 Idx = 0; Idx < TreeTrunkColliders.Num(); ++Idx)
+	{
+		UCapsuleComponent* Capsule = TreeTrunkColliders[Idx];
+		if (!Capsule)
+		{
+			continue;
+		}
+		if (InTrunkBlockers.IsValidIndex(Idx))
+		{
+			const FSelesTrunkColliderSpec& Spec = InTrunkBlockers[Idx];
+			Capsule->SetRelativeLocation(Spec.Location);
+			Capsule->SetCapsuleSize(Spec.Radius, Spec.HalfHeight);
+			EnableStaticBlockingCollision(Capsule);
+		}
+		else
+		{
+			Capsule->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+	}
+}
+
+void ASelesVillageStage::PopulateLanternLights(const TArray<FVector>& InLanternLightLocations)
+{
+	EnsureComponentPoolSize<UPointLightComponent>(
+		this,
+		SceneRoot,
+		LanternLights,
+		InLanternLightLocations.Num(),
+		TEXT("LanternLight"),
+		ConfigureLanternLightSubobject);
+
+	for (int32 Idx = 0; Idx < LanternLights.Num(); ++Idx)
+	{
+		UPointLightComponent* Lantern = LanternLights[Idx];
+		if (!Lantern)
+		{
+			continue;
+		}
+		if (InLanternLightLocations.IsValidIndex(Idx))
+		{
+			Lantern->SetRelativeLocation(InLanternLightLocations[Idx]);
+			Lantern->SetLightColor(SelesLanternLightColor);
+			Lantern->SetIntensity(SelesLanternIntensity);
+			Lantern->SetAttenuationRadius(SelesLanternAttenuationRadius);
+			Lantern->SetCastShadows(false);
+			Lantern->SetVisibility(true);
+		}
+		else
+		{
+			Lantern->SetIntensity(0.0f);
+			Lantern->SetVisibility(false);
+		}
+	}
+}
+
+void ASelesVillageStage::PopulateBurnSites(
+	const TArray<FSelesBurnSiteSpec>& InBurnSites,
+	UStaticMesh* InSmokePlumeMesh,
+	UStaticMesh* InFireFlamesMesh,
+	UStaticMesh* InEmberCloudMesh,
+	UMaterialInterface* InFallbackMaterial)
 {
 	CachedBurnSites = InBurnSites;
 
@@ -622,7 +942,8 @@ void ASelesVillageStage::PopulateBurnSites(const TArray<FSelesBurnSiteSpec>& InB
 		ConfigureNiagaraSubobject);
 
 	const bool bCanRender = FApp::CanEverRender() && GetWorld() && !GetWorld()->bIsTearingDown;
-	const FLinearColor FireColor(1.0f, 0.42f, 0.10f);
+	const bool bSuppressSmokeNiagara = (InSmokePlumeMesh != nullptr);
+	const bool bSuppressEmberNiagara = (InEmberCloudMesh != nullptr);
 
 	for (int32 Idx = 0; Idx < FireLights.Num(); ++Idx)
 	{
@@ -635,7 +956,8 @@ void ASelesVillageStage::PopulateBurnSites(const TArray<FSelesBurnSiteSpec>& InB
 		{
 			const FSelesBurnSiteSpec& Site = InBurnSites[Idx];
 			Light->SetRelativeLocation(Site.FireLightLocation);
-			Light->SetLightColor(FireColor);
+			Light->SetCastShadows(true);
+			Light->SetLightColor(SelesFireLightColor);
 			Light->SetIntensity(EvaluateFireFlickerIntensity(StageClockSeconds, Site.FlickerPhaseOffset));
 			Light->SetVisibility(true);
 		}
@@ -646,27 +968,66 @@ void ASelesVillageStage::PopulateBurnSites(const TArray<FSelesBurnSiteSpec>& InB
 		}
 	}
 
+	auto PopulateBurnVfxMeshPool = [&](
+		TArray<TObjectPtr<UStaticMeshComponent>>& Pool,
+		const TCHAR* NamePrefix,
+		UStaticMesh* PreferredMesh,
+		const FTransform& FallbackLocal,
+		bool bUseSmokeOrigin,
+		const FVector& OriginOffset,
+		double YawStepDeg)
+	{
+		EnsureComponentPoolSize<UStaticMeshComponent>(
+			this,
+			SceneRoot,
+			Pool,
+			InBurnSites.Num(),
+			NamePrefix,
+			ConfigureBurnVfxMeshSubobject);
+
+		for (int32 Idx = 0; Idx < Pool.Num(); ++Idx)
+		{
+			if (InBurnSites.IsValidIndex(Idx))
+			{
+				const FVector BaseLoc = bUseSmokeOrigin ? InBurnSites[Idx].SmokeLocation : InBurnSites[Idx].FireLightLocation;
+				const FTransform MeshXf(
+					FRotator(0.0, static_cast<double>(Idx) * YawStepDeg, 0.0),
+					BaseLoc + OriginOffset,
+					FVector::OneVector);
+				PopulateStageMesh(Pool[Idx], PreferredMesh, FallbackCylinderMesh, MeshXf, FallbackLocal, InFallbackMaterial);
+			}
+			else if (Pool[Idx])
+			{
+				Pool[Idx]->SetVisibility(false);
+			}
+		}
+	};
+
+	const FTransform FallbackSmokeLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 350.0), FVector(1.6, 1.6, 7.0));
+	const FTransform FallbackFlameLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 110.0), FVector(1.6, 1.6, 2.2));
+	const FTransform FallbackEmberLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 250.0), FVector(2.0, 2.0, 5.0));
+
+	PopulateBurnVfxMeshPool(SmokePlumeMeshComps, TEXT("SmokePlumeMesh"), InSmokePlumeMesh, FallbackSmokeLocal, true, FVector(0.0, 0.0, -80.0), 70.0);
+	PopulateBurnVfxMeshPool(FireFlameMeshComps, TEXT("FireFlameMesh"), InFireFlamesMesh, FallbackFlameLocal, false, FVector(0.0, 0.0, -80.0), 55.0);
+	PopulateBurnVfxMeshPool(EmberCloudMeshComps, TEXT("EmberCloudMesh"), InEmberCloudMesh, FallbackEmberLocal, false, FVector(0.0, 0.0, 40.0), 90.0);
+
 	for (int32 Idx = 0; Idx < SmokePlumeComps.Num(); ++Idx)
 	{
 		const bool bActive = InBurnSites.IsValidIndex(Idx);
 		const FVector Loc = bActive ? InBurnSites[Idx].SmokeLocation : FVector::ZeroVector;
-		ApplyNiagaraBurnSite(SmokePlumeComps[Idx], Loc, SmokeSystem, bCanRender, bActive);
+		ApplyNiagaraBurnSite(SmokePlumeComps[Idx], Loc, SmokeSystem, bCanRender, bActive, bSuppressSmokeNiagara);
 	}
 
 	for (int32 Idx = 0; Idx < EmberComps.Num(); ++Idx)
 	{
 		const bool bActive = InBurnSites.IsValidIndex(Idx);
 		const FVector Loc = bActive ? InBurnSites[Idx].FireLightLocation : FVector::ZeroVector;
-		ApplyNiagaraBurnSite(EmberComps[Idx], Loc, EmberSystem, bCanRender, bActive);
+		ApplyNiagaraBurnSite(EmberComps[Idx], Loc, EmberSystem, bCanRender, bActive, bSuppressEmberNiagara);
 	}
 }
 
-void ASelesVillageStage::Tick(float DeltaSeconds)
+void ASelesVillageStage::UpdateAnimatedStageElements()
 {
-	Super::Tick(DeltaSeconds);
-
-	StageClockSeconds += static_cast<double>(FMath::Max(0.0f, DeltaSeconds));
-
 	const int32 ActiveCount = FMath::Min(FireLights.Num(), CachedBurnSites.Num());
 	for (int32 Idx = 0; Idx < ActiveCount; ++Idx)
 	{
@@ -676,11 +1037,45 @@ void ASelesVillageStage::Tick(float DeltaSeconds)
 			Light->SetIntensity(EvaluateFireFlickerIntensity(StageClockSeconds, CachedBurnSites[Idx].FlickerPhaseOffset));
 		}
 	}
+
+	if (SavePointComp && SavePointComp->IsVisible())
+	{
+		const double BobOffsetCm = 6.0 * FMath::Sin(StageClockSeconds * 2.1);
+		SavePointComp->SetRelativeLocation(SavePointBaseTransform.GetLocation() + FVector(0.0, 0.0, BobOffsetCm));
+
+		FRotator SaveRot = SavePointBaseTransform.Rotator();
+		SaveRot.Yaw = FRotator::NormalizeAxis(SaveRot.Yaw + static_cast<float>(StageClockSeconds * 28.0));
+		SavePointComp->SetRelativeRotation(SaveRot);
+	}
+
+	if (SavePointLight && SavePointLight->IsVisible())
+	{
+		SavePointLight->SetIntensity(EvaluateSavePointLightIntensity(StageClockSeconds));
+	}
+
+	if (StardustGlintComp && StardustGlintComp->IsVisible())
+	{
+		const float ScalePulse = 1.0f + 0.18f * static_cast<float>(FMath::Sin(StageClockSeconds * 3.2));
+		FRotator StarRot = StardustBaseTransform.Rotator();
+		StarRot.Yaw = FRotator::NormalizeAxis(StarRot.Yaw + static_cast<float>(StageClockSeconds * 45.0));
+		StardustGlintComp->SetRelativeRotation(StarRot);
+		StardustGlintComp->SetRelativeScale3D(StardustBaseTransform.GetScale3D() * ScalePulse);
+	}
+}
+
+void ASelesVillageStage::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	StageClockSeconds += static_cast<double>(FMath::Max(0.0f, DeltaSeconds));
+	UpdateAnimatedStageElements();
 }
 
 int32 ASelesVillageStage::GetIntactCottageCount() const
 {
-	return IntactCottagesHISM ? IntactCottagesHISM->GetInstanceCount() : 0;
+	const int32 ThatchedCount = IntactCottagesHISM ? IntactCottagesHISM->GetInstanceCount() : 0;
+	const int32 ShingledCount = ShingledCottagesHISM ? ShingledCottagesHISM->GetInstanceCount() : 0;
+	return ThatchedCount + ShingledCount;
 }
 
 int32 ASelesVillageStage::GetBurnedCottageCount() const
@@ -703,22 +1098,44 @@ int32 ASelesVillageStage::GetEmberComponentCount() const
 	return CountVisibleComponents(EmberComps);
 }
 
+int32 ASelesVillageStage::GetSmokePlumeMeshCount() const
+{
+	return CountVisibleComponents(SmokePlumeMeshComps);
+}
+
+int32 ASelesVillageStage::GetFireFlameMeshCount() const
+{
+	return CountVisibleComponents(FireFlameMeshComps);
+}
+
+int32 ASelesVillageStage::GetEmberCloudMeshCount() const
+{
+	return CountVisibleComponents(EmberCloudMeshComps);
+}
+
+int32 ASelesVillageStage::GetLanternLightCount() const
+{
+	return CountVisibleComponents(LanternLights);
+}
+
 int32 ASelesVillageStage::GetGatePostColliderCount() const
 {
-	int32 ActiveCount = 0;
-	for (const TObjectPtr<UBoxComponent>& Box : GatePostColliders)
-	{
-		if (Box && Box->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
-		{
-			++ActiveCount;
-		}
-	}
-	return ActiveCount;
+	return CountActiveColliderComponents(GatePostColliders);
+}
+
+int32 ASelesVillageStage::GetTreeTrunkColliderCount() const
+{
+	return CountActiveColliderComponents(TreeTrunkColliders);
 }
 
 const UBoxComponent* ASelesVillageStage::GetGatePostCollider(int32 Index) const
 {
 	return GatePostColliders.IsValidIndex(Index) ? GatePostColliders[Index].Get() : nullptr;
+}
+
+const UCapsuleComponent* ASelesVillageStage::GetTreeTrunkCollider(int32 Index) const
+{
+	return TreeTrunkColliders.IsValidIndex(Index) ? TreeTrunkColliders[Index].Get() : nullptr;
 }
 
 const UPointLightComponent* ASelesVillageStage::GetFireLight(int32 Index) const
@@ -734,4 +1151,24 @@ const UNiagaraComponent* ASelesVillageStage::GetSmokePlumeComp(int32 Index) cons
 const UNiagaraComponent* ASelesVillageStage::GetEmberComp(int32 Index) const
 {
 	return EmberComps.IsValidIndex(Index) ? EmberComps[Index].Get() : nullptr;
+}
+
+const UStaticMeshComponent* ASelesVillageStage::GetSmokePlumeMeshComp(int32 Index) const
+{
+	return SmokePlumeMeshComps.IsValidIndex(Index) ? SmokePlumeMeshComps[Index].Get() : nullptr;
+}
+
+const UStaticMeshComponent* ASelesVillageStage::GetFireFlameMeshComp(int32 Index) const
+{
+	return FireFlameMeshComps.IsValidIndex(Index) ? FireFlameMeshComps[Index].Get() : nullptr;
+}
+
+const UStaticMeshComponent* ASelesVillageStage::GetEmberCloudMeshComp(int32 Index) const
+{
+	return EmberCloudMeshComps.IsValidIndex(Index) ? EmberCloudMeshComps[Index].Get() : nullptr;
+}
+
+const UPointLightComponent* ASelesVillageStage::GetLanternLight(int32 Index) const
+{
+	return LanternLights.IsValidIndex(Index) ? LanternLights[Index].Get() : nullptr;
 }
