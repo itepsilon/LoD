@@ -121,9 +121,9 @@ def evaluate_glb_pose_ue(
 ) -> dict[str, tuple[tuple[float, float, float], tuple[float, float, float, float]]]:
     anim = next(a for a in gltf["animations"] if a["name"] == anim_name)
     nodes = gltf["nodes"]
-    num_joints = len(synth_battle_skeletal.BONE_HIERARCHY)
-    local_pos = [ue_convert_vec3(tuple(n["translation"])) for n in nodes[:num_joints]]
-    local_rot = [ue_convert_quat(tuple(n["rotation"])) for n in nodes[:num_joints]]
+    num_nodes = len(nodes)
+    local_pos = [ue_convert_vec3(tuple(n.get("translation", (0.0, 0.0, 0.0)))) for n in nodes]
+    local_rot = [ue_convert_quat(tuple(n.get("rotation", (0.0, 0.0, 0.0, 1.0)))) for n in nodes]
 
     base_times = read_accessor(gltf, blob, anim["samplers"][0]["input"])
     target_t = max(0.0, min(1.0, normalized_time)) * base_times[-1]
@@ -149,26 +149,35 @@ def evaluate_glb_pose_ue(
             q1 = ue_convert_quat(outputs[seg + 1])
             local_rot[node_idx] = ue_quat_slerp(q0, q1, alpha)
 
-    world_pos: list[tuple[float, float, float]] = [(0.0, 0.0, 0.0)] * num_joints
-    world_rot: list[tuple[float, float, float, float]] = [(0.0, 0.0, 0.0, 1.0)] * num_joints
-    for idx, (_bone_name, parent_name) in enumerate(synth_battle_skeletal.BONE_HIERARCHY):
-        if parent_name is None:
-            world_pos[idx] = local_pos[idx]
-            world_rot[idx] = local_rot[idx]
-        else:
-            p_idx = synth_battle_skeletal.BONE_INDEX[parent_name]
-            rotated = ue_quat_rotate_vec(world_rot[p_idx], local_pos[idx])
-            world_pos[idx] = (
-                world_pos[p_idx][0] + rotated[0],
-                world_pos[p_idx][1] + rotated[1],
-                world_pos[p_idx][2] + rotated[2],
-            )
-            world_rot[idx] = ue_quat_mul(world_rot[p_idx], local_rot[idx])
+    parent_of: dict[int, int] = {}
+    for p_idx, node in enumerate(nodes):
+        for c_idx in node.get("children", []):
+            parent_of[c_idx] = p_idx
 
-    return {
-        bone_name: (world_pos[idx], world_rot[idx])
-        for idx, (bone_name, _) in enumerate(synth_battle_skeletal.BONE_HIERARCHY)
-    }
+    world_pos: dict[int, tuple[float, float, float]] = {}
+    world_rot: dict[int, tuple[float, float, float, float]] = {}
+
+    def resolve_world(idx: int) -> tuple[tuple[float, float, float], tuple[float, float, float, float]]:
+        if idx in world_pos:
+            return world_pos[idx], world_rot[idx]
+        if idx not in parent_of:
+            wp, wr = local_pos[idx], local_rot[idx]
+        else:
+            pp, pr = resolve_world(parent_of[idx])
+            rotated = ue_quat_rotate_vec(pr, local_pos[idx])
+            wp = (pp[0] + rotated[0], pp[1] + rotated[1], pp[2] + rotated[2])
+            wr = ue_quat_mul(pr, local_rot[idx])
+        world_pos[idx] = wp
+        world_rot[idx] = wr
+        return wp, wr
+
+    joint_indices = gltf["skins"][0]["joints"] if gltf.get("skins") else list(range(num_nodes))
+    out: dict[str, tuple[tuple[float, float, float], tuple[float, float, float, float]]] = {}
+    for idx in joint_indices:
+        name = nodes[idx].get("name")
+        if name:
+            out[name] = resolve_world(idx)
+    return out
 
 
 def write_tiny_authored_glb(path: str, head_ibm_offset_m: float = 0.0) -> None:
@@ -539,6 +548,84 @@ class TestSynthBattleSkeletal(unittest.TestCase):
             self.assertGreater(len(left_arm_armor), 40, "Expected left arm 3-tier pauldron and vambrace in CrimsonArmor")
             self.assertEqual(len(right_arm_armor), 0, "Right arm must stay unarmored (no right pauldron/vambrace)")
             self.assertGreater(len(right_arm_skin), 40, "Expected bare muscular right arm in Skin slot")
+
+    def test_dart_ue5_rig_slots_and_animations(self) -> None:
+        dart_ue5_glb = os.path.normpath(
+            os.path.join(SCRIPT_DIR, "..", "SourceArt", "Dart", "Dart_UE5.glb")
+        )
+        if not os.path.isfile(dart_ue5_glb):
+            self.skipTest("Dart_UE5.glb not present")
+        gltf, blob = parse_glb(dart_ue5_glb)
+
+        # Native UE5 Manny/Quinn 89-bone rig + weapon_r bone under hand_r
+        self.assertEqual(len(gltf["skins"]), 1)
+        joints = gltf["skins"][0]["joints"]
+        self.assertGreaterEqual(len(joints), 89, f"Expected UE5 Manny rig >= 89 bones, got {len(joints)}")
+        joint_names = [gltf["nodes"][j]["name"] for j in joints]
+        for required in ("pelvis", "spine_01", "spine_03", "head", "upperarm_r", "upperarm_twist_01_r", "hand_r", "middle_01_r", "weapon_r", "weapon_back"):
+            self.assertIn(required, joint_names, f"Missing UE5 bone {required}")
+        hand_r_node = joints[joint_names.index("hand_r")]
+        weapon_r_node = joints[joint_names.index("weapon_r")]
+        spine_03_node = joints[joint_names.index("spine_03")]
+        weapon_back_node = joints[joint_names.index("weapon_back")]
+        self.assertIn(weapon_r_node, gltf["nodes"][hand_r_node].get("children", []), "weapon_r must be a child of hand_r")
+        self.assertIn(weapon_back_node, gltf["nodes"][spine_03_node].get("children", []), "weapon_back must be a child of spine_03")
+
+        # Exact 6 semantic material slots matching DART_MATERIAL_SLOTS
+        expected_slots = list(synth_battle_skeletal.DART_MATERIAL_SLOTS)
+        prims = gltf["meshes"][0]["primitives"]
+        self.assertEqual(len(prims), 6)
+        mat_names = [gltf["materials"][p["material"]]["name"] for p in prims]
+        for expected in expected_slots:
+            self.assertTrue(any(expected in m for m in mat_names), f"Missing Dart slot {expected} in {mat_names}")
+
+        # Polycount budget & grounded height (~1.90 m)
+        total_tris = 0
+        min_y, max_y = 1e9, -1e9
+        for prim in prims:
+            positions = read_accessor(gltf, blob, prim["attributes"]["POSITION"])
+            indices = read_accessor(gltf, blob, prim["indices"])
+            weights = read_accessor(gltf, blob, prim["attributes"]["WEIGHTS_0"])
+            total_tris += len(indices) // 3
+            for p in positions:
+                min_y = min(min_y, p[1])
+                max_y = max(max_y, p[1])
+            for w in weights:
+                self.assertAlmostEqual(sum(w), 1.0, places=3)
+        self.assertGreaterEqual(total_tris, 20000)
+        self.assertLessEqual(total_tris, 80000)
+        self.assertGreaterEqual(min_y, -0.02)
+        self.assertLessEqual(min_y, 0.02)
+        self.assertGreater(max_y, 1.80)
+
+        # All 19 expected Battle Anim_* clips + 3 unarmed Field clips present with positive durations
+        anims = {a["name"]: a for a in gltf["animations"]}
+        for cue in list(synth_battle_skeletal.HUMANOID_CUES) + ["FieldIdle", "FieldWalk", "FieldRun"]:
+            aname = f"Anim_{cue}"
+            self.assertIn(aname, anims, f"Missing UE5 animation {aname}")
+            anim = anims[aname]
+            self.assertGreater(len(anim["channels"]), 20)
+            samp0 = anim["samplers"][anim["channels"][0]["sampler"]]
+            times = read_accessor(gltf, blob, samp0["input"])
+            self.assertGreater(times[-1], 0.1)
+
+        # Verify weapon_back diagonal sheath in FieldIdle (hilt over right shoulder, tip down-left behind back, above ground)
+        fid_pose = evaluate_glb_pose_ue(gltf, blob, "Anim_FieldIdle", 0.25)
+        wb_pos, wb_rot = fid_pose["weapon_back"]
+        blade_tip_off = ue_quat_rotate_vec(wb_rot, (0.0, 0.0, 114.0))
+        blade_tip = (wb_pos[0] + blade_tip_off[0], wb_pos[1] + blade_tip_off[1], wb_pos[2] + blade_tip_off[2])
+        self.assertLess(wb_pos[1], -10.0, f"weapon_back hilt should sit behind Dart's back (UE -Y), got {wb_pos}")
+        self.assertGreater(wb_pos[2], 140.0, f"weapon_back hilt should sit near right shoulder, got {wb_pos}")
+        self.assertGreater(blade_tip[2], 35.0, f"weapon_back blade tip must stay clear of floor, got {blade_tip}")
+        self.assertLess(blade_tip[2], wb_pos[2] - 75.0, f"weapon_back blade must point downward across back, got {blade_tip}")
+
+        # Verify Battle RunForward keeps sword in natural forward grip (tip ahead of hand_r, not flipped backward!)
+        brun_pose = evaluate_glb_pose_ue(gltf, blob, "Anim_RunForward", 0.25)
+        wr_pos, wr_rot = brun_pose["weapon_r"]
+        run_tip_off = ue_quat_rotate_vec(wr_rot, (0.0, 0.0, 114.0))
+        run_tip = (wr_pos[0] + run_tip_off[0], wr_pos[1] + run_tip_off[1], wr_pos[2] + run_tip_off[2])
+        self.assertGreater(run_tip[1], wr_pos[1] + 25.0, f"Battle RunForward sword should point forward, not reverse-grip back: wr={wr_pos} tip={run_tip}")
+        self.assertGreater(run_tip[2], 15.0, f"Battle RunForward sword tip must stay clear of floor: {run_tip}")
 
 
 if __name__ == "__main__":

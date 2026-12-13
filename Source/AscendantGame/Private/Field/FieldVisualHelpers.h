@@ -264,6 +264,31 @@ namespace FieldActorHelpers
 		return Cast<UBattleAnimInstance>(InSkelComp->GetAnimInstance());
 	}
 
+	inline void PushLocomotionSequencePose(
+		UBattleAnimInstance* InAnimInstance,
+		UAnimSequence* InActiveSeq,
+		float InActiveTimeSeconds,
+		UAnimSequence* InPrevSeq,
+		float InPrevTimeSeconds,
+		float InBlendAlpha)
+	{
+		if (!InAnimInstance)
+		{
+			return;
+		}
+		UAnimSequence* PrevSeq = (InBlendAlpha < 0.999f) ? InPrevSeq : nullptr;
+
+		FBattleAnimPoseRequest Req;
+		Req.ActiveSequence = InActiveSeq;
+		Req.ActiveTimeSeconds = InActiveSeq ? FMath::Fmod(FMath::Max(0.0f, InActiveTimeSeconds), FMath::Max(0.01f, InActiveSeq->GetPlayLength())) : 0.0f;
+		Req.bActiveLooping = true;
+		Req.PreviousSequence = PrevSeq;
+		Req.PreviousTimeSeconds = PrevSeq ? FMath::Fmod(FMath::Max(0.0f, InPrevTimeSeconds), FMath::Max(0.01f, PrevSeq->GetPlayLength())) : 0.0f;
+		Req.bPreviousLooping = true;
+		Req.BlendAlpha = FMath::Clamp(InBlendAlpha, 0.0f, 1.0f);
+		InAnimInstance->SetPoseRequest(Req);
+	}
+
 	inline void PushLocomotionPose(
 		UBattleAnimInstance* InAnimInstance,
 		const UCombatantAnimSet* InAnimSet,
@@ -279,15 +304,12 @@ namespace FieldActorHelpers
 		}
 		UAnimSequence* ActiveSeq = InAnimSet->ResolveClip(InActiveCue);
 		UAnimSequence* PrevSeq = (InBlendAlpha < 0.999f) ? InAnimSet->ResolveClip(InPrevCue) : nullptr;
-
-		FBattleAnimPoseRequest Req;
-		Req.ActiveSequence = ActiveSeq;
-		Req.ActiveTimeSeconds = ActiveSeq ? FMath::Fmod(FMath::Max(0.0f, InActiveTimeSeconds), FMath::Max(0.01f, ActiveSeq->GetPlayLength())) : 0.0f;
-		Req.bActiveLooping = true;
-		Req.PreviousSequence = PrevSeq;
-		Req.PreviousTimeSeconds = PrevSeq ? FMath::Fmod(FMath::Max(0.0f, InPrevTimeSeconds), FMath::Max(0.01f, PrevSeq->GetPlayLength())) : 0.0f;
-		Req.bPreviousLooping = true;
-		Req.BlendAlpha = FMath::Clamp(InBlendAlpha, 0.0f, 1.0f);
-		InAnimInstance->SetPoseRequest(Req);
+		PushLocomotionSequencePose(
+			InAnimInstance,
+			ActiveSeq,
+			InActiveTimeSeconds,
+			PrevSeq,
+			InPrevTimeSeconds,
+			InBlendAlpha);
 	}
 }
