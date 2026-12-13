@@ -42,6 +42,7 @@ OUT_SHEET = os.path.join(HERE, "Previews", "Seles_3D_Overview.png")
 # Material slot name -> texture file prefix (special keys for TerrainMaster / Water / VFX)
 MATERIAL_TEX_MAP: dict[str, str | None] = {
     "M_Seles_TerrainMaster": "__TERRAIN_MASTER__",
+    "M_Seles_VistaMountains": "__VISTA_RING__",
     "M_Seles_Grass": "T_Seles_Grass",
     "M_Seles_DirtRoad": "T_Seles_DirtRoad",
     "M_Seles_Cobble": "T_Seles_Cobble",
@@ -57,14 +58,20 @@ MATERIAL_TEX_MAP: dict[str, str | None] = {
     "M_Seles_Well": "T_Seles_Well",
     "M_Seles_AncientTree": "T_Seles_AncientTree",
     "M_Seles_PineTree": "T_Seles_PineTree",
+    "M_Seles_SpruceTree": "T_Seles_SpruceTree",
     "M_Seles_AutumnTree": "T_Seles_AutumnTree",
     "M_Seles_CliffBoulder": "T_Seles_CliffBoulder",
     "M_Seles_SavePoint": "T_Seles_SavePoint",
     "M_Seles_TreasureChest": "T_Seles_TreasureChest",
     "M_Seles_Footbridge": "T_Seles_Footbridge",
     "M_Seles_TimberGate": "T_Seles_TimberGate",
+    "M_Seles_VillageClutter": "T_Seles_VillageClutter",
+    "M_Seles_StoneWall": "T_Seles_StoneWall",
+    "M_Seles_WildflowerBush": "T_Seles_WildflowerBush",
     "M_Seles_FoliageGrass": "T_Seles_FoliageGrass",
     "M_Seles_FoliageFern": "T_Seles_FoliageFern",
+    "M_Seles_CreekReeds": "T_Seles_CreekReeds",
+    "M_Seles_FallenLeaves": "T_Seles_FallenLeaves",
     "M_Seles_CharredWood": "T_Seles_CharredWood",
     "M_Seles_ArcheryTarget": "T_Seles_ArcheryTarget",
     "M_Seles_Lantern": "T_Seles_Lantern",
@@ -72,6 +79,7 @@ MATERIAL_TEX_MAP: dict[str, str | None] = {
     "M_Seles_FireFlame": "__VFX_FIRE__",
     "M_Seles_Embers": "__VFX_EMBERS__",
     "M_Seles_Stardust": "__VFX_STARDUST__",
+    "M_Seles_Waterfall": "__VFX_WATERFALL__",
 }
 
 BUILT_MATERIALS: dict[str, bpy.types.Material] = {}
@@ -246,6 +254,44 @@ def build_terrain_master_material() -> bpy.types.Material:
     return mat
 
 
+def build_vista_ring_material() -> bpy.types.Material:
+    """Alpine forest -> highland granite -> sunlit snowcap shader driven by VistaWeights COLOR_0."""
+    mat = bpy.data.materials.new("PBR_M_Seles_VistaMountains")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+
+    geom = nt.nodes.new("ShaderNodeNewGeometry")
+    coord = nt.nodes.new("ShaderNodeVectorMath")
+    coord.operation = "SCALE"
+    coord.inputs["Scale"].default_value = 0.055
+    nt.links.new(geom.outputs["Position"], coord.inputs[0])
+
+    grass_bc = _load_tex_node(nt, "T_Seles_Grass_BC.png", False)
+    cliff_bc = _load_tex_node(nt, "T_Seles_CliffRock_BC.png", False)
+    nt.links.new(coord.outputs["Vector"], grass_bc.inputs["Vector"])
+    nt.links.new(coord.outputs["Vector"], cliff_bc.inputs["Vector"])
+
+    forest_tint = nt.nodes.new("ShaderNodeVectorMath")
+    forest_tint.operation = "MULTIPLY"
+    forest_tint.inputs[1].default_value = (0.48, 0.56, 0.44)
+    nt.links.new(grass_bc.outputs["Color"], forest_tint.inputs[0])
+
+    attr = nt.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = "SplatWeights"
+    sep_w = nt.nodes.new("ShaderNodeSeparateColor")
+    nt.links.new(attr.outputs["Color"], sep_w.inputs["Color"])
+
+    snow_rgb = nt.nodes.new("ShaderNodeRGB")
+    snow_rgb.outputs["Color"].default_value = (0.86, 0.90, 0.95, 1.0)
+
+    col = _mix_rgba(nt, sep_w.outputs["Green"], forest_tint.outputs["Vector"], cliff_bc.outputs["Color"])
+    col = _mix_rgba(nt, sep_w.outputs["Blue"], col, snow_rgb.outputs["Color"])
+    nt.links.new(col, bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = 0.86
+    return mat
+
+
 def build_vfx_preview_material(mat_name: str, kind: str) -> bpy.types.Material:
     mat = bpy.data.materials.new(f"PBR_{mat_name}")
     mat.use_nodes = True
@@ -316,6 +362,31 @@ def build_vfx_preview_material(mat_name: str, kind: str) -> bpy.types.Material:
         nt.links.new(sep_rgb.outputs["Blue"], mul_em.inputs[0])
         nt.links.new(mul_em.outputs["Value"], bsdf.inputs["Emission Strength"])
         nt.links.new(sep_rgb.outputs["Blue"], bsdf.inputs["Alpha"])
+    elif kind == "__VFX_WATERFALL__":
+        bsdf.inputs["Base Color"].default_value = (0.64, 0.86, 0.94, 1.0)
+        bsdf.inputs["Emission Color"].default_value = (0.76, 0.92, 0.98, 1.0)
+        bsdf.inputs["Roughness"].default_value = 0.24
+        add_n = nt.nodes.new("ShaderNodeMath")
+        add_n.operation = "MAXIMUM"
+        nt.links.new(sep_rgb.outputs["Red"], add_n.inputs[0])
+        nt.links.new(sep_rgb.outputs["Green"], add_n.inputs[1])
+        mul_em = nt.nodes.new("ShaderNodeMath")
+        mul_em.operation = "MULTIPLY"
+        mul_em.inputs[1].default_value = 0.45
+        nt.links.new(add_n.outputs["Value"], mul_em.inputs[0])
+        nt.links.new(mul_em.outputs["Value"], bsdf.inputs["Emission Strength"])
+        mul_a = nt.nodes.new("ShaderNodeMath")
+        mul_a.operation = "MULTIPLY"
+        nt.links.new(add_n.outputs["Value"], mul_a.inputs[0])
+        nt.links.new(clamp_v.outputs["Result"], mul_a.inputs[1])
+        bias_a = nt.nodes.new("ShaderNodeMapRange")
+        bias_a.clamp = True
+        bias_a.inputs["From Min"].default_value = 0.15
+        bias_a.inputs["From Max"].default_value = 0.85
+        bias_a.inputs["To Min"].default_value = 0.18
+        bias_a.inputs["To Max"].default_value = 0.82
+        nt.links.new(mul_a.outputs["Value"], bias_a.inputs["Value"])
+        nt.links.new(bias_a.outputs["Result"], bsdf.inputs["Alpha"])
     else:
         # __VFX_STARDUST__: radial UV falloff from (0.5, 0.5) so sparkle fades softly
         bsdf.inputs["Base Color"].default_value = (1.0, 0.94, 0.68, 1.0)
@@ -355,6 +426,11 @@ def build_material(mat_name: str) -> bpy.types.Material:
     prefix = MATERIAL_TEX_MAP.get(mat_name)
     if prefix == "__TERRAIN_MASTER__":
         mat = build_terrain_master_material()
+        BUILT_MATERIALS[mat_name] = mat
+        return mat
+
+    if prefix == "__VISTA_RING__":
+        mat = build_vista_ring_material()
         BUILT_MATERIALS[mat_name] = mat
         return mat
 
@@ -513,7 +589,9 @@ def build_scene() -> None:
 
     template_names = (
         "SM_Seles_Terrain",
+        "SM_Seles_VistaRing",
         "SM_Seles_CreekWater",
+        "SM_Seles_Waterfall",
         "SM_Seles_ManorHouse",
         "SM_Seles_CottageIntact",
         "SM_Seles_CottageShingled",
@@ -523,6 +601,7 @@ def build_scene() -> None:
         "SM_Seles_Footbridge",
         "SM_Seles_TimberGate",
         "SM_Seles_PineTree",
+        "SM_Seles_SpruceTree",
         "SM_Seles_AutumnTree",
         "SM_Seles_CliffBoulder",
         "SM_Seles_SavePoint",
@@ -539,6 +618,10 @@ def build_scene() -> None:
         "SM_Seles_StardustGlint",
         "SM_Seles_GrassTuft",
         "SM_Seles_FernBush",
+        "SM_Seles_WildflowerBush",
+        "SM_Seles_CreekReeds",
+        "SM_Seles_SteppingStone",
+        "SM_Seles_FallenLeaves",
         "SM_Seles_CharredDebris",
         "SM_Seles_ArcheryTarget",
         "SM_Seles_WeaponRack",
@@ -547,9 +630,11 @@ def build_scene() -> None:
     )
     templates = {name: load_glb_mesh_template(name) for name in template_names}
 
-    # Terrain & Creek Water
+    # Terrain, Alpine Vista Ring, Creek Water & Waterfall
     place_instance(templates["SM_Seles_Terrain"], "Terrain", 0.0, 0.0, z_ue_m=0.0)
+    place_instance(templates["SM_Seles_VistaRing"], "VistaRing", 0.0, 0.0, z_ue_m=0.0)
     place_instance(templates["SM_Seles_CreekWater"], "CreekWater", 0.0, 0.0, z_ue_m=0.0)
+    place_instance(templates["SM_Seles_Waterfall"], "Waterfall", 33.5, 41.5, yaw_ue_deg=-148.0, z_offset_m=-0.35)
 
     # Hero Landmarks (Blender -Y = UE +Y front facing; Footbridge along X)
     place_instance(templates["SM_Seles_Well"], "Well", 0.0, 0.0, yaw_ue_deg=15.0)
@@ -774,7 +859,7 @@ def build_scene() -> None:
             )
             grass_count += 1
 
-    # Perimeter Mountain Pines & Golden-Amber Autumn Trees (Hyper3D Rodin 2K PBR)
+    # Perimeter Mountain Pines, Alpine Spruce & Golden-Amber Autumn Trees (Hyper3D Rodin 2K PBR)
     pine_coords = (
         (-38, -32, 1.10), (-34, -20, 1.00), (-36, -6, 1.15), (-34, 8, 1.00), (-38, 22, 1.10),
         (-28, -36, 1.05), (-16, -38, 1.20), (-2, -37, 1.05), (10, -37, 1.15), (36, -36, 1.10),
@@ -785,6 +870,16 @@ def build_scene() -> None:
     for idx, (px, py, ps) in enumerate(pine_coords):
         place_instance(templates["SM_Seles_PineTree"], f"Pine_{idx}", px, py, yaw_ue_deg=(idx * 47.0) % 360.0, scale=(ps, ps, ps))
 
+    spruce_coords = (
+        (-42, -26, 1.08), (-42, -12, 1.02), (-42, 14, 1.12), (-32, -32, 0.96), (-22, -38, 1.10),
+        (-8, -40, 1.04), (6, -39, 1.12), (20, -39, 1.06), (34, -39, 1.14), (42, -30, 1.08),
+        (44, -18, 1.00), (44, 22, 1.12), (38, 36, 1.04), (24, 41, 1.10), (10, 41, 1.02),
+        (-4, 40, 1.08), (-16, 41, 1.00), (-32, 42, 1.12), (-44, 28, 1.06), (-28, -14, 0.92),
+        (22, 33, 0.94), (-14, 28, 0.90), (35, -18, 0.95), (-46, -2, 1.15), (48, 28, 1.12),
+    )
+    for idx, (sx, sy, ss) in enumerate(spruce_coords):
+        place_instance(templates["SM_Seles_SpruceTree"], f"Spruce_{idx}", sx, sy, yaw_ue_deg=(idx * 53.0) % 360.0, scale=(ss, ss, ss))
+
     autumn_coords = (
         (-18, -29, 0.95), (6, -30, 0.90), (19, 31, 0.95), (-9, 25, 0.90),
         (-29, 14, 0.95), (34, -15, 0.90), (18, -11, 0.85), (-25, -10, 0.90),
@@ -792,41 +887,83 @@ def build_scene() -> None:
     for idx, (ax, ay, asc) in enumerate(autumn_coords):
         place_instance(templates["SM_Seles_AutumnTree"], f"Autumn_{idx}", ax, ay, yaw_ue_deg=(idx * 63.0) % 360.0, scale=(asc, asc, asc))
 
-    # Golden-Orange Dusk Lighting matching Seles_Overview_Concept.jpg
+    # Storytelling Dressing: Wildflower Bushes, Creek Reeds, Stepping Stones & Fallen Leaves
+    wildflower_specs = (
+        (-8.8, -19.2, 0.95), (-2.2, -19.5, 0.90), (-10.5, -22.8, 1.00), (0.5, -24.5, 0.92),
+        (8.8, -4.5, 0.88), (14.2, -8.5, 0.94), (20.2, 18.2, 0.92), (25.5, 22.8, 0.96),
+        (8.8, 25.5, 0.90), (14.5, 29.2, 0.95), (4.8, 4.2, 0.85), (-4.8, -4.8, 0.86),
+        (-12.2, 12.2, 0.92), (-14.5, 16.5, 0.90), (15.0, -25.0, 0.88), (27.5, -24.5, 0.92),
+        (-19.5, 25.8, 0.90), (-26.5, 29.5, 0.95), (6.5, 16.5, 0.92), (-18.5, -12.5, 0.94),
+    )
+    for idx, (wx, wy, ws) in enumerate(wildflower_specs):
+        place_instance(templates["SM_Seles_WildflowerBush"], f"WildflowerBush_{idx}", wx, wy, yaw_ue_deg=(idx * 67.0) % 360.0, scale=(ws, ws, ws))
+
+    reed_count = 0
+    for _ in range(900):
+        if reed_count >= 65:
+            break
+        rx = rng.uniform(-44.0, 32.0)
+        ry = rng.uniform(-6.0, 42.0)
+        if math.hypot(rx + 17.5, ry - 21.0) < 4.3:
+            continue
+        dc = _dist_polyline_2d(rx, ry, CREEK_POINTS_UE_M)
+        if 1.55 <= dc <= 3.15:
+            rsc = rng.uniform(0.82, 1.18)
+            place_instance(templates["SM_Seles_CreekReeds"], f"CreekReeds_{reed_count}", rx, ry, yaw_ue_deg=rng.uniform(0.0, 360.0), scale=(rsc, rsc, rsc), z_offset_m=-0.04)
+            reed_count += 1
+
+    stepping_paths = (
+        ((-4.2, -13.5), (-5.2, -19.0), 5),
+        ((6.8, -3.5), (10.2, -5.8), 4),
+        ((-12.5, 13.0), (-15.0, 17.2), 4),
+        ((-20.2, 23.8), (-22.6, 26.2), 4),
+    )
+    stone_idx = 0
+    for (sx0, sy0), (sx1, sy1), cnt in stepping_paths:
+        yaw_s = math.degrees(math.atan2(sy1 - sy0, sx1 - sx0))
+        for k in range(cnt):
+            t = (k + 0.5) / cnt
+            place_instance(templates["SM_Seles_SteppingStone"], f"SteppingStone_{stone_idx}", sx0 + (sx1 - sx0) * t, sy0 + (sy1 - sy0) * t, yaw_ue_deg=yaw_s + (k % 2) * 18.0)
+            stone_idx += 1
+
+    for idx, (lx, ly) in enumerate(((26.5, -28.0), (30.5, -28.0), (27.8, -31.5), (21.5, -26.5), (24.0, -22.5), (-18.0, -29.0), (6.0, -30.0), (19.0, 31.0), (-9.0, 25.0), (-25.0, -10.0))):
+        place_instance(templates["SM_Seles_FallenLeaves"], f"FallenLeaves_{idx}", lx, ly, yaw_ue_deg=(idx * 41.0) % 360.0)
+
+    # Warm Golden Late-Afternoon Lighting matching Seles_Overview_Concept.jpg
     scene.render.engine = "BLENDER_EEVEE_NEXT"
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.look = "AgX - Medium High Contrast"
 
-    world = bpy.data.worlds.new("SelesDuskWorld")
+    world = bpy.data.worlds.new("SelesAfternoonWorld")
     world.use_nodes = True
     wnt = world.node_tree
     bg = wnt.nodes["Background"]
-    bg.inputs["Color"].default_value = (0.52, 0.31, 0.19, 1.0)
-    bg.inputs["Strength"].default_value = 0.90
+    bg.inputs["Color"].default_value = (0.56, 0.68, 0.84, 1.0)
+    bg.inputs["Strength"].default_value = 0.95
     scene.world = world
 
-    sun = bpy.data.lights.new("DuskSun", "SUN")
-    sun.energy = 5.0
-    sun.color = (1.0, 0.60, 0.28)
-    sun.angle = math.radians(2.5)
-    sun_obj = bpy.data.objects.new("DuskSun", sun)
-    sun_obj.rotation_euler = (math.radians(68.0), 0.0, math.radians(-125.0))
+    sun = bpy.data.lights.new("AfternoonSun", "SUN")
+    sun.energy = 5.2
+    sun.color = (1.0, 0.85, 0.64)
+    sun.angle = math.radians(2.2)
+    sun_obj = bpy.data.objects.new("AfternoonSun", sun)
+    sun_obj.rotation_euler = (math.radians(55.0), 0.0, math.radians(-136.0))
     col.objects.link(sun_obj)
 
     fill = bpy.data.lights.new("SkyFill", "SUN")
-    fill.energy = 1.15
-    fill.color = (0.62, 0.70, 0.92)
+    fill.energy = 1.25
+    fill.color = (0.68, 0.80, 0.98)
     fill_obj = bpy.data.objects.new("SkyFill", fill)
-    fill_obj.rotation_euler = (math.radians(40.0), 0.0, math.radians(55.0))
+    fill_obj.rotation_euler = (math.radians(40.0), 0.0, math.radians(44.0))
     col.objects.link(fill_obj)
 
-    log(f"assembled 3D Seles village scene (grass={grass_count}, ferns={fern_count}, debris={debris_idx})")
+    log(f"assembled 3D Seles village scene (grass={grass_count}, ferns={fern_count}, reeds={reed_count}, stones={stone_idx}, debris={debris_idx})")
 
 
 def render_overview_sheet() -> None:
     scene = bpy.context.scene
     cam = bpy.data.objects.new("OverviewCam", bpy.data.cameras.new("OverviewCam"))
-    cam.data.clip_end = 500.0
+    cam.data.clip_end = 900.0
     scene.collection.objects.link(cam)
     scene.camera = cam
 

@@ -4,7 +4,7 @@ Usage:
     /Applications/Blender.app/Contents/MacOS/Blender --background --python \
         Content/SourceArt/Seles/prepare_seles_hero_asset.py -- \
         --input-glb <path> --out-name SM_Seles_ManorHouse --tex-prefix T_Seles_Manor \
-        --target-tris 20000 --target-height-m 9.5 [--yaw-deg 0] [--sink-m 0] [--bake-ember-mask]
+        --target-tris 20000 --target-height-m 9.5 [--yaw-deg 0] [--sink-m 0] [--ao-floor 0.48] [--bake-ember-mask]
 
 Outputs:
     Content/SourceArt/Seles/Meshes/<out-name>.glb
@@ -238,6 +238,7 @@ def extract_and_bake_pbr(
     tex_prefix: str,
     size: int = 2048,
     bake_ember_mask: bool = False,
+    ao_floor: float = 0.48,
 ) -> dict[str, str]:
     """Extracts Rodin PBR textures at 2048x2048, bakes clean Cycles AO on `low`, and writes BC/N/ORM PNGs."""
     bc_img, mr_img, n_img = find_rodin_pbr_images(high)
@@ -292,7 +293,7 @@ def extract_and_bake_pbr(
     log(f"baked 2048px AO for '{tex_prefix}' in {time.time() - t0:.1f}s")
 
     orm_arr = np.zeros((size, size, 3), dtype=np.float32)
-    orm_arr[..., 0] = np.clip(0.38 + 0.62 * ao_arr, 0.0, 1.0)
+    orm_arr[..., 0] = np.clip(ao_floor + (1.0 - ao_floor) * ao_arr, 0.0, 1.0)
     orm_arr[..., 1] = np.clip(rgh_arr, 0.14, 0.96)
     orm_arr[..., 2] = np.clip(met_arr, 0.0, 1.0)
 
@@ -632,6 +633,7 @@ def main() -> None:
     ap.add_argument("--compress-below-z", type=float, default=None)
     ap.add_argument("--compress-below-factor", type=float, default=1.0)
     ap.add_argument("--bake-ember-mask", action="store_true")
+    ap.add_argument("--ao-floor", type=float, default=0.48)
     ap.add_argument("--skip-preview", action="store_true")
     ap.add_argument("--out-dir", default=HERE)
     args = ap.parse_args(argv)
@@ -668,6 +670,7 @@ def main() -> None:
         args.tex_prefix,
         size=2048,
         bake_ember_mask=args.bake_ember_mask,
+        ao_floor=args.ao_floor,
     )
     bpy.data.objects.remove(high, do_unlink=True)
 

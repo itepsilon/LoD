@@ -22,10 +22,8 @@ WORLD_MESH_SPECS: dict[str, tuple[int, int, int, tuple[str, ...]]] = {
     "SM_Seles_VistaRing": (4000, 32000, 1, ("M_Seles_VistaMountains",)),
     "SM_Seles_FenceSplitRail": (40, 2000, 1, ("M_Seles_Wood",)),
     "SM_Seles_FencePalisade": (60, 2500, 1, ("M_Seles_Wood",)),
-    "SM_Seles_StoneWall": (40, 2500, 1, ("M_Seles_Stone",)),
     "SM_Seles_Gravestone": (40, 2500, 1, ("M_Seles_Stone",)),
     "SM_Seles_TrainingDummy": (80, 3500, 1, ("M_Seles_Wood",)),
-    "SM_Seles_VillageClutter": (80, 4500, 1, ("M_Seles_Wood",)),
 }
 
 WORLD_TEX_PREFIXES = (
@@ -93,6 +91,10 @@ HERO_MESH_SPECS: dict[str, tuple[int, int, float, float, str]] = {
     "SM_Seles_TreasureChest": (2000, 8000, 0.7, 1.5, "M_Seles_TreasureChest"),
     "SM_Seles_Footbridge": (1500, 12000, 0.4, 2.2, "M_Seles_Footbridge"),
     "SM_Seles_TimberGate": (1500, 12000, 3.4, 5.6, "M_Seles_TimberGate"),
+    "SM_Seles_SpruceTree": (4000, 16000, 9.5, 13.0, "M_Seles_SpruceTree"),
+    "SM_Seles_VillageClutter": (3000, 14000, 1.3, 2.5, "M_Seles_VillageClutter"),
+    "SM_Seles_StoneWall": (2000, 10000, 0.95, 1.75, "M_Seles_StoneWall"),
+    "SM_Seles_WildflowerBush": (1500, 9000, 0.70, 1.55, "M_Seles_WildflowerBush"),
 }
 
 HERO_TEX_PREFIXES = (
@@ -109,6 +111,10 @@ HERO_TEX_PREFIXES = (
     "T_Seles_TreasureChest",
     "T_Seles_Footbridge",
     "T_Seles_TimberGate",
+    "T_Seles_SpruceTree",
+    "T_Seles_VillageClutter",
+    "T_Seles_StoneWall",
+    "T_Seles_WildflowerBush",
 )
 
 
@@ -375,6 +381,15 @@ class TestSelesAssets(unittest.TestCase):
                 span_y = info["max_gltf"][2] - info["min_gltf"][2]
                 self.assertGreaterEqual(span_x, 4.8, f"Footbridge length along X {span_x:.2f}m < 4.8m")
                 self.assertGreaterEqual(span_y, 2.2, f"Footbridge width along Y {span_y:.2f}m < 2.2m")
+            elif name == "SM_Seles_StoneWall":
+                span_x = info["max_gltf"][0] - info["min_gltf"][0]
+                span_y = info["max_gltf"][2] - info["min_gltf"][2]
+                self.assertGreaterEqual(span_x, 3.2, f"StoneWall length along X {span_x:.2f}m < 3.2m")
+                self.assertGreater(
+                    span_x,
+                    span_y * 2.0,
+                    f"StoneWall must run along X (span_x={span_x:.2f}m, span_y={span_y:.2f}m)",
+                )
 
         for prefix in HERO_TEX_PREFIXES:
             for suffix in ("BC", "N", "ORM"):
