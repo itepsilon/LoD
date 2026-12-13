@@ -9,12 +9,19 @@
 #include "Engine/Engine.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/GameInstance.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Field/FieldHeroCharacter.h"
 #include "Field/SelesVillageLayout.h"
 #include "Field/SelesVillageStage.h"
+#include "Game/FieldPlayerController.h"
+#include "Game/SelesFieldGameMode.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "NiagaraComponent.h"
+#include "UI/FieldHUDWidget.h"
 #include "AscendantGameTestFlags.h"
 #include <cmath>
 
@@ -28,7 +35,7 @@ namespace
 		UWorld* World = nullptr;
 		uint64 SavedFrameCounter = 0;
 
-		bool Create()
+		bool Create(const TCHAR* InTravelUrl = TEXT("/Engine/Maps/Entry?NoBattle"), bool bInBeginPlay = true)
 		{
 			if (!GEngine)
 			{
@@ -48,11 +55,15 @@ namespace
 			GameInstance->Init();
 
 			SavedFrameCounter = GFrameCounter;
-			FURL TravelURL(nullptr, TEXT("/Engine/Maps/Entry?NoBattle"), TRAVEL_Absolute);
+			FURL TravelURL(nullptr, InTravelUrl ? InTravelUrl : TEXT("/Engine/Maps/Entry?NoBattle"), TRAVEL_Absolute);
 			World->SetGameMode(TravelURL);
 			World->InitializeActorsForPlay(TravelURL);
-			World->BeginPlay();
-			return World->HasBegunPlay();
+			if (bInBeginPlay)
+			{
+				World->BeginPlay();
+				return World->HasBegunPlay();
+			}
+			return true;
 		}
 
 		void Tick(float DeltaSeconds)
@@ -412,6 +423,217 @@ void FSelesVillageStageSpec::Define()
 					FMath::IsNearlyEqual(Fire->Intensity, BeforeIntensities[FireIdx], 1.0f));
 			}
 		}
+	});
+}
+
+BEGIN_DEFINE_SPEC(FSelesVillageHeroExplorationSpec, "Ascendant.Game.Seles.HeroExploration", ASCENDANT_GAME_TEST_FLAGS)
+END_DEFINE_SPEC(FSelesVillageHeroExplorationSpec)
+
+void FSelesVillageHeroExplorationSpec::Define()
+{
+	It(TEXT("spawns ASelesVillageStage and Dart via ASelesFieldGameMode, keeps Dart safely in Seles without Sanctum teleport, and recovers out-of-bounds fall"), [this]()
+	{
+		FScopedSelesTestWorld TestWorld;
+		if (!TestTrue(
+			TEXT("Created SelesFieldGameMode world"),
+			TestWorld.Create(TEXT("/Engine/Maps/Entry?Game=/Script/AscendantGame.SelesFieldGameMode"))))
+		{
+			return;
+		}
+
+		ASelesFieldGameMode* SelesGM = Cast<ASelesFieldGameMode>(TestWorld.World->GetAuthGameMode());
+		if (!TestNotNull(TEXT("ASelesFieldGameMode active"), SelesGM))
+		{
+			return;
+		}
+
+		TestEqual(
+			TEXT("SelesFieldGameMode uses AFieldHeroCharacter"),
+			SelesGM->DefaultPawnClass.Get(),
+			static_cast<UClass*>(AFieldHeroCharacter::StaticClass()));
+		TestEqual(
+			TEXT("SelesFieldGameMode uses AFieldPlayerController"),
+			SelesGM->PlayerControllerClass.Get(),
+			static_cast<UClass*>(AFieldPlayerController::StaticClass()));
+
+		int32 StageCount = 0;
+		for (TActorIterator<ASelesVillageStage> It(TestWorld.World); It; ++It)
+		{
+			if (IsValid(*It))
+			{
+				++StageCount;
+			}
+		}
+		TestEqual(TEXT("Exactly one ASelesVillageStage spawned"), StageCount, 1);
+
+		ASelesVillageStage* Stage = SelesGM->GetStage();
+		if (TestNotNull(TEXT("SelesFieldGameMode initialized Stage"), Stage))
+		{
+			TestEqual(TEXT("Stage built 3 intact cottages"), Stage->GetIntactCottageCount(), 3);
+			TestEqual(TEXT("Stage built 3 burned cottages"), Stage->GetBurnedCottageCount(), 3);
+		}
+
+		AFieldPlayerController* PC = TestWorld.World->SpawnActor<AFieldPlayerController>();
+		if (!TestNotNull(TEXT("AFieldPlayerController spawned"), PC))
+		{
+			return;
+		}
+		SelesGM->RestartPlayer(PC);
+
+		AFieldHeroCharacter* Hero = Cast<AFieldHeroCharacter>(PC->GetPawn());
+		if (!TestNotNull(TEXT("RestartPlayer spawned and possessed AFieldHeroCharacter"), Hero))
+		{
+			return;
+		}
+
+		const FVector ExpectedSpawn = FSelesVillageLayout::GetVillageSpawnLocation();
+		const float ExpectedYaw = FSelesVillageLayout::GetVillageSpawnYaw();
+		TestTrue(
+			TEXT("Dart spawned at SE arrival trail location"),
+			Hero->GetActorLocation().Equals(ExpectedSpawn, 1.0));
+		TestNearlyEqual(
+			TEXT("Dart faces NW along SE trail"),
+			static_cast<float>(FRotator::NormalizeAxis(Hero->GetActorRotation().Yaw)),
+			ExpectedYaw,
+			0.5f);
+		TestNearlyEqual(
+			TEXT("ControlRotation pitch set to -12"),
+			static_cast<float>(FRotator::NormalizeAxis(PC->GetControlRotation().Pitch)),
+			-12.0f,
+			0.5f);
+		TestNearlyEqual(
+			TEXT("ControlRotation yaw matches SE trail spawn"),
+			static_cast<float>(FRotator::NormalizeAxis(PC->GetControlRotation().Yaw)),
+			ExpectedYaw,
+			0.5f);
+
+		TestTrue(TEXT("Dart uses skeletal animation rig"), Hero->IsUsingSkeletalAnim());
+		if (TestNotNull(TEXT("Dart resolved skeletal mesh"), Hero->GetResolvedSkeletalMesh()))
+		{
+			TestEqual(TEXT("Dart resolves SKM_Dart"), Hero->GetResolvedSkeletalMesh()->GetName(), FString(TEXT("SKM_Dart")));
+		}
+		TestTrue(TEXT("Dart uses authored mesh materials"), Hero->IsUsingAuthoredMeshMaterials());
+		TestEqual(TEXT("Dart sheaths sword on weapon_back"), Hero->GetAttachedWeaponSocketName(), FName(TEXT("weapon_back")));
+
+		// Tick world and controller at SE spawn and inside Seles landmarks: never teleports to Sanctum (300, 0, 92) and stays Safe
+		const FVector SanctumSpawn(300.0, 0.0, 92.0);
+		TestWorld.Tick(0.033f);
+		for (int32 Step = 0; Step < 5; ++Step)
+		{
+			PC->AdvanceFieldSimulationForTesting(0.033f);
+		}
+		TestTrue(
+			TEXT("Ticking at SE spawn keeps Dart at Seles spawn"),
+			Hero->GetActorLocation().Equals(ExpectedSpawn, 1.0));
+		TestFalse(
+			TEXT("Dart was NOT teleported to Sanctum spawn"),
+			Hero->GetActorLocation().Equals(SanctumSpawn, 5.0));
+		TestEqual(TEXT("Hero ThreatVisualTier remains Safe"), Hero->GetThreatVisualTier(), EFieldThreatTier::Safe);
+		TestEqual(TEXT("Controller ThreatModel remains Safe"), PC->GetThreatModel().GetTier(), EFieldThreatTier::Safe);
+		if (UFieldHUDWidget* HUD = PC->GetHUDWidget())
+		{
+			TestEqual(TEXT("HUD displays Seles Village zone"), HUD->GetZoneText().ToString(), FString(TEXT("Seles Village")));
+		}
+
+		// Move across village landmarks (Central Square, NW Graveyard) - remains inside Seles
+		const FVector SquareSpot(0.0, 0.0, 92.0);
+		Hero->SetActorLocation(SquareSpot);
+		PC->AdvanceFieldSimulationForTesting(0.05f);
+		TestTrue(TEXT("Dart stays at Central Square"), Hero->GetActorLocation().Equals(SquareSpot, 1.0));
+		TestEqual(TEXT("Central Square ThreatVisualTier stays Safe"), Hero->GetThreatVisualTier(), EFieldThreatTier::Safe);
+
+		const FVector GraveyardSpot(2250.0, -2500.0, 312.0);
+		Hero->SetActorLocation(GraveyardSpot);
+		PC->AdvanceFieldSimulationForTesting(0.05f);
+		TestTrue(TEXT("Dart stays at NW Graveyard plateau"), Hero->GetActorLocation().Equals(GraveyardSpot, 1.0));
+		TestEqual(TEXT("NW Graveyard ThreatVisualTier stays Safe"), Hero->GetThreatVisualTier(), EFieldThreatTier::Safe);
+
+		// Out-of-bounds recovery (Z = -400) cleanly teleports back to Seles spawn and stops velocity
+		if (UCharacterMovementComponent* MoveComp = Hero->GetCharacterMovement())
+		{
+			MoveComp->Velocity = FVector(180.0, -220.0, -760.0);
+		}
+		Hero->SetActorLocation(FVector(-2950.0, 3300.0, -400.0));
+		PC->AdvanceFieldSimulationForTesting(0.033f);
+
+		TestTrue(
+			TEXT("Out-of-bounds Hero recovered to Seles Village spawn location"),
+			Hero->GetActorLocation().Equals(ExpectedSpawn, 1.0));
+		TestNearlyEqual(
+			TEXT("Recovered Hero faces NW"),
+			static_cast<float>(FRotator::NormalizeAxis(Hero->GetActorRotation().Yaw)),
+			ExpectedYaw,
+			0.5f);
+		if (const UCharacterMovementComponent* MoveComp = Hero->GetCharacterMovement())
+		{
+			TestTrue(TEXT("Recovered Hero velocity stopped"), MoveComp->Velocity.IsNearlyZero());
+		}
+		TestEqual(TEXT("Recovered Hero remains Safe"), Hero->GetThreatVisualTier(), EFieldThreatTier::Safe);
+
+		// XY out-of-bounds beyond Seles valley perimeter also recovers to Seles spawn
+		Hero->SetActorLocation(FVector(6500.0, 0.0, 120.0));
+		PC->AdvanceFieldSimulationForTesting(0.033f);
+		TestTrue(
+			TEXT("XY out-of-bounds Hero recovered to Seles Village spawn location"),
+			Hero->GetActorLocation().Equals(ExpectedSpawn, 1.0));
+	});
+
+	It(TEXT("reuses pre-placed ASelesVillageStage without duplicating it and positions pre-possessed pawn on StartPlay"), [this]()
+	{
+		FScopedSelesTestWorld TestWorld;
+		if (!TestTrue(
+			TEXT("Created SelesFieldGameMode world prior to BeginPlay"),
+			TestWorld.Create(TEXT("/Engine/Maps/Entry?Game=/Script/AscendantGame.SelesFieldGameMode"), false)))
+		{
+			return;
+		}
+
+		ASelesVillageStage* PrePlacedStage = TestWorld.World->SpawnActor<ASelesVillageStage>();
+		AFieldPlayerController* PrePC = TestWorld.World->SpawnActor<AFieldPlayerController>();
+		AFieldHeroCharacter* PreHero = TestWorld.World->SpawnActor<AFieldHeroCharacter>(
+			FVector(500.0, 500.0, 200.0),
+			FRotator::ZeroRotator);
+		if (!TestNotNull(TEXT("Pre-placed stage spawned"), PrePlacedStage)
+			|| !TestNotNull(TEXT("Pre-placed PC spawned"), PrePC)
+			|| !TestNotNull(TEXT("Pre-placed Hero spawned"), PreHero))
+		{
+			return;
+		}
+		PrePC->Possess(PreHero);
+
+		TestWorld.World->BeginPlay();
+		if (!TestTrue(TEXT("World began play"), TestWorld.World->HasBegunPlay()))
+		{
+			return;
+		}
+
+		ASelesFieldGameMode* SelesGM = Cast<ASelesFieldGameMode>(TestWorld.World->GetAuthGameMode());
+		if (!TestNotNull(TEXT("ASelesFieldGameMode active"), SelesGM))
+		{
+			return;
+		}
+
+		int32 StageCount = 0;
+		for (TActorIterator<ASelesVillageStage> It(TestWorld.World); It; ++It)
+		{
+			if (IsValid(*It))
+			{
+				++StageCount;
+			}
+		}
+		TestEqual(TEXT("Pre-placed ASelesVillageStage was reused without duplication"), StageCount, 1);
+		TestEqual(TEXT("GameMode GetStage matches pre-placed Stage"), SelesGM->GetStage(), PrePlacedStage);
+		TestEqual(TEXT("Reused Stage built 3 intact cottages"), PrePlacedStage->GetIntactCottageCount(), 3);
+		TestEqual(TEXT("Reused Stage built 3 burned cottages"), PrePlacedStage->GetBurnedCottageCount(), 3);
+
+		TestTrue(
+			TEXT("Pre-possessed Hero repositioned to Seles spawn on StartPlay"),
+			PreHero->GetActorLocation().Equals(FSelesVillageLayout::GetVillageSpawnLocation(), 1.0));
+		TestNearlyEqual(
+			TEXT("Pre-possessed Hero yaw set to Seles spawn yaw"),
+			static_cast<float>(FRotator::NormalizeAxis(PreHero->GetActorRotation().Yaw)),
+			FSelesVillageLayout::GetVillageSpawnYaw(),
+			0.5f);
 	});
 }
 

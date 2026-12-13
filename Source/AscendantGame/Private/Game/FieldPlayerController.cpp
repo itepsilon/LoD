@@ -15,7 +15,9 @@
 #include "Field/FieldInteractable.h"
 #include "Field/FieldReliquaryActor.h"
 #include "Field/FieldShrineActor.h"
+#include "Field/SelesVillageLayout.h"
 #include "Game/AscendantFieldGameMode.h"
+#include "Game/SelesFieldGameMode.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/PlatformTime.h"
 #include "Input/AscendantInputSettings.h"
@@ -33,6 +35,11 @@
 
 namespace
 {
+	bool IsSelesFieldWorld(const UWorld* InWorld)
+	{
+		return InWorld && InWorld->GetAuthGameMode<ASelesFieldGameMode>() != nullptr;
+	}
+
 	void ExtractFieldCampaignCoreSpecs(
 		const UAscendantCampaignSubsystem* InSub,
 		TArray<FHeroCampaignSpec>& OutHeroes,
@@ -352,25 +359,38 @@ void AFieldPlayerController::SyncArrivalFromGameMode()
 void AFieldPlayerController::SyncFieldHudAndHeroState()
 {
 	const UAscendantCampaignSubsystem* Sub = GetCampaignSubsystem();
-	const bool bPacified = (Sub != nullptr && Sub->IsCampaignCleared());
-	const FFieldSanctumPlacement& Layout = ResolveLayout();
-	const FVector RefLoc = GetPawn() ? GetPawn()->GetActorLocation() : FFieldSanctumLayout::GetShrineSpawnLocation();
-	const int32 ZoneIdx = FFieldSanctumLayout::FindZoneAtLocation(Layout, RefLoc);
-	if (Layout.Zones.IsValidIndex(ZoneIdx))
+	const bool bIsSeles = IsSelesFieldWorld(GetWorld());
+	const bool bPacified = !bIsSeles && (Sub != nullptr && Sub->IsCampaignCleared());
+	if (bIsSeles)
 	{
-		const FFieldZoneSpec& Zone = Layout.Zones[ZoneIdx];
-		ThreatModel.SetZone(
-			ZoneIdx,
-			bPacified ? false : Zone.bHostile,
-			bPacified ? 0.0f : Zone.ThreatTriggerDistanceCm);
+		ThreatModel.SetZone(0, false, 0.0f);
+		ThreatModel.Reset(0.0f, 0.0f);
 		if (HUDWidget)
 		{
-			HUDWidget->RefreshZone(BattleText::Get(*Zone.LocalizationKey.ToString()));
+			HUDWidget->RefreshZone(FText::FromString(TEXT("Seles Village")));
 		}
 	}
-	if (bPacified)
+	else
 	{
-		ThreatModel.Reset(0.0f, 0.0f);
+		const FFieldSanctumPlacement& Layout = ResolveLayout();
+		const FVector RefLoc = GetPawn() ? GetPawn()->GetActorLocation() : FFieldSanctumLayout::GetShrineSpawnLocation();
+		const int32 ZoneIdx = FFieldSanctumLayout::FindZoneAtLocation(Layout, RefLoc);
+		if (Layout.Zones.IsValidIndex(ZoneIdx))
+		{
+			const FFieldZoneSpec& Zone = Layout.Zones[ZoneIdx];
+			ThreatModel.SetZone(
+				ZoneIdx,
+				bPacified ? false : Zone.bHostile,
+				bPacified ? 0.0f : Zone.ThreatTriggerDistanceCm);
+			if (HUDWidget)
+			{
+				HUDWidget->RefreshZone(BattleText::Get(*Zone.LocalizationKey.ToString()));
+			}
+		}
+		if (bPacified)
+		{
+			ThreatModel.Reset(0.0f, 0.0f);
+		}
 	}
 
 	if (AFieldHeroCharacter* Hero = GetFieldHero())
@@ -616,6 +636,27 @@ void AFieldPlayerController::StepFieldWorld(float InDeltaSeconds)
 	AFieldHeroCharacter* Hero = GetFieldHero();
 	if (!Hero)
 	{
+		return;
+	}
+
+	if (const UWorld* World = GetWorld(); World && World->GetAuthGameMode<ASelesFieldGameMode>() != nullptr)
+	{
+		const FVector HeroLoc = Hero->GetActorLocation();
+		if (!FSelesVillageLayout::IsLocationWithinPlayableBounds(HeroLoc))
+		{
+			TeleportControlledHero(
+				FSelesVillageLayout::GetVillageSpawnLocation(),
+				FSelesVillageLayout::GetVillageSpawnYaw());
+		}
+		ThreatModel.SetZone(0, false, 0.0f);
+		ThreatModel.Reset(0.0f, 0.0f);
+		Hero->SetThreatVisual(EFieldThreatTier::Safe, 0.0f);
+		if (HUDWidget)
+		{
+			HUDWidget->RefreshZone(FText::FromString(TEXT("Seles Village")));
+			HUDWidget->RefreshThreat(EFieldThreatTier::Safe, 0.0f, false);
+			HUDWidget->SetInteractPrompt(FText::GetEmpty(), false);
+		}
 		return;
 	}
 
@@ -1097,8 +1138,13 @@ void AFieldPlayerController::ExecuteCampAction(const FBattleCampAction& InAction
 		if (Sub->IsEncounterIndexUnlocked(InAction.PrimaryIndex))
 		{
 			const APawn* ControlledPawn = GetPawn();
-			const FVector PreBattleLoc = ControlledPawn ? ControlledPawn->GetActorLocation() : FFieldSanctumLayout::GetShrineSpawnLocation();
-			const float PreBattleYaw = ControlledPawn ? ControlledPawn->GetActorRotation().Yaw : FFieldSanctumLayout::GetShrineSpawnYaw();
+			const bool bIsSeles = IsSelesFieldWorld(GetWorld());
+			const FVector PreBattleLoc = ControlledPawn
+				? ControlledPawn->GetActorLocation()
+				: (bIsSeles ? FSelesVillageLayout::GetVillageSpawnLocation() : FFieldSanctumLayout::GetShrineSpawnLocation());
+			const float PreBattleYaw = ControlledPawn
+				? ControlledPawn->GetActorRotation().Yaw
+				: (bIsSeles ? FSelesVillageLayout::GetVillageSpawnYaw() : FFieldSanctumLayout::GetShrineSpawnYaw());
 			StartBattleEngageTransition(InAction.PrimaryIndex, NAME_None, false, PreBattleLoc, PreBattleYaw);
 		}
 		else
@@ -1189,6 +1235,14 @@ void AFieldPlayerController::TeleportControlledHero(const FVector& InLocation, f
 
 void AFieldPlayerController::ApplyZoneAndResetThreat(const FVector& InLocation, float InThreatMeter, float InGraceSeconds)
 {
+	if (IsSelesFieldWorld(GetWorld()))
+	{
+		ThreatModel.SetZone(0, false, 0.0f);
+		ThreatModel.Reset(0.0f, 0.0f);
+		SyncFieldHudAndHeroState();
+		return;
+	}
+
 	const UAscendantCampaignSubsystem* Sub = GetCampaignSubsystem();
 	const bool bPacified = (Sub != nullptr && Sub->IsCampaignCleared());
 	const FFieldSanctumPlacement& Layout = ResolveLayout();
@@ -1210,16 +1264,19 @@ void AFieldPlayerController::ApplyLoadedFieldStateAfterCampChange()
 {
 	const UAscendantCampaignSubsystem* Sub = GetCampaignSubsystem();
 	const UWorld* World = GetWorld();
+	const bool bIsSeles = IsSelesFieldWorld(World);
 
-	FVector TargetLoc = FFieldSanctumLayout::GetShrineSpawnLocation();
-	float TargetYaw = FFieldSanctumLayout::GetShrineSpawnYaw();
+	FVector TargetLoc = bIsSeles ? FSelesVillageLayout::GetVillageSpawnLocation() : FFieldSanctumLayout::GetShrineSpawnLocation();
+	float TargetYaw = bIsSeles ? FSelesVillageLayout::GetVillageSpawnYaw() : FFieldSanctumLayout::GetShrineSpawnYaw();
 	float LoadedThreat = 0.0f;
 
 	if (Sub)
 	{
 		const FFieldWorldState& FieldState = Sub->GetFieldState();
-		if (FieldState.bHasSavedFieldTransform
-			&& FFieldSanctumLayout::IsLocationWithinPlayableBounds(FieldState.PlayerLocation))
+		const bool bWithinBounds = bIsSeles
+			? FSelesVillageLayout::IsLocationWithinPlayableBounds(FieldState.PlayerLocation)
+			: FFieldSanctumLayout::IsLocationWithinPlayableBounds(FieldState.PlayerLocation);
+		if (FieldState.bHasSavedFieldTransform && bWithinBounds)
 		{
 			TargetLoc = FieldState.PlayerLocation;
 			TargetYaw = FieldState.PlayerYaw;
