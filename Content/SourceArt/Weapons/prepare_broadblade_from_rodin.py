@@ -110,59 +110,37 @@ def extract_and_bake_pbr(low: bpy.types.Object, high: bpy.types.Object, tex_dir:
     rgh_arr = mr_arr[..., 1].copy()
     met_arr = mr_arr[..., 2].copy()
 
-    # Cycles bake: high-to-low tangent normal (incorporating Rodin's normal map) + AO
+    # Use Rodin's studio-baked tangent normal map directly (preserves razor-sharp blade edge & wing bevels with zero cage ray-misses!)
+    n_img.colorspace_settings.name = "Non-Color"
+    nrm_arr = _pixels(n_img)[..., :3].copy()
+
+    # Cycles clean 2048px AO bake on low mesh alone (high hidden so zero self-occlusion!)
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     scene.cycles.shading_system = False
     scene.render.bake.margin = 16
 
-    high_mat = bpy.data.materials.new("HighNormMat")
-    high_mat.use_nodes = True
-    hnt = high_mat.node_tree
-    hbsdf = hnt.nodes["Principled BSDF"]
-    n_img.colorspace_settings.name = "Non-Color"
-    hn_tex = hnt.nodes.new("ShaderNodeTexImage")
-    hn_tex.image = n_img
-    hn_map = hnt.nodes.new("ShaderNodeNormalMap")
-    hnt.links.new(hn_tex.outputs["Color"], hn_map.inputs["Color"])
-    hnt.links.new(hn_map.outputs["Normal"], hbsdf.inputs["Normal"])
-    high.data.materials.clear()
-    high.data.materials.append(high_mat)
-
     bake_mat = bpy.data.materials.new("BakeMat")
     bake_mat.use_nodes = True
     nt = bake_mat.node_tree
-    nrm_out = bpy.data.images.new("T_Broadblade_N", size, size, alpha=False, float_buffer=False)
-    nrm_out.colorspace_settings.name = "Non-Color"
+    ao_out = bpy.data.images.new("TmpAO", size, size, alpha=False, float_buffer=False)
+    ao_out.colorspace_settings.name = "Non-Color"
     tgt = nt.nodes.new("ShaderNodeTexImage")
-    tgt.image = nrm_out
+    tgt.image = ao_out
     nt.nodes.active = tgt
     low.data.materials.clear()
     low.data.materials.append(bake_mat)
 
     t0 = time.time()
-    high.hide_render = False
+    high.hide_render = True
     low.hide_render = False
-    activate(low, [high])
-    scene.cycles.samples = 8
-    scene.render.bake.use_selected_to_active = True
-    scene.render.bake.cage_extrusion = 0.015
-    scene.render.bake.max_ray_distance = 0.04
-    bpy.ops.object.bake(type="NORMAL", normal_space="TANGENT", margin=16, use_clear=True)
-    nrm_arr = _pixels(nrm_out)[..., :3].copy()
-    log(f"baked 2048px high-to-low normal map in {time.time()-t0:.1f}s")
-
-    t0 = time.time()
-    ao_out = bpy.data.images.new("TmpAO", size, size, alpha=False, float_buffer=False)
-    ao_out.colorspace_settings.name = "Non-Color"
-    tgt.image = ao_out
     scene.render.bake.use_selected_to_active = False
     scene.cycles.samples = 24
     activate(low)
     bpy.ops.object.bake(type="AO", margin=16, use_clear=True)
     ao_arr = _pixels(ao_out)[..., 0].copy()
-    log(f"baked 2048px AO in {time.time()-t0:.1f}s")
+    log(f"baked clean 2048px AO in {time.time()-t0:.1f}s")
 
     orm_arr = np.zeros((size, size, 3), dtype=np.float32)
     orm_arr[..., 0] = np.clip(0.35 + 0.65 * ao_arr, 0.0, 1.0)
@@ -178,9 +156,7 @@ def extract_and_bake_pbr(low: bpy.types.Object, high: bpy.types.Object, tex_dir:
     _save_png(nrm_arr, paths["N"], non_color=True)
     _save_png(orm_arr, paths["ORM"], non_color=True)
 
-    for im in (nrm_out, ao_out):
-        bpy.data.images.remove(im)
-    bpy.data.materials.remove(high_mat)
+    bpy.data.images.remove(ao_out)
     bpy.data.materials.remove(bake_mat)
     return paths
 
@@ -193,17 +169,18 @@ def align_sword_to_grip(obj: bpy.types.Object, target_length_m: float = 1.24) ->
     raw_len = z_max - z_min
     scale = target_length_m / max(raw_len, 1e-4)
 
-    # Locate the narrowest section in the lower handle region (t in 0.12..0.28) = grip center!
-    best_z = z_min + 0.21 * raw_len
-    best_span = 1e9
-    for i in range(12, 29):
+    # Locate the lower edge of the crossguard (first slice above pommel where X width > 14 cm)
+    # and place Z=0 at the upper grip (~7.5 cm below crossguard) so Dart's fist sits snugly under the guard!
+    crossguard_z = z_min + 0.30 * raw_len
+    for i in range(18, 45):
         zc = z_min + (i / 100.0) * raw_len
-        m = np.abs(co[:, 2] - zc) < raw_len * 0.025
+        m = np.abs(co[:, 2] - zc) < raw_len * 0.015
         if m.any():
-            span = float(co[m, 0].max() - co[m, 0].min())
-            if span < best_span:
-                best_span = span
-                best_z = zc
+            span = float(co[m, 0].max() - co[m, 0].min()) * scale
+            if span > 0.14:
+                crossguard_z = zc
+                break
+    best_z = crossguard_z - (0.075 / scale)
 
     # Center X/Y on the grip/blade core
     cx = float(0.5 * (co[:, 0].min() + co[:, 0].max()))
@@ -320,8 +297,9 @@ def main() -> None:
     ap.add_argument("--rodin-glb", required=True)
     ap.add_argument("--out-dir", default=HERE)
     ap.add_argument("--target-tris", type=int, default=8000)
-    ap.add_argument("--length-m", type=float, default=1.20)
-    ap.add_argument("--xy-ratio", type=float, default=0.72)
+    ap.add_argument("--length-m", type=float, default=1.42)
+    ap.add_argument("--xy-ratio", type=float, default=1.0)
+    ap.add_argument("--reuse-textures", action="store_true")
     args = ap.parse_args(argv)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -361,7 +339,15 @@ def main() -> None:
     log(f"decimated broadblade -> {len(low.data.polygons)} polys, {len(low.data.vertices)} verts")
 
     tex_dir = os.path.join(args.out_dir, "Textures")
-    paths = extract_and_bake_pbr(low, high, tex_dir, size=2048)
+    if args.reuse_textures:
+        paths = {
+            "BC": os.path.join(tex_dir, "T_Broadblade_BC.png"),
+            "N": os.path.join(tex_dir, "T_Broadblade_N.png"),
+            "ORM": os.path.join(tex_dir, "T_Broadblade_ORM.png"),
+        }
+        log("reusing existing T_Broadblade_{BC,N,ORM}.png")
+    else:
+        paths = extract_and_bake_pbr(low, high, tex_dir, size=2048)
     bpy.data.objects.remove(high, do_unlink=True)
 
     align_sword_to_grip(low, target_length_m=args.length_m)

@@ -59,16 +59,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation")
 	TMap<EBattleAnimCue, FBattleAnimClipSpec> Clips;
 
+	/** Optional unarmed exploration clips used on the Field while the weapon is sheathed on the hero's back. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation|Field")
+	TSoftObjectPtr<UAnimSequence> FieldIdleClip;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation|Field")
+	TSoftObjectPtr<UAnimSequence> FieldWalkClip;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation|Field")
+	TSoftObjectPtr<UAnimSequence> FieldRunClip;
+
 	UFUNCTION(BlueprintCallable, Category="Animation")
 	void SetSkeletalMesh(USkeletalMesh* InMesh);
 
 	UFUNCTION(BlueprintCallable, Category="Animation")
 	void SetClip(EBattleAnimCue InCue, UAnimSequence* InSequence, float InImpactNormalizedTime = 0.45f);
 
+	UFUNCTION(BlueprintCallable, Category="Animation|Field")
+	void SetFieldClips(UAnimSequence* InIdle, UAnimSequence* InWalk, UAnimSequence* InRun);
+
 	USkeletalMesh* ResolveSkeletalMesh() const;
 
 	/** Resolves InCue using the spec fallback chain; writes clamped ImpactNormalizedTime when OutImpactNormalizedTime is non-null. */
 	UAnimSequence* ResolveClip(EBattleAnimCue InCue, float* OutImpactNormalizedTime = nullptr) const;
+
+	/** Resolves optional Field exploration clips, falling back cleanly to battle Idle / RunForward clips. */
+	UAnimSequence* ResolveFieldIdleClip() const;
+	UAnimSequence* ResolveFieldWalkClip() const;
+	UAnimSequence* ResolveFieldRunClip() const;
 
 	/** Resolves all non-null clips in this set and appends unique strong references to OutClips for GC rooting. */
 	void CollectPreloadedClips(TArray<TObjectPtr<UAnimSequence>>& OutClips) const;

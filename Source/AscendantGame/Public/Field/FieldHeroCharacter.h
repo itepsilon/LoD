@@ -47,6 +47,8 @@ public:
 	int32 GetCharacterMaterialCount() const { return CharacterMaterials.Num(); }
 	USkeletalMesh* GetResolvedSkeletalMesh() const { return LoadedSkeletalMesh.Get(); }
 	EBattleAnimCue GetActiveAnimCue() const { return ActiveAnimCue; }
+	FName GetAttachedWeaponSocketName() const;
+	UAnimSequence* GetActiveFieldSequence() const { return ActiveFieldSequence.Get(); }
 	USpringArmComponent* GetSpringArm() const { return SpringArm.Get(); }
 
 protected:
@@ -62,6 +64,7 @@ private:
 	static constexpr float WalkSpeed = 420.0f;
 	static constexpr float SprintSpeed = 660.0f;
 	static constexpr float RunSpeedThreshold = 35.0f;
+	static constexpr float WalkToRunSpeedThreshold = 260.0f;
 	static constexpr float DefaultArmLength = 420.0f;
 	static constexpr float TransitionArmLength = 230.0f;
 	static constexpr float DefaultFOV = 90.0f;
@@ -142,6 +145,10 @@ private:
 
 	EBattleAnimCue ActiveAnimCue = EBattleAnimCue::Idle;
 	EBattleAnimCue PreviousAnimCue = EBattleAnimCue::Idle;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> ActiveFieldSequence;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> PreviousFieldSequence;
 	float ActiveAnimTimeSeconds = 0.0f;
 	float PreviousAnimTimeSeconds = 0.0f;
 	float AnimBlendAlpha = 1.0f;

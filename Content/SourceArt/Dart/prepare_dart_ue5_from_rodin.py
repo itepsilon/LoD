@@ -1,0 +1,1350 @@
+"""Builds Dart's UE5 Manny/Quinn 90-bone SkeletalMesh + 19 Animations + 4K Crisp-Face PBR Atlas.
+
+Inputs:
+  --rodin-fbx     : Hyper3D Rodin UE5 FBX export (89-bone UE5 Manny rig + neural shell skinning + 10 native mocap clips)
+  --rodin-tex-dir : Original Rodin 2048px PBR texture folder (texture_diffuse/normal/roughness/metallic.png)
+  --face-albedo   : Orthographic front-aligned crisp JRPG face albedo (T_Dart_FaceOrtho_Src.jpg)
+
+Outputs (into Content/SourceArt/Dart/):
+  - Textures/T_Dart_Atlas_{BC,N,ORM}.png (4096² split-atlas: 3072² body + 942² dedicated crisp face tile)
+  - Dart_UE5.glb                         (50k-tri 6-slot mesh, 90 UE5 Manny bones incl. weapon_r, all 19 Anim_* clips)
+  - Dart_UE5.blend                       (editable Blender master file)
+  - Previews/Dart_UE5_{face,showcase}.png
+"""
+from __future__ import annotations
+
+import argparse
+import math
+import os
+import sys
+import time
+
+import bmesh
+import bpy
+from mathutils import Euler, Matrix, Quaternion, Vector
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
+sys.path.insert(0, os.path.join(REPO, "Content", "Python"))
+
+import synth_battle_skeletal as sbs  # noqa: E402
+
+SLOT_ORDER = ("CrimsonArmor", "HairBlonde", "HeadbandRed", "Skin", "DarkCloth", "BrownLeather")
+
+# Split-atlas UV layout inside 4096x4096 T_Dart_Atlas_{BC,N,ORM}.png:
+#   Body (Rodin original UVs): [0.00 .. 0.75] x [0.00 .. 0.75]  (3072 x 3072 px)
+#   Dedicated Front Face Tile: [0.76 .. 0.99] x [0.01 .. 0.24]  (942 x 942 px = 36x face texel boost!)
+BODY_UV_SCALE = 0.75
+FACE_U0, FACE_U1 = 0.76, 0.99
+FACE_V0, FACE_V1 = 0.01, 0.24
+# Exact orthographic camera used to capture face_ref_ortho_flat.png / T_Dart_FaceOrtho_Src.jpg
+FACE_CAM_X = 0.0034
+FACE_CAM_Z = 1.7000
+FACE_CAM_SCALE = 0.28
+
+# Right-hand curled sword-grip finger curls (world/local bend angles around finger curl axis)
+RIGHT_FINGER_CURLS: dict[str, float] = {
+    "index_01_r": 58.0, "index_02_r": 78.0, "index_03_r": 48.0,
+    "middle_01_r": 64.0, "middle_02_r": 84.0, "middle_03_r": 52.0,
+    "ring_01_r": 68.0, "ring_02_r": 86.0, "ring_03_r": 54.0,
+    "pinky_01_r": 72.0, "pinky_02_r": 86.0, "pinky_03_r": 54.0,
+    "thumb_01_r": 32.0, "thumb_02_r": 42.0, "thumb_03_r": 26.0,
+}
+
+# Mapping of Dart's locomotion/reaction cues to Rodin's native UE5 mocap Actions
+RODIN_NATIVE_CLIPS: dict[str, dict] = {
+    "Idle": {
+        "source": "human_000093",  # calm masculine standing idle
+        "trim_frames": (1, 91),    # clean 3.0s loop
+        "loop": True,
+        "yaw_deg": -10.0,          # square hips slightly out of Rodin's +18 deg contrapposto twist
+        "level_shoulders": 0.95,   # level shL-shR from +5.7cm -> ~0.0cm!
+        "level_clavicles": 0.70,   # prevent left clavicle shrug / right clavicle droop
+        "thigh_l_yaw_deg": -12.0,  # align left knee forward
+        "foot_l_yaw_deg": -46.0,   # counter Rodin's +41 deg rest left-foot turnout (+71 deg in Idle -> +12 deg)
+        "right_arm_override": {
+            "blend": 0.92,
+            "upperarm_r": (5.0, 9.0, -5.0),
+            "lowerarm_r": (20.0, 0.0, -5.0),
+            "hand_r": (0.0, 0.0, 0.0),
+        },
+        "weapon_r_ue": (-132.0, 26.0, 0.0),
+    },
+    "RunForward": {
+        "source": "human_000200",  # masculine athletic forward run loop (2.53s) — Battle sword-in-hand charge
+        "trim_frames": None,
+        "loop": True,
+        "yaw_deg": -11.0,          # remove Rodin's constant +12 deg contrapposto hip yaw bias
+        "level_shoulders": 0.85,   # eliminate +4.5cm left-high shoulder bias (keep subtle symmetric +-1.5cm bob)
+        "level_clavicles": 0.65,
+        "thigh_l_yaw_deg": -10.0,  # align left leg straight along travel axis
+        "foot_l_yaw_deg": -34.0,   # eliminate outward left-foot duck-walk
+        "right_arm_override": {
+            "blend": 0.72,
+            "upperarm_r": (-10.0, 20.0, -8.0),
+            "lowerarm_r": (26.0, 0.0, -6.0),
+            "hand_r": (0.0, 0.0, 0.0),
+        },
+        # Normal forward grip (matches Idle -132 deg; blade angled low-forward-right with generous floor clearance!)
+        "weapon_r_ue": (-106.0, 26.0, -10.0),
+    },
+    "ReturnHome": {
+        "source": "human_000044",  # crisp 0.63s backward run (raw faces -Y -> rotate 180 deg)
+        "trim_frames": None,
+        "loop": True,
+        "yaw_deg": 170.0,          # 180 deg flip + -10 deg contrapposto squaring
+        "level_shoulders": 0.85,
+        "level_clavicles": 0.60,
+        "thigh_l_yaw_deg": -10.0,
+        "foot_l_yaw_deg": -34.0,
+        "right_arm_override": {
+            "blend": 0.86,
+            "upperarm_r": (-6.0, 12.0, -8.0),
+            "lowerarm_r": (24.0, 0.0, -6.0),
+            "hand_r": (0.0, 0.0, 0.0),
+        },
+        "weapon_r_ue": (-136.0, 14.0, 0.0),
+    },
+    "HitLight": {
+        "source": "human_000026",  # natural backward head-hit recoil
+        "trim_frames": (1, 24),    # punchy ~0.77s recoil & recovery
+        "loop": False,
+        "yaw_deg": 0.0,
+        "right_arm_override": {
+            "blend": 0.50,
+            "upperarm_r": (18.0, 18.0, -6.0),
+            "lowerarm_r": (34.0, 0.0, -6.0),
+            "hand_r": (0.0, 0.0, 0.0),
+        },
+        "weapon_r_ue": (-124.0, 10.0, 0.0),
+    },
+    "HitHeavy": {
+        "source": "human_000026",  # full stagger backward recoil (readable from arena camera!)
+        "trim_frames": (1, 34),    # heavier 1.10s stagger
+        "loop": False,
+        "yaw_deg": 0.0,
+        "right_arm_override": {
+            "blend": 0.40,
+            "upperarm_r": (26.0, 22.0, -8.0),
+            "lowerarm_r": (38.0, 0.0, -6.0),
+            "hand_r": (0.0, 0.0, 0.0),
+        },
+        "weapon_r_ue": (-118.0, 12.0, 0.0),
+    },
+    "DefeatCollapse": {
+        "source": "human_000068",  # dramatic two-handed sword death falling backward
+        "trim_frames": (1, 73),    # full 2.40s collapse (re-timed to 1.80s via step)
+        "loop": False,
+        "yaw_deg": 0.0,
+        "right_arm_override": None,
+        "weapon_r_ue": (-90.0, 0.0, 0.0),
+    },
+}
+
+# Field exploration clips (unarmed natural arm swing, sword sheathed diagonally on `weapon_back`!)
+RODIN_FIELD_CLIPS: dict[str, dict] = {
+    "FieldIdle": {
+        "source": "human_000093",  # calm masculine standing idle, both arms relaxed
+        "trim_frames": (1, 91),
+        "loop": True,
+        "yaw_deg": -10.0,
+        "level_shoulders": 0.95,
+        "level_clavicles": 0.70,
+        "thigh_l_yaw_deg": -12.0,
+        "foot_l_yaw_deg": -46.0,
+        "right_arm_override": None,
+        "curl_right_fist": False,
+        "weapon_r_ue": (-132.0, 26.0, 0.0),
+    },
+    "FieldWalk": {
+        "source": "human_000089",  # natural masculine walking cycle (1.03s, zero hip sway, wide stance)
+        "trim_frames": None,
+        "loop": True,
+        "yaw_deg": -8.0,
+        "level_shoulders": 0.65,
+        "level_clavicles": 0.50,
+        "thigh_l_yaw_deg": -10.0,
+        "foot_l_yaw_deg": -36.0,
+        "right_arm_override": None,
+        "curl_right_fist": False,
+        "weapon_r_ue": (-132.0, 26.0, 0.0),
+    },
+    "FieldRun": {
+        "source": "human_000200",  # masculine athletic forward run loop (2.53s), both arms pumping freely
+        "trim_frames": None,
+        "loop": True,
+        "yaw_deg": -11.0,
+        "level_shoulders": 0.85,
+        "level_clavicles": 0.65,
+        "thigh_l_yaw_deg": -10.0,
+        "foot_l_yaw_deg": -34.0,
+        "right_arm_override": None,
+        "curl_right_fist": False,
+        "weapon_r_ue": (-132.0, 26.0, 0.0),
+    },
+}
+
+
+def log(msg: str) -> None:
+    print(f"[prepare_dart_ue5] {msg}", flush=True)
+
+
+def slot_mat_name(slot: str) -> str:
+    return sbs.DART_MATERIAL_SLOTS[SLOT_ORDER.index(slot)]
+
+
+def activate(obj: bpy.types.Object, others: list[bpy.types.Object] | None = None) -> None:
+    if bpy.context.object is not None and bpy.context.object.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in others or []:
+        o.select_set(True)
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+
+
+def set_action(arm: bpy.types.Object, act: bpy.types.Action | None) -> None:
+    for pb in arm.pose.bones:
+        pb.location = (0.0, 0.0, 0.0)
+        pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        pb.rotation_euler = (0.0, 0.0, 0.0)
+        pb.scale = (1.0, 1.0, 1.0)
+    if act is None:
+        arm.animation_data.action = None
+        return
+    arm.animation_data.action = act
+    if hasattr(act, "slots") and len(act.slots) > 0:
+        arm.animation_data.action_slot = act.slots[0]
+
+
+def _pixels(img: bpy.types.Image) -> np.ndarray:
+    buf = np.empty(img.size[0] * img.size[1] * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    return buf.reshape(img.size[1], img.size[0], 4)
+
+
+def _save_png(arr: np.ndarray, path: str, non_color: bool = True) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    h, w = arr.shape[:2]
+    img = bpy.data.images.new(os.path.basename(path), w, h, alpha=False, float_buffer=False)
+    if non_color:
+        img.colorspace_settings.name = "Non-Color"
+    rgba = np.ones((h, w, 4), dtype=np.float32)
+    if arr.ndim == 2:
+        rgba[..., 0] = rgba[..., 1] = rgba[..., 2] = arr
+    else:
+        rgba[..., :3] = arr[..., :3]
+    img.pixels.foreach_set(np.clip(rgba, 0.0, 1.0).ravel())
+    img.filepath_raw = path
+    img.file_format = "PNG"
+    img.save()
+    bpy.data.images.remove(img)
+
+
+def _resize_bilinear(img_arr: np.ndarray, out_h: int, out_w: int) -> np.ndarray:
+    in_h, in_w = img_arr.shape[:2]
+    ys = np.linspace(0, in_h - 1, out_h)
+    xs = np.linspace(0, in_w - 1, out_w)
+    y0 = np.floor(ys).astype(np.int32)
+    x0 = np.floor(xs).astype(np.int32)
+    y1 = np.minimum(y0 + 1, in_h - 1)
+    x1 = np.minimum(x0 + 1, in_w - 1)
+    wy = (ys - y0)[:, None, None]
+    wx = (xs - x0)[None, :, None]
+    if img_arr.ndim == 2:
+        img_arr = img_arr[..., None]
+        squeeze = True
+    else:
+        squeeze = False
+    top = img_arr[y0][:, x0] * (1.0 - wx) + img_arr[y0][:, x1] * wx
+    bot = img_arr[y1][:, x0] * (1.0 - wx) + img_arr[y1][:, x1] * wx
+    out = top * (1.0 - wy) + bot * wy
+    return out[..., 0] if squeeze else out
+
+
+# ----------------------------------------------------------------------------- Step 1: Normalize UE5 Armature Scale (0.01 -> 1.0) & Add weapon_r
+
+def normalize_armature_scale_and_add_weapon_bone(
+    arm: bpy.types.Object,
+    mesh: bpy.types.Object,
+    high: bpy.types.Object,
+) -> Vector:
+    """Converts Rodin's 0.01-scaled cm UE5 armature into clean unit-scale meters and adds weapon_r under hand_r."""
+    scale_f = float(arm.scale.x)  # 0.01
+    if abs(scale_f - 1.0) > 1e-4:
+        # Capture TRUE world transform (in meters!) BEFORE changing arm.scale to 1.0!
+        bpy.context.view_layer.update()
+        mw_mesh = mesh.matrix_world.copy()
+
+        # 1. Scale bone head/tail coordinates in edit mode by 0.01
+        activate(arm)
+        bpy.ops.object.mode_set(mode="EDIT")
+        for eb in arm.data.edit_bones:
+            eb.head = eb.head * scale_f
+            eb.tail = eb.tail * scale_f
+        bpy.ops.object.mode_set(mode="OBJECT")
+        arm.scale = (1.0, 1.0, 1.0)
+
+        # 2. Scale both low & high mesh vertices directly by scale_f into clean meters (0..1.90 m)!
+        for obj in (mesh, high):
+            obj.matrix_parent_inverse = Matrix.Identity(4)
+            obj.location = (0.0, 0.0, 0.0)
+            obj.rotation_euler = (0.0, 0.0, 0.0)
+            obj.scale = (1.0, 1.0, 1.0)
+            co = np.empty(len(obj.data.vertices) * 3, dtype=np.float32)
+            obj.data.vertices.foreach_get("co", co)
+            co *= scale_f
+            obj.data.vertices.foreach_set("co", co)
+            obj.data.update()
+        mesh.parent = arm
+        high.parent = None
+
+        # 3. Strip object-level scale/location/rotation fcurves (which would snap arm.scale back to 0.01!)
+        #    and scale every pose bone location fcurve in every imported Action by 0.01.
+        for act in bpy.data.actions:
+            for fc in list(act.fcurves):
+                if not fc.data_path.startswith("pose.bones"):
+                    act.fcurves.remove(fc)
+                elif fc.data_path.endswith("location"):
+                    for kp in fc.keyframe_points:
+                        kp.co[1] *= scale_f
+                        kp.handle_left[1] *= scale_f
+                        kp.handle_right[1] *= scale_f
+        arm.scale = (1.0, 1.0, 1.0)
+        bpy.context.view_layer.update()
+        co = np.array([v.co[:] for v in mesh.data.vertices], dtype=np.float64)
+        log(f"normalized UE5 scale {scale_f:.4f} -> 1.0 | mesh bounds (m): {co.min(0).round(3)} .. {co.max(0).round(3)}")
+
+    # Compute exact palm grip center inside Dart's right hand (between thumb_02_r and middle_01_r/ring_01_r)
+    hr = arm.data.bones["hand_r"].head_local
+    m1 = arm.data.bones["middle_01_r"].head_local
+    r1 = arm.data.bones["ring_01_r"].head_local
+    th = arm.data.bones["thumb_02_r"].head_local
+    palm = (0.35 * m1 + 0.25 * r1 + 0.25 * th + 0.15 * hr)
+    # Nudge slightly inward toward palm crease so handle sits snugly inside curled fingers
+    palm = Vector((palm.x + 0.008, palm.y - 0.006, palm.z - 0.004))
+
+    # Add `weapon_r` bone directly under `hand_r` with clean Blender world-Z-up rest axes!
+    # Head = palm, Tail = palm + (0, 0, +0.12) -> bone local +Y = Blender +Z (= glTF +Y = UE +Z blade-up!),
+    # bone local +X = Blender +X (left), bone local +Z = Blender -Y (forward)!
+    activate(arm)
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb_w = arm.data.edit_bones.get("weapon_r") or arm.data.edit_bones.new("weapon_r")
+    eb_w.head = palm
+    eb_w.tail = palm + Vector((0.0, 0.0, 0.12))
+    eb_w.roll = 0.0
+    eb_w.use_deform = False
+    eb_w.parent = arm.data.edit_bones["hand_r"]
+    eb_w.use_connect = False
+
+    # Add `weapon_back` bone under `spine_03` for classic JRPG diagonal back-sheath in Field exploration!
+    # Hilt rests cleanly above Dart's right shoulder (-X, +Y, +Z), clearing headband tails & left hand;
+    # blade angles ~22.6 deg diagonally down-left across his back, flat face flush against back armor.
+    back_head = Vector((-0.160, 0.192, 1.545))
+    back_blade_dir = Vector((0.385, -0.015, -0.923)).normalized()
+    eb_b = arm.data.edit_bones.get("weapon_back") or arm.data.edit_bones.new("weapon_back")
+    eb_b.head = back_head
+    eb_b.tail = back_head + back_blade_dir * 0.12
+    eb_b.align_roll(Vector((0.0, 1.0, 0.0)))
+    eb_b.use_deform = False
+    eb_b.parent = arm.data.edit_bones["spine_03"]
+    eb_b.use_connect = False
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.context.view_layer.update()
+
+    # Verify weapon_r & weapon_back bone world matrices
+    b_w = arm.data.bones["weapon_r"]
+    m_w = b_w.matrix_local.to_3x3().normalized()
+    b_b = arm.data.bones["weapon_back"]
+    m_b = b_b.matrix_local.to_3x3().normalized()
+    log(
+        f"added weapon_r under hand_r at {tuple(round(v, 4) for v in palm)} | "
+        f"axes X={tuple(round(v,2) for v in m_w.col[0])} Y={tuple(round(v,2) for v in m_w.col[1])} Z={tuple(round(v,2) for v in m_w.col[2])}"
+    )
+    log(
+        f"added weapon_back under spine_03 at {tuple(round(v, 4) for v in back_head)} | "
+        f"axes X={tuple(round(v,2) for v in m_b.col[0])} Y={tuple(round(v,2) for v in m_b.col[1])} Z={tuple(round(v,2) for v in m_b.col[2])}"
+    )
+    return palm
+
+
+# ----------------------------------------------------------------------------- Step 2: Face-Preserving Decimation + 6 Semantic Slots + Split-Atlas UVs
+
+def decimate_preserving_face(mesh_obj: bpy.types.Object, target_tris: int = 60000) -> None:
+    """Clears FBX custom split normals and decimates 1M-tri Rodin mesh smoothly to ~60k tris preserving Rodin skin weights."""
+    t0 = time.time()
+    me = mesh_obj.data
+    cur = len(me.polygons)
+
+    # Clear FBX custom split normals BEFORE decimation (prevents crumpled hard-faceted cheek/collar/pauldron normals!)
+    activate(mesh_obj)
+    if me.has_custom_normals:
+        bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), dtype=bool))
+
+    if cur > target_tris:
+        mod = mesh_obj.modifiers.new("Decimate", "DECIMATE")
+        mod.decimate_type = "COLLAPSE"
+        mod.ratio = float(target_tris) / float(cur)
+        mod.use_collapse_triangulate = True
+        bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=0)
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+
+    # Clean degenerate/loose geometry while preserving all vertex groups
+    bm = bmesh.new()
+    bm.from_mesh(mesh_obj.data)
+    loose = [v for v in bm.verts if not v.link_faces]
+    if loose:
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=1e-6)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh_obj.data)
+    bm.free()
+
+    activate(mesh_obj)
+    if mesh_obj.data.has_custom_normals:
+        bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    mesh_obj.data.polygons.foreach_set("use_smooth", np.ones(len(mesh_obj.data.polygons), dtype=bool))
+
+    # Limit to 4 bone influences per vertex & normalize (UE5 GPU skinning requirement)
+    bpy.ops.object.vertex_group_limit_total(group_select_mode="ALL", limit=4)
+    bpy.ops.object.vertex_group_normalize_all(group_select_mode="ALL", lock_active=False)
+
+    co2 = np.array([v.co[:] for v in mesh_obj.data.vertices], dtype=np.float64)
+    face_tris = sum(
+        1 for p in mesh_obj.data.polygons
+        if (1.58 <= co2[list(p.vertices), 2].mean() <= 1.745
+            and co2[list(p.vertices), 1].mean() < -0.02
+            and abs(co2[list(p.vertices), 0].mean() - FACE_CAM_X) < 0.085)
+    )
+    log(
+        f"decimated {cur} -> {len(mesh_obj.data.polygons)} tris ({len(mesh_obj.data.vertices)} verts, "
+        f"face={face_tris} tris, custom_normals={mesh_obj.data.has_custom_normals}) in {time.time()-t0:.1f}s"
+    )
+
+
+def assign_six_slots_and_remap_face_uvs(
+    mesh_obj: bpy.types.Object,
+    rodin_bc_path: str,
+) -> np.ndarray:
+    """Assigns the 6 DART_MATERIAL_SLOTS and remaps front-face skin UVs into the dedicated 942px face tile.
+
+    Returns a boolean mask over polygons indicating which polygons were mapped to the Face Tile.
+    """
+    bc_tmp = bpy.data.images.load(rodin_bc_path, check_existing=False)
+    bc_tmp.colorspace_settings.name = "Non-Color"
+    bc_tmp.reload()
+    bc = _pixels(bc_tmp)[..., :3].copy()
+    bh, bw = bc.shape[:2]
+    bpy.data.images.remove(bc_tmp)
+
+    me = mesh_obj.data
+    me.materials.clear()
+    for slot in SLOT_ORDER:
+        mat = bpy.data.materials.new(slot_mat_name(slot))
+        mat.use_nodes = True
+        me.materials.append(mat)
+
+    uv_layer = me.uv_layers.active.data
+    verts_bl = np.array([v.co[:] for v in me.vertices], dtype=np.float64)
+    # Convert Blender meters (+X L, -Y Fwd, +Z Up) -> UE cm (+X L, +Y Fwd, +Z Up)
+    verts_ue = verts_bl * np.array([100.0, -100.0, 100.0])
+
+    counts = [0] * 6
+    face_poly_mask = np.zeros(len(me.polygons), dtype=bool)
+    for pi, poly in enumerate(me.polygons):
+        c = verts_ue[list(poly.vertices)].mean(axis=0)
+        x, y, z = float(c[0]), float(c[1]), float(c[2])
+        uvs = np.array([uv_layer[li].uv[:] for li in poly.loop_indices])
+        um = int(np.clip(uvs[:, 0].mean(), 0.0, 0.9999) * (bw - 1))
+        vm = int(np.clip(uvs[:, 1].mean(), 0.0, 0.9999) * (bh - 1))
+        r, g, b = float(bc[vm, um, 0]), float(bc[vm, um, 1]), float(bc[vm, um, 2])
+        is_red = (r > 0.14) and (r > g * 1.45) and (r > b * 1.45)
+        is_bright_warm = (r > 0.30) and (g > 0.18) and (r > b * 1.35)
+        is_brown = (r > 0.12) and (r > b * 1.25) and (g > b * 1.05) and not is_red
+
+        if z > 154.0:
+            if is_red or (y < -10.0 and z < 176.0 and r > g * 1.25):
+                slot_idx = 2  # HeadbandRed
+            elif z > 173.5 or (y < -1.5 and z > 161.0) or (abs(x) > 7.8 and z > 160.0):
+                slot_idx = 1  # HairBlonde
+            elif z < 158.0 and (r + g + b) < 0.65:
+                slot_idx = 4  # DarkCloth collar
+            else:
+                slot_idx = 3  # Skin (face/neck/ears)
+        elif y < -10.0 and z > 125.0 and abs(x) < 18.0 and (is_red or r > g * 1.3):
+            slot_idx = 2  # Trailing HeadbandRed tails
+        elif x < -15.5 and 80.0 <= z <= 162.0:
+            if z > 104.0:
+                slot_idx = 3  # Bare right arm Skin
+            elif z > 84.0:
+                slot_idx = 5  # Right glove/wrap BrownLeather
+            else:
+                slot_idx = 3
+        elif x > 15.5 and 80.0 <= z <= 162.0:
+            if is_red or z > 132.0:
+                slot_idx = 0  # Left pauldron/vambrace CrimsonArmor
+            elif z > 90.0 and (r + g + b) < 0.48:
+                slot_idx = 4
+            elif z > 85.0:
+                slot_idx = 5
+            else:
+                slot_idx = 3
+        elif 106.0 <= z <= 154.0:
+            slot_idx = 0 if is_red else 4
+        elif 85.0 <= z < 106.0:
+            slot_idx = 5 if (is_brown or is_bright_warm) else 4
+        elif 38.0 <= z < 60.0 and y > 0.0 and is_red:
+            slot_idx = 0
+        elif z < 40.0:
+            slot_idx = 5
+        else:
+            slot_idx = 5 if (40.0 <= z <= 58.0 and is_brown) else 4
+
+        poly.material_index = slot_idx
+        counts[slot_idx] += 1
+
+        # Identify front-facing face skin polygons for the dedicated 942x942 crisp Face Tile!
+        c_bl = verts_bl[list(poly.vertices)].mean(axis=0)
+        if (
+            slot_idx == 3
+            and 1.582 <= c_bl[2] <= 1.745
+            and c_bl[1] < -0.022
+            and abs(c_bl[0] - FACE_CAM_X) < 0.074
+            and poly.normal.y < 0.05
+        ):
+            face_poly_mask[pi] = True
+
+    # Topological hole-fill on face_poly_mask: include any tiny overhang/crease triangle
+    # (e.g. under brow ridge or nostrils) surrounded by >= 2 face polygons so zero gaps occur!
+    edge_to_polys: dict[tuple[int, int], list[int]] = {}
+    for pi, poly in enumerate(me.polygons):
+        vs = list(poly.vertices)
+        for k in range(len(vs)):
+            a, b = vs[k], vs[(k + 1) % len(vs)]
+            key = (a, b) if a < b else (b, a)
+            edge_to_polys.setdefault(key, []).append(pi)
+    for _pass in range(2):
+        to_add = []
+        for pi, poly in enumerate(me.polygons):
+            if face_poly_mask[pi] or poly.material_index != 3:
+                continue
+            vs = list(poly.vertices)
+            nbr_in = 0
+            for k in range(len(vs)):
+                a, b = vs[k], vs[(k + 1) % len(vs)]
+                key = (a, b) if a < b else (b, a)
+                if any(face_poly_mask[np_i] for np_i in edge_to_polys.get(key, ()) if np_i != pi):
+                    nbr_in += 1
+            if nbr_in >= 2:
+                to_add.append(pi)
+        for pi in to_add:
+            face_poly_mask[pi] = True
+
+    # Remap UVs: body polygons scaled cleanly into [0..0.75, 0..0.75], front face projected into [0.76..0.99, 0.01..0.24]!
+    for pi, poly in enumerate(me.polygons):
+        if face_poly_mask[pi]:
+            for li, vi in zip(poly.loop_indices, poly.vertices):
+                vx, _vy, vz = verts_bl[vi]
+                u_img = max(0.005, min(0.995, 0.5 + (vx - FACE_CAM_X) / FACE_CAM_SCALE))
+                v_img = max(0.005, min(0.995, 0.5 + (vz - FACE_CAM_Z) / FACE_CAM_SCALE))
+                uv_layer[li].uv = (
+                    FACE_U0 + u_img * (FACE_U1 - FACE_U0),
+                    FACE_V0 + v_img * (FACE_V1 - FACE_V0),
+                )
+        else:
+            for li in poly.loop_indices:
+                u, v = uv_layer[li].uv
+                uv_layer[li].uv = (u * BODY_UV_SCALE, v * BODY_UV_SCALE)
+
+    log(
+        "6-slot counts: "
+        + ", ".join(f"{SLOT_ORDER[i]}={counts[i]}" for i in range(6))
+        + f" | dedicated crisp face tris={int(face_poly_mask.sum())}"
+    )
+    return face_poly_mask
+
+
+# ----------------------------------------------------------------------------- Step 3: Build 4096² Split-Atlas (Body 3072² + Crisp Face 942²)
+
+def build_4k_split_atlas(
+    low: bpy.types.Object,
+    high: bpy.types.Object,
+    rodin_tex_dir: str,
+    face_albedo_path: str,
+    tex_dir: str,
+    size: int = 4096,
+) -> dict[str, str]:
+    """Composites the 4096² BC/N/ORM split-atlas with Rodin's body maps + Nano Banana crisp face + Cycles bakes."""
+    t0 = time.time()
+    body_px = int(round(size * BODY_UV_SCALE))  # 3072
+    fu0, fu1 = int(round(FACE_U0 * size)), int(round(FACE_U1 * size))
+    fv0, fv1 = int(round(FACE_V0 * size)), int(round(FACE_V1 * size))
+    fw, fh = fu1 - fu0, fv1 - fv0  # 942 x 942
+
+    def load_raw(path: str) -> np.ndarray:
+        im = bpy.data.images.load(path, check_existing=False)
+        im.colorspace_settings.name = "Non-Color"
+        im.reload()
+        arr = _pixels(im)[..., :3].copy()
+        bpy.data.images.remove(im)
+        return arr
+
+    body_bc = load_raw(os.path.join(rodin_tex_dir, "texture_diffuse.png"))
+    body_met = load_raw(os.path.join(rodin_tex_dir, "texture_metallic.png"))[..., 0]
+    body_rgh = load_raw(os.path.join(rodin_tex_dir, "texture_roughness.png"))[..., 0]
+    face_bc = load_raw(face_albedo_path)
+
+    # Color-match cheek skin tone of enhanced face albedo to Rodin's original face skin tone so jawline seam is invisible!
+    # Sample lower-cheek region in ortho image (u in 0.36..0.44, v in 0.30..0.40) vs Rodin's median skin color
+    fh_src, fw_src = face_bc.shape[:2]
+    cheek = face_bc[int(0.30 * fh_src):int(0.40 * fh_src), int(0.36 * fw_src):int(0.44 * fw_src)]
+    face_skin_med = np.median(cheek.reshape(-1, 3), axis=0)
+    # Sample Rodin diffuse cheek from face_ref_ortho_flat.png if present for exact 1:1 tone match!
+    flat_ref_path = "/Users/ganbold/.gemini/antigravity/brain/65d3e8e7-0593-4b92-b863-5534462b8059/scratch/rodin_ue5/face_ref_ortho_flat.png"
+    if os.path.isfile(flat_ref_path):
+        ref_bc = load_raw(flat_ref_path)
+        rh, rw = ref_bc.shape[:2]
+        ref_cheek = ref_bc[int(0.30 * rh):int(0.40 * rh), int(0.36 * rw):int(0.44 * rw)]
+        ref_skin_med = np.median(ref_cheek.reshape(-1, 3), axis=0)
+        gain = np.clip(ref_skin_med / np.maximum(face_skin_med, 1e-3), 0.88, 1.12)
+        face_bc = np.clip(face_bc * gain[None, None, :], 0.0, 1.0)
+        log(f"matched enhanced face skin tone to Rodin cheek RGB: gain={gain.round(3)}")
+
+    # 1. Assemble 4096² BaseColor atlas
+    bc_atlas = np.full((size, size, 3), 0.15, dtype=np.float32)
+    bc_atlas[:body_px, :body_px] = _resize_bilinear(body_bc, body_px, body_px)
+    # Fill face margin slightly wider than [fv0:fv1, fu0:fu1] so mipmaps never bleed dark grey across seam!
+    face_resized = _resize_bilinear(face_bc, fh, fw)
+    pad = 24
+    bc_atlas[max(0, fv0 - pad):min(size, fv1 + pad), max(0, fu0 - pad):min(size, fu1 + pad)] = np.median(cheek.reshape(-1, 3), axis=0)
+    bc_atlas[fv0:fv1, fu0:fu1] = face_resized
+
+    # 2. Assemble 4096² Tangent Normal Atlas cleanly (zero Cycles cage ray-intersection artifacts!):
+    #    - Body quadrant [0..3072, 0..3072]: Rodin's clean original studio-baked tangent normal map!
+    #    - Face tile [fu0..fu1, fv0..fv1]: smooth neutral (0.5, 0.5, 1.0) so 3D sculpted eyelids/nose/lips shade porcelain-clean!
+    flat_n = np.array([0.5, 0.5, 1.0], dtype=np.float32)
+    nrm_atlas = np.broadcast_to(flat_n, (size, size, 3)).copy()
+    rodin_nrm_orig = load_raw(os.path.join(rodin_tex_dir, "texture_normal.png"))
+    nrm_atlas[:body_px, :body_px] = _resize_bilinear(rodin_nrm_orig, body_px, body_px)
+    log(f"assembled clean 4096px tangent normal atlas (studio body normals + smooth face) in {time.time()-t0:.1f}s")
+
+    # 3. Bake clean 2048px Ambient Occlusion on low mesh alone (high hidden so zero z-fighting!)
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.shading_system = False
+    scene.render.bake.margin = 16
+
+    saved_mats = list(low.data.materials)
+    saved_mat_indices = [p.material_index for p in low.data.polygons]
+
+    bake_mat = bpy.data.materials.new("BakeAO")
+    bake_mat.use_nodes = True
+    bnt = bake_mat.node_tree
+    ao_img = bpy.data.images.new("TmpAO", 2048, 2048, alpha=False, float_buffer=False)
+    ao_img.colorspace_settings.name = "Non-Color"
+    tgt = bnt.nodes.new("ShaderNodeTexImage")
+    tgt.image = ao_img
+    bnt.nodes.active = tgt
+    low.data.materials.clear()
+    low.data.materials.append(bake_mat)
+    for p in low.data.polygons:
+        p.material_index = 0
+
+    high.hide_render = True
+    low.hide_render = False
+    t1 = time.time()
+    scene.render.bake.use_selected_to_active = False
+    scene.cycles.samples = 16
+    activate(low)
+    bpy.ops.object.bake(type="AO", margin=16, use_clear=True)
+    ao_2k = _pixels(ao_img)[..., 0].copy()
+    ao_4k = _resize_bilinear(ao_2k, size, size)
+    log(f"baked clean AO in {time.time()-t1:.1f}s")
+
+    # Restore 6 semantic material slots
+    low.data.materials.clear()
+    for m in saved_mats:
+        low.data.materials.append(m)
+    for p, mi in zip(low.data.polygons, saved_mat_indices):
+        p.material_index = mi
+
+    # 4. Assemble 4096² ORM: R = AO, G = Roughness, B = Metallic
+    orm_atlas = np.zeros((size, size, 3), dtype=np.float32)
+    orm_atlas[..., 0] = np.clip(0.38 + 0.62 * ao_4k, 0.0, 1.0)
+    orm_atlas[..., 1] = 0.55
+    orm_atlas[:body_px, :body_px, 1] = np.clip(_resize_bilinear(body_rgh, body_px, body_px), 0.14, 0.96)
+    orm_atlas[:body_px, :body_px, 2] = np.clip(_resize_bilinear(body_met, body_px, body_px), 0.0, 1.0)
+
+    # Clean skin roughness on Face Tile (0.48 skin, 0.14 glossy wet sclera/irises in eye band!)
+    face_rgh = np.full((fh, fw), 0.48, dtype=np.float32)
+    ey0, ey1 = int(0.47 * fh), int(0.58 * fh)
+    ex0, ex1 = int(0.22 * fw), int(0.78 * fw)
+    eye_patch = face_resized[ey0:ey1, ex0:ex1]
+    is_eye_gloss = ((eye_patch[..., 1] > eye_patch[..., 0] * 1.02) | ((eye_patch[..., 0] > 0.72) & (eye_patch[..., 2] > 0.68)))
+    face_rgh[ey0:ey1, ex0:ex1] = np.where(is_eye_gloss, 0.14, 0.48)
+    orm_atlas[fv0:fv1, fu0:fu1, 1] = face_rgh
+    orm_atlas[fv0:fv1, fu0:fu1, 2] = 0.0
+
+    paths = {
+        "BC": os.path.join(tex_dir, "T_Dart_Atlas_BC.png"),
+        "N": os.path.join(tex_dir, "T_Dart_Atlas_N.png"),
+        "ORM": os.path.join(tex_dir, "T_Dart_Atlas_ORM.png"),
+    }
+    _save_png(bc_atlas, paths["BC"], non_color=True)
+    _save_png(nrm_atlas, paths["N"], non_color=True)
+    _save_png(orm_atlas, paths["ORM"], non_color=True)
+
+    bpy.data.images.remove(ao_img)
+    bpy.data.materials.remove(bake_mat)
+    log(f"saved 4096² T_Dart_Atlas_{{BC,N,ORM}}.png in {time.time()-t0:.1f}s")
+    return paths
+
+
+def wire_materials(mesh_obj: bpy.types.Object, paths: dict[str, str]) -> None:
+    bc = bpy.data.images.load(paths["BC"], check_existing=True)
+    orm = bpy.data.images.load(paths["ORM"], check_existing=True)
+    orm.colorspace_settings.name = "Non-Color"
+    nrm = bpy.data.images.load(paths["N"], check_existing=True)
+    nrm.colorspace_settings.name = "Non-Color"
+    for mat in mesh_obj.data.materials:
+        mat.use_nodes = True
+        nt = mat.node_tree
+        nt.nodes.clear()
+        out = nt.nodes.new("ShaderNodeOutputMaterial")
+        bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+        nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+        t_bc = nt.nodes.new("ShaderNodeTexImage"); t_bc.image = bc
+        t_orm = nt.nodes.new("ShaderNodeTexImage"); t_orm.image = orm
+        t_n = nt.nodes.new("ShaderNodeTexImage"); t_n.image = nrm
+        sep = nt.nodes.new("ShaderNodeSeparateColor")
+        nm = nt.nodes.new("ShaderNodeNormalMap")
+        nt.links.new(t_bc.outputs["Color"], bsdf.inputs["Base Color"])
+        nt.links.new(t_orm.outputs["Color"], sep.inputs["Color"])
+        nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+        nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+        nt.links.new(t_n.outputs["Color"], nm.inputs["Color"])
+        nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+
+
+# ----------------------------------------------------------------------------- Step 4: Native UE5 Mocap Layering + Beat-Synced Combat Clips
+
+def ue_euler_to_bl_rot3(rx_ue: float, ry_ue: float, rz_ue: float) -> Matrix:
+    """Converts UE mesh-space Euler (deg around +X left, +Y forward, +Z up) into a Blender 3x3 world rotation matrix.
+
+    Verified against synth_battle_skeletal.euler_deg_ue_to_gltf_quat():
+      glTF_q = (-ux, -uz, -uy, uw) -> Blender world (+X=glTF +X, +Y=glTF -Z, +Z=glTF +Y):
+      bl_q = (w=uw, x=-ux, y=+uy, z=-uz)
+    """
+    gx, gy, gz, gw = sbs.euler_deg_ue_to_gltf_quat(rx_ue, ry_ue, rz_ue)
+    # glTF (x, y, z) -> Blender (x, -z, y) preserves handedness!
+    q_bl = Quaternion((gw, gx, -gz, gy)).normalized()
+    return q_bl.to_matrix()
+
+
+def set_bone_world_delta(
+    arm: bpy.types.Object,
+    bone_name: str,
+    desired_world_delta: Matrix,
+    blend: float = 1.0,
+) -> None:
+    """Sets pose_bone rotation_quaternion so bone's world orientation becomes desired_world_delta @ rest_rot.
+
+    Works identically regardless of UE5 Manny's mirrored left/right local bone axes!
+    """
+    pb = arm.pose.bones[bone_name]
+    b = arm.data.bones[bone_name]
+    b_rest = b.matrix_local.to_3x3().normalized()
+    if pb.parent is not None:
+        p_rest = b.parent.matrix_local.to_3x3().normalized()
+        p_anim = pb.parent.matrix.to_3x3().normalized()
+        r_parent_delta = p_anim @ p_rest.transposed()
+    else:
+        r_parent_delta = Matrix.Identity(3)
+
+    # M_basis = b_rest^T @ (r_parent_delta^T @ desired_world_delta) @ b_rest
+    m_basis = b_rest.transposed() @ (r_parent_delta.transposed() @ desired_world_delta) @ b_rest
+    q_target = m_basis.to_quaternion().normalized()
+    if blend >= 0.999:
+        pb.rotation_quaternion = q_target
+    else:
+        cur = pb.rotation_quaternion.normalized()
+        if cur.dot(q_target) < 0.0:
+            q_target = -q_target
+        pb.rotation_quaternion = cur.slerp(q_target, blend).normalized()
+
+
+def apply_curled_right_fist(arm: bpy.types.Object) -> None:
+    """Curls all 5 UE5 Manny right-hand fingers cleanly around the broadblade grip!"""
+    # Compute palm inward curl axis in world space from current hand_r orientation:
+    # At rest, palm faces +X (inward toward right thigh) and fingers extend along -Z, so curling fingers
+    # into palm rotates around local thumb-to-pinky / forward axis (~hand_r local +Z in Manny)!
+    for fname, deg in RIGHT_FINGER_CURLS.items():
+        pb = arm.pose.bones.get(fname)
+        if pb is None:
+            continue
+        # In UE5 Manny right hand, finger flexion curls around local -Z; thumb opposes inward over fingers!
+        if fname.startswith("thumb_01"):
+            pb.rotation_quaternion = Euler((math.radians(-14.0), math.radians(-22.0), math.radians(deg * 0.8)), "XYZ").to_quaternion()
+        elif fname.startswith("thumb_"):
+            pb.rotation_quaternion = Euler((0.0, math.radians(-12.0), math.radians(deg * 0.7)), "XYZ").to_quaternion()
+        else:
+            pb.rotation_quaternion = Euler((0.0, 0.0, math.radians(-deg)), "XYZ").to_quaternion()
+
+
+def keyframe_all_pose_bones(arm: bpy.types.Object, frame: int) -> None:
+    for pb in arm.pose.bones:
+        pb.keyframe_insert(data_path="rotation_quaternion", frame=frame)
+        if pb.name == "pelvis":
+            pb.keyframe_insert(data_path="location", frame=frame)
+
+
+def build_native_mocap_action(
+    arm: bpy.types.Object,
+    cue: str,
+    spec: dict,
+    src_actions: dict[str, bpy.types.Action],
+) -> bpy.types.Action:
+    """Bakes a Rodin native UE5 mocap Action into Anim_<cue>, preserving all 89 UE5 bones + adding sword carry & curled fist."""
+    src_act = src_actions[spec["source"]]
+    sf0, sf1 = int(round(src_act.frame_range[0])), int(round(src_act.frame_range[1]))
+    if spec.get("trim_frames"):
+        t0, t1 = spec["trim_frames"]
+        sf0, sf1 = max(sf0, t0), min(sf1, t1)
+
+    n_frames = sf1 - sf0 + 1
+    out_act = bpy.data.actions.new(name=f"Anim_{cue}")
+    out_act.use_fake_user = True
+
+    yaw_deg = float(spec.get("yaw_deg", 0.0))
+    r_yaw = Matrix.Rotation(math.radians(yaw_deg), 3, "Z") if abs(yaw_deg) > 1e-3 else Matrix.Identity(3)
+    level_sh = float(spec.get("level_shoulders", 0.0))
+    level_cl = float(spec.get("level_clavicles", 0.0))
+    thigh_l_yaw = float(spec.get("thigh_l_yaw_deg", 0.0))
+    foot_l_yaw = float(spec.get("foot_l_yaw_deg", 0.0))
+    arm_ov = spec.get("right_arm_override")
+    weapon_rot_ue = ue_euler_to_bl_rot3(*spec.get("weapon_r_ue", (-130.0, 10.0, 0.0)))
+
+    def bone_world_delta(bname: str) -> Matrix:
+        brest = arm.data.bones[bname].matrix_local.to_3x3().normalized()
+        return arm.pose.bones[bname].matrix.to_3x3().normalized() @ brest.transposed()
+
+    # Sample every frame from Rodin's native UE5 action
+    sampled: list[tuple[Vector, dict[str, Quaternion]]] = []
+    scene = bpy.context.scene
+    set_action(arm, src_act)
+    for fi in range(n_frames):
+        scene.frame_set(sf0 + fi)
+        bpy.context.view_layer.update()
+
+        # 1. Optional facing/contrapposto yaw adjustment on pelvis world rotation & translation
+        if abs(yaw_deg) > 1e-3:
+            pel_pb = arm.pose.bones["pelvis"]
+            pel_rest = arm.data.bones["pelvis"].matrix_local.to_3x3().normalized()
+            pel_w = bone_world_delta("pelvis")
+            set_bone_world_delta(arm, "pelvis", r_yaw @ pel_w, blend=1.0)
+            loc_w = pel_rest @ pel_pb.location
+            pel_pb.location = pel_rest.transposed() @ (r_yaw @ loc_w)
+            bpy.context.view_layer.update()
+
+        # 2. Level clavicles gently while PRESERVING upperarm_l/r world orientations (so left arm never swings behind back!)
+        if level_cl > 1e-3:
+            ua_l_w = bone_world_delta("upperarm_l")
+            ua_r_w = bone_world_delta("upperarm_r")
+            sp5_w = bone_world_delta("spine_05")
+            for cl in ("clavicle_l", "clavicle_r"):
+                set_bone_world_delta(arm, cl, sp5_w, blend=level_cl * 0.55)
+            bpy.context.view_layer.update()
+            set_bone_world_delta(arm, "upperarm_l", ua_l_w, blend=1.0)
+            set_bone_world_delta(arm, "upperarm_r", ua_r_w, blend=1.0)
+            bpy.context.view_layer.update()
+
+        # 3. Level shoulder line (shL.z == shR.z!) across spine while keeping head upright
+        if level_sh > 1e-3:
+            ul = arm.pose.bones["upperarm_l"].head
+            ur = arm.pose.bones["upperarm_r"].head
+            sh_w = max(0.10, math.hypot(ul.x - ur.x, ul.y - ur.y))
+            sh_roll = math.atan2(ul.z - ur.z, sh_w)  # +rad = left shoulder higher than right
+            fix_rad = sh_roll * level_sh
+            if abs(fix_rad) > 1e-4:
+                # +rad around Blender world +Y lowers +X (left shoulder) and raises -X (right shoulder)
+                for sp_bone, frac in (("spine_01", 0.45), ("spine_03", 0.35), ("spine_05", 0.20)):
+                    r_fix = Matrix.Rotation(fix_rad * frac, 3, "Y")
+                    set_bone_world_delta(arm, sp_bone, r_fix @ bone_world_delta(sp_bone), blend=1.0)
+                    bpy.context.view_layer.update()
+                # Keep head upright and level (cancel spine roll on head)
+                set_bone_world_delta(arm, "head", Matrix.Rotation(-fix_rad, 3, "Y") @ bone_world_delta("head"), blend=1.0)
+                bpy.context.view_layer.update()
+
+        # 4. Straighten Rodin's +41 deg rest contrapposto left-foot turnout so both feet track forward!
+        if abs(thigh_l_yaw) > 1e-3:
+            r_tl = Matrix.Rotation(math.radians(thigh_l_yaw), 3, "Z")
+            set_bone_world_delta(arm, "thigh_l", r_tl @ bone_world_delta("thigh_l"), blend=1.0)
+            bpy.context.view_layer.update()
+        if abs(foot_l_yaw) > 1e-3:
+            r_fl = Matrix.Rotation(math.radians(foot_l_yaw), 3, "Z")
+            set_bone_world_delta(arm, "foot_l", r_fl @ bone_world_delta("foot_l"), blend=1.0)
+            bpy.context.view_layer.update()
+
+        # 5. Optional smooth right-arm broadsword carry blend (keeps organic torso/left-arm/legs 100% Rodin!)
+        if arm_ov is not None:
+            alpha = float(arm_ov.get("blend", 0.88))
+            sp_delta = bone_world_delta("spine_05")
+            acc = sp_delta
+            for rbone in ("upperarm_r", "lowerarm_r", "hand_r"):
+                if rbone in arm_ov:
+                    acc = acc @ ue_euler_to_bl_rot3(*arm_ov[rbone])
+                    set_bone_world_delta(arm, rbone, acc, blend=alpha)
+                    bpy.context.view_layer.update()
+            for tw in ("upperarm_twist_01_r", "upperarm_twist_02_r", "lowerarm_twist_01_r", "lowerarm_twist_02_r"):
+                if tw in arm.pose.bones:
+                    arm.pose.bones[tw].rotation_quaternion = arm.pose.bones[tw].rotation_quaternion.slerp(Quaternion((1, 0, 0, 0)), alpha * 0.75)
+
+        # Curl right-hand fingers snugly around the broadblade grip (battle clips only; keep natural hands in Field!)
+        if spec.get("curl_right_fist", True):
+            apply_curled_right_fist(arm)
+            bpy.context.view_layer.update()
+
+        # Keep weapon_back rigidly locked to spine_03 rest offset
+        if "weapon_back" in arm.pose.bones:
+            arm.pose.bones["weapon_back"].rotation_quaternion = Quaternion((1.0, 0.0, 0.0, 0.0))
+
+        # Orient weapon_r cleanly relative to hand_r's current world delta!
+        hr_rest = arm.data.bones["hand_r"].matrix_local.to_3x3().normalized()
+        hr_delta = arm.pose.bones["hand_r"].matrix.to_3x3().normalized() @ hr_rest.transposed()
+        set_bone_world_delta(arm, "weapon_r", hr_delta @ weapon_rot_ue, blend=1.0)
+        bpy.context.view_layer.update()
+
+        # Snapshot all bone rotations + pelvis location
+        pel_loc = arm.pose.bones["pelvis"].location.copy()
+        rots = {pb.name: pb.rotation_quaternion.copy().normalized() for pb in arm.pose.bones}
+        sampled.append((pel_loc, rots))
+
+    # Seamless loop closure for looping clips
+    if spec.get("loop", False) and len(sampled) >= 6:
+        loc0, rot0 = sampled[0]
+        # Blend last 3 frames smoothly into frame 0
+        for back, w_close in ((3, 0.20), (2, 0.55), (1, 1.0)):
+            loc_i, rot_i = sampled[-back]
+            new_loc = loc_i.lerp(loc0, w_close)
+            new_rot = {}
+            for bn, q in rot_i.items():
+                q0 = rot0[bn]
+                if q.dot(q0) < 0.0:
+                    q0 = -q0
+                new_rot[bn] = q.slerp(q0, w_close).normalized()
+            sampled[-back] = (new_loc, new_rot)
+
+    # Ensure quaternion sign continuity across frames
+    for i in range(1, len(sampled)):
+        prev_r = sampled[i - 1][1]
+        cur_r = sampled[i][1]
+        for bn in cur_r:
+            if cur_r[bn].dot(prev_r[bn]) < 0.0:
+                cur_r[bn] = -cur_r[bn]
+
+    # Write keyframes onto out_act (frames 1..n_frames at 30 fps)
+    set_action(arm, out_act)
+    for fi, (pel_loc, rots) in enumerate(sampled):
+        frame = fi + 1
+        arm.pose.bones["pelvis"].location = pel_loc
+        for bn, q in rots.items():
+            arm.pose.bones[bn].rotation_quaternion = q
+        keyframe_all_pose_bones(arm, frame)
+
+    log(f"baked native UE5 mocap Anim_{cue:16s} <- {spec['source']} ({n_frames} frames, {(n_frames-1)/30.0:.2f}s)")
+    return out_act
+
+
+def build_combat_action_on_ue5(arm: bpy.types.Object, cue: str) -> bpy.types.Action:
+    """Authors beat-synced JRPG combat clips (SlashA/B, StrikeFinisher, DefendLoop, etc.) natively on the 90-bone UE5 rig."""
+    rest_pelvis_z_cm = float(arm.data.bones["pelvis"].head_local.z * 100.0)
+    duration, rot_tracks, pelvis_offset_keys = sbs.build_clip_tracks(cue, "Dart", rest_pelvis_z_cm)
+    num_frames = max(2, int(round(duration * 30.0)) + 1)
+
+    # Map synth_battle_skeletal's 21-bone tracks smoothly onto UE5 Manny's 90-bone chain
+    # (distributing spine bend across spine_01..spine_05 for silky organic torso curvature!)
+    out_act = bpy.data.actions.new(name=f"Anim_{cue}")
+    out_act.use_fake_user = True
+    set_action(arm, out_act)
+
+    pel_rest = arm.data.bones["pelvis"].matrix_local.to_3x3().normalized()
+
+    # Ordered parent-before-child traversal for clean world-delta application
+    ue5_spine_weights = [
+        ("spine_01", "spine_01", 0.34),
+        ("spine_02", "spine_01", 0.33),
+        ("spine_03", "spine_01", 0.33),
+        ("spine_04", "spine_02", 0.50),
+        ("spine_05", "spine_02", 0.50),
+    ]
+
+    prev_rots: dict[str, Quaternion] = {}
+    for fi in range(num_frames):
+        u = fi / (num_frames - 1)
+        frame = fi + 1
+        for pb in arm.pose.bones:
+            pb.location = (0.0, 0.0, 0.0)
+            pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+            pb.scale = (1.0, 1.0, 1.0)
+
+        # Pelvis world delta & translation offset (UE cm -> Blender meters: x, -y, z)
+        w_deltas: dict[str, Matrix] = {}
+        pel_e = sbs._pose_value(rot_tracks["pelvis"], u) if "pelvis" in rot_tracks else (0.0, 0.0, 0.0)
+        w_deltas["pelvis"] = ue_euler_to_bl_rot3(*pel_e)
+        set_bone_world_delta(arm, "pelvis", w_deltas["pelvis"])
+        if pelvis_offset_keys is not None:
+            ox, oy, oz = sbs._pose_value(pelvis_offset_keys, u)
+            off_bl = Vector((ox * 0.01, -oy * 0.01, oz * 0.01))
+            arm.pose.bones["pelvis"].location = pel_rest.transposed() @ off_bl
+        bpy.context.view_layer.update()
+
+        # Spine chain (smooth curvature across spine_01..05)
+        acc_sp = w_deltas["pelvis"]
+        for s_bone, src_key, frac in ue5_spine_weights:
+            e = sbs._pose_value(rot_tracks[src_key], u) if src_key in rot_tracks else (0.0, 0.0, 0.0)
+            acc_sp = acc_sp @ ue_euler_to_bl_rot3(e[0] * frac, e[1] * frac, e[2] * frac)
+            w_deltas[s_bone] = acc_sp
+            set_bone_world_delta(arm, s_bone, acc_sp)
+            bpy.context.view_layer.update()
+
+        # Neck + Head
+        head_e = sbs._pose_value(rot_tracks["head"], u) if "head" in rot_tracks else (0.0, 0.0, 0.0)
+        w_n1 = acc_sp @ ue_euler_to_bl_rot3(head_e[0] * 0.35, head_e[1] * 0.35, head_e[2] * 0.35)
+        set_bone_world_delta(arm, "neck_01", w_n1)
+        bpy.context.view_layer.update()
+        w_hd = acc_sp @ ue_euler_to_bl_rot3(*head_e)
+        set_bone_world_delta(arm, "head", w_hd)
+        bpy.context.view_layer.update()
+
+        # Left & Right Arms (keep clavicles subtle 15% of upperarm pitch so pauldrons/deltoids move naturally!)
+        for side in ("l", "r"):
+            ua = f"upperarm_{side}"
+            la = f"lowerarm_{side}"
+            ha = f"hand_{side}"
+            ue_u = sbs._pose_value(rot_tracks[ua], u) if ua in rot_tracks else (0.0, 0.0, 0.0)
+            ue_l = sbs._pose_value(rot_tracks[la], u) if la in rot_tracks else (0.0, 0.0, 0.0)
+            ue_h = sbs._pose_value(rot_tracks[ha], u) if ha in rot_tracks else (0.0, 0.0, 0.0)
+            # Subtle 12% clavicle follow for organic shoulder lift
+            w_cl = acc_sp @ ue_euler_to_bl_rot3(ue_u[0] * 0.12, ue_u[1] * 0.12, ue_u[2] * 0.12)
+            set_bone_world_delta(arm, f"clavicle_{side}", w_cl)
+            bpy.context.view_layer.update()
+            w_ua = acc_sp @ ue_euler_to_bl_rot3(*ue_u)
+            set_bone_world_delta(arm, ua, w_ua)
+            bpy.context.view_layer.update()
+            w_la = w_ua @ ue_euler_to_bl_rot3(*ue_l)
+            set_bone_world_delta(arm, la, w_la)
+            bpy.context.view_layer.update()
+            w_ha = w_la @ ue_euler_to_bl_rot3(*ue_h)
+            set_bone_world_delta(arm, ha, w_ha)
+            bpy.context.view_layer.update()
+
+        # Curl right-hand fingers snugly around broadblade + set weapon_r!
+        apply_curled_right_fist(arm)
+        bpy.context.view_layer.update()
+        we_e = sbs._pose_value(rot_tracks["weapon_r"], u) if "weapon_r" in rot_tracks else (-84.0, 0.0, 0.0)
+        hr_rest = arm.data.bones["hand_r"].matrix_local.to_3x3().normalized()
+        hr_delta = arm.pose.bones["hand_r"].matrix.to_3x3().normalized() @ hr_rest.transposed()
+        set_bone_world_delta(arm, "weapon_r", hr_delta @ ue_euler_to_bl_rot3(*we_e))
+        bpy.context.view_layer.update()
+
+        # Legs (thigh, calf, foot) — include left-foot contrapposto straightening (-8 thigh, -26 foot)
+        for side in ("l", "r"):
+            th, ca, ft = f"thigh_{side}", f"calf_{side}", f"foot_{side}"
+            et = sbs._pose_value(rot_tracks[th], u) if th in rot_tracks else (0.0, 0.0, 0.0)
+            ec = sbs._pose_value(rot_tracks[ca], u) if ca in rot_tracks else (0.0, 0.0, 0.0)
+            ef = sbs._pose_value(rot_tracks[ft], u) if ft in rot_tracks else (0.0, 0.0, 0.0)
+            w_th = w_deltas["pelvis"] @ ue_euler_to_bl_rot3(*et)
+            if side == "l":
+                w_th = Matrix.Rotation(math.radians(-8.0), 3, "Z") @ w_th
+            set_bone_world_delta(arm, th, w_th)
+            bpy.context.view_layer.update()
+            w_ca = w_th @ ue_euler_to_bl_rot3(*ec)
+            set_bone_world_delta(arm, ca, w_ca)
+            bpy.context.view_layer.update()
+            w_ft = w_ca @ ue_euler_to_bl_rot3(*ef)
+            if side == "l":
+                w_ft = Matrix.Rotation(math.radians(-26.0), 3, "Z") @ w_ft
+            set_bone_world_delta(arm, ft, w_ft)
+            bpy.context.view_layer.update()
+
+        # Quaternion sign continuity
+        for pb in arm.pose.bones:
+            q = pb.rotation_quaternion.normalized()
+            if pb.name in prev_rots and q.dot(prev_rots[pb.name]) < 0.0:
+                q = -q
+            pb.rotation_quaternion = q
+            prev_rots[pb.name] = q.copy()
+
+        keyframe_all_pose_bones(arm, frame)
+
+    log(f"authored UE5 beat-synced Anim_{cue:16s} ({num_frames} frames, {duration:.2f}s)")
+    return out_act
+
+
+# ----------------------------------------------------------------------------- Step 5: Preview Rendering
+
+def render_previews(
+    arm: bpy.types.Object,
+    mesh: bpy.types.Object,
+    out_dir: str,
+) -> None:
+    os.makedirs(out_dir, exist_ok=True)
+    scene = bpy.context.scene
+    scene.render.engine = "BLENDER_EEVEE_NEXT"
+    scene.render.fps = 30
+    scene.view_settings.view_transform = "AgX"
+    scene.view_settings.look = "AgX - Medium High Contrast"
+
+    world = bpy.data.worlds.new("PreviewW")
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.24, 0.27, 0.33, 1.0)
+    scene.world = world
+    for name, e, rot in (("Key", 3.2, (52, 0, -28)), ("Fill", 1.3, (70, 0, 140)), ("Rim", 2.2, (105, 0, 175))):
+        l = bpy.data.lights.new(name, "SUN"); l.energy = e
+        lo = bpy.data.objects.new(name, l); lo.rotation_euler = tuple(np.radians(rot))
+        scene.collection.objects.link(lo)
+
+    bpy.ops.mesh.primitive_plane_add(size=12.0, location=(0.0, 0.0, 0.0))
+    floor = bpy.context.active_object
+    fmat = bpy.data.materials.new("FloorMat")
+    fmat.use_nodes = True
+    fmat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.35, 0.35, 0.37, 1.0)
+    fmat.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.85
+    floor.data.materials.append(fmat)
+
+    # Import Broadblade for showcase attachment
+    before = set(bpy.data.objects)
+    before_m = set(bpy.data.materials)
+    bpy.ops.import_scene.gltf(filepath=sbs.BROADBLADE_AUTHORED_GLB)
+    sword = [o for o in bpy.data.objects if o not in before and o.type == "MESH"][0]
+    for sm in [m for m in bpy.data.materials if m not in before_m]:
+        sm.use_nodes = True
+        nt = sm.node_tree
+        nt.nodes.clear()
+        out = nt.nodes.new("ShaderNodeOutputMaterial")
+        bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+        nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+        tdir = os.path.join(REPO, "Content/SourceArt/Weapons/Textures")
+        bc = bpy.data.images.load(os.path.join(tdir, "T_Broadblade_BC.png"), check_existing=True)
+        orm = bpy.data.images.load(os.path.join(tdir, "T_Broadblade_ORM.png"), check_existing=True); orm.colorspace_settings.name = "Non-Color"
+        nrm = bpy.data.images.load(os.path.join(tdir, "T_Broadblade_N.png"), check_existing=True); nrm.colorspace_settings.name = "Non-Color"
+        t1 = nt.nodes.new("ShaderNodeTexImage"); t1.image = bc
+        t2 = nt.nodes.new("ShaderNodeTexImage"); t2.image = orm
+        t3 = nt.nodes.new("ShaderNodeTexImage"); t3.image = nrm
+        sep = nt.nodes.new("ShaderNodeSeparateColor")
+        nm = nt.nodes.new("ShaderNodeNormalMap")
+        nt.links.new(t1.outputs["Color"], bsdf.inputs["Base Color"])
+        nt.links.new(t2.outputs["Color"], sep.inputs["Color"])
+        nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+        nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+        nt.links.new(t3.outputs["Color"], nm.inputs["Color"])
+        nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+
+    cam = bpy.data.objects.new("Cam", bpy.data.cameras.new("Cam"))
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+
+    # 1. Close-up Face Render (1000x1100, 85mm portrait lens!)
+    set_action(arm, bpy.data.actions["Anim_Idle"])
+    scene.frame_set(10)
+    bpy.context.view_layer.update()
+    sword.hide_render = True
+    cam.data.type = "PERSP"
+    cam.data.lens = 85
+    cam.location = (0.0, -1.15, 1.69)
+    cam.rotation_euler = tuple(np.radians((90, 0, 0)))
+    scene.render.resolution_x, scene.render.resolution_y = 900, 1000
+    scene.render.filepath = os.path.join(out_dir, "Dart_UE5_face.png")
+    bpy.ops.render.render(write_still=True)
+
+    # 2. 10-panel Full-Body + Sword Showcase (exact UE weapon_r / weapon_back orientation!)
+    sword.hide_render = False
+    sword_local_fix = Matrix.Rotation(math.radians(-90.0), 4, "X")
+    cam.data.lens = 45
+    scene.render.resolution_x, scene.render.resolution_y = 520, 720
+    shots = [
+        ("Anim_FieldIdle", 0.30, (-0.35, -3.0, 1.02), (88, 0, -6), "weapon_back", "s1_field_idle_front"),
+        ("Anim_FieldIdle", 0.30, (0.35, 3.0, 1.08), (88, 0, 174), "weapon_back", "s1_field_idle_back"),
+        ("Anim_FieldWalk", 0.25, (-2.2, -2.4, 1.02), (88, 0, -42), "weapon_back", "s1_field_walk_3q"),
+        ("Anim_FieldRun", 0.22, (-2.8, -1.3, 1.02), (88, 0, -65), "weapon_back", "s1_field_run_side"),
+        ("Anim_RunForward", 0.22, (-2.2, -2.4, 1.02), (88, 0, -42), "weapon_r", "s1_battle_run_3q"),
+        ("Anim_Idle", 0.30, (-2.1, -2.5, 1.05), (86, 0, -39), "weapon_r", "s2_battle_idle"),
+        ("Anim_SlashA", 0.45, (-2.3, -2.6, 1.10), (85, 0, -41), "weapon_r", "s2_slashA"),
+        ("Anim_SlashB", 0.45, (-2.3, -2.6, 1.10), (85, 0, -41), "weapon_r", "s2_slashB"),
+        ("Anim_StrikeFinisher", 0.48, (-2.5, -2.8, 1.10), (85, 0, -41), "weapon_r", "s2_finSlam"),
+        ("Anim_DefendLoop", 0.50, (-2.2, -2.5, 1.08), (85, 0, -41), "weapon_r", "s2_defend"),
+    ]
+    paths = []
+    for act_name, u, loc, rot, attach_bone, tag in shots:
+        act = bpy.data.actions[act_name]
+        set_action(arm, act)
+        f0, f1 = act.frame_range
+        scene.frame_set(int(round(f0 + u * (f1 - f0))))
+        bpy.context.view_layer.update()
+        sword.matrix_world = arm.matrix_world @ arm.pose.bones[attach_bone].matrix @ sword_local_fix
+        bpy.context.view_layer.update()
+        cam.location = loc
+        cam.rotation_euler = tuple(np.radians(rot))
+        p = os.path.join(out_dir, f"{tag}.png")
+        scene.render.filepath = p
+        bpy.ops.render.render(write_still=True)
+        paths.append(p)
+
+    imgs = []
+    for p in paths:
+        im = bpy.data.images.load(p)
+        w, h = im.size
+        px = np.empty(w * h * 4, dtype=np.float32)
+        im.pixels.foreach_get(px)
+        imgs.append(px.reshape(h, w, 4))
+        bpy.data.images.remove(im)
+    row1 = np.concatenate(imgs[:5], axis=1)
+    row2 = np.concatenate(imgs[5:], axis=1)
+    sheet = np.concatenate([row2, row1], axis=0)
+    out_im = bpy.data.images.new("ue5_showcase", sheet.shape[1], sheet.shape[0], alpha=True)
+    out_im.pixels.foreach_set(sheet.ravel())
+    out_im.filepath_raw = os.path.join(out_dir, "Dart_UE5_showcase.png")
+    out_im.file_format = "PNG"
+    out_im.save()
+    bpy.data.images.remove(out_im)
+    # Remove preview objects before saving blend
+    for o in (floor, sword, cam):
+        bpy.data.objects.remove(o, do_unlink=True)
+    log(f"rendered Dart_UE5_face.png and Dart_UE5_showcase.png into {out_dir}")
+
+
+# ----------------------------------------------------------------------------- Main
+
+def main() -> None:
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rodin-fbx", required=True)
+    ap.add_argument("--rodin-tex-dir", required=True)
+    ap.add_argument("--face-albedo", default=os.path.join(HERE, "Textures", "T_Dart_FaceOrtho_Src.jpg"))
+    ap.add_argument("--out-dir", default=HERE)
+    ap.add_argument("--preview-dir", default=os.path.join(HERE, "Previews"))
+    ap.add_argument("--target-tris", type=int, default=50000)
+    ap.add_argument("--reuse-textures", action="store_true")
+    args = ap.parse_args(argv)
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.fbx(filepath=args.rodin_fbx, automatic_bone_orientation=False)
+    arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
+    mesh = [o for o in bpy.data.objects if o.type == "MESH"][0]
+    mesh.name = "SKM_Dart"
+    mesh.data.name = "SKM_Dart"
+    if not arm.animation_data:
+        arm.animation_data_create()
+
+    # Keep a clean high-res un-decimated copy for 4K high-to-low normal baking
+    high = mesh.copy()
+    high.data = mesh.data.copy()
+    high.name = "DartHigh"
+    high.modifiers.clear()
+    high.parent = None
+    bpy.context.scene.collection.objects.link(high)
+
+    # 1. Normalize armature scale 0.01 -> 1.0 (and bake meters into low + high) and add weapon_r bone in Dart's right palm
+    normalize_armature_scale_and_add_weapon_bone(arm, mesh, high)
+
+    # 2. Face-preserving decimation to 50k tris (retaining all 52 Rodin neural skin vertex groups!)
+    decimate_preserving_face(mesh, target_tris=args.target_tris)
+
+    # 3. Assign the 6 DART_MATERIAL_SLOTS + remap front face UVs into the 942x942 crisp Face Tile
+    assign_six_slots_and_remap_face_uvs(mesh, os.path.join(args.rodin_tex_dir, "texture_diffuse.png"))
+
+    # 4. Build 4096² split-atlas PBR textures (BC/N/ORM)
+    tex_dir = os.path.join(args.out_dir, "Textures")
+    if args.reuse_textures:
+        tex_paths = {k: os.path.join(tex_dir, f"T_Dart_Atlas_{k}.png") for k in ("BC", "N", "ORM")}
+        log("reusing existing 4096² T_Dart_Atlas_{BC,N,ORM}.png")
+    else:
+        tex_paths = build_4k_split_atlas(mesh, high, args.rodin_tex_dir, args.face_albedo, tex_dir, size=4096)
+    bpy.data.objects.remove(high, do_unlink=True)
+    wire_materials(mesh, tex_paths)
+
+    # 5. Collect Rodin's 10 native UE5 Actions by short name
+    src_actions = {a.name.split("|")[-1]: a for a in list(bpy.data.actions)}
+    log(f"loaded Rodin native UE5 actions: {sorted(src_actions)}")
+
+    # Build ALL 19 battle Anim_<cue> Actions + 3 Field exploration clips cleanly on the 91-bone UE5 Manny skeleton!
+    final_actions: list[bpy.types.Action] = []
+    for cue in sbs.HUMANOID_CUES:
+        if cue in RODIN_NATIVE_CLIPS:
+            final_actions.append(build_native_mocap_action(arm, cue, RODIN_NATIVE_CLIPS[cue], src_actions))
+        else:
+            final_actions.append(build_combat_action_on_ue5(arm, cue))
+    for field_cue, field_spec in RODIN_FIELD_CLIPS.items():
+        final_actions.append(build_native_mocap_action(arm, field_cue, field_spec, src_actions))
+
+    # Remove raw Rodin source actions so ONLY the 19 Anim_* clips are exported into Dart_UE5.glb!
+    final_set = set(final_actions)
+    for act in list(bpy.data.actions):
+        if act not in final_set:
+            bpy.data.actions.remove(act)
+
+    # Push each of the 19 Anim_* actions into NLA tracks (needed for deterministic glTF multi-action export!)
+    set_action(arm, None)
+    for track in list(arm.animation_data.nla_tracks):
+        arm.animation_data.nla_tracks.remove(track)
+    for act in final_actions:
+        tr = arm.animation_data.nla_tracks.new()
+        tr.name = act.name
+        st = tr.strips.new(act.name, int(round(act.frame_range[0])), act)
+        st.name = act.name
+        tr.mute = True
+
+    # Reset to clean unit-scale rest pose before glTF export
+    set_action(arm, None)
+    arm.scale = (1.0, 1.0, 1.0)
+    bpy.context.view_layer.update()
+    assert abs(arm.scale.x - 1.0) < 1e-4, f"Expected unit arm scale, got {arm.scale}"
+
+    # 6. Export Dart_UE5.glb (unit scale, 90 UE5 Manny bones incl. weapon_r, 6 slots, all 19 Anim_* clips!)
+    glb_path = os.path.join(args.out_dir, "Dart_UE5.glb")
+    activate(mesh, [arm])
+    bpy.ops.export_scene.gltf(
+        filepath=glb_path,
+        export_format="GLB",
+        use_selection=True,
+        export_animations=True,
+        export_animation_mode="ACTIONS",
+        export_nla_strips=False,
+        export_bake_animation=True,
+        export_optimize_animation_size=False,
+        export_force_sampling=True,
+        export_skins=True,
+        export_all_influences=False,
+        export_materials="EXPORT",
+        export_image_format="NONE",
+        export_yup=True,
+        export_apply=False,
+        export_texcoords=True,
+        export_normals=True,
+        export_tangents=False,
+        export_morph=False,
+    )
+    log(f"exported {glb_path} ({os.path.getsize(glb_path) / (1024*1024):.1f} MB)")
+
+    # 7. Render crisp face portrait + 10-panel showcase
+    render_previews(arm, mesh, args.preview_dir)
+
+    # 8. Save editable Dart_UE5.blend
+    for im in list(bpy.data.images):
+        if im.packed_file is not None:
+            bpy.data.images.remove(im)
+        elif im.filepath:
+            im.filepath = bpy.path.relpath(im.filepath, start=args.out_dir)
+    bpy.ops.wm.save_as_mainfile(
+        filepath=os.path.join(args.out_dir, "Dart_UE5.blend"),
+        compress=True,
+        relative_remap=True,
+    )
+    log("saved Dart_UE5.blend")
+
+
+if __name__ == "__main__":
+    main()

@@ -243,14 +243,24 @@ void AFieldHeroCharacter::InitializeHeroVisuals()
 
 		if (bUsingSkeletalAnim)
 		{
-			FieldActorHelpers::PushLocomotionPose(
+			ActiveFieldSequence = LoadedAnimSet ? LoadedAnimSet->ResolveFieldIdleClip() : nullptr;
+			PreviousFieldSequence = ActiveFieldSequence;
+			FieldActorHelpers::PushLocomotionSequencePose(
 				ActiveAnimInstance,
-				LoadedAnimSet,
-				ActiveAnimCue,
+				ActiveFieldSequence.Get(),
 				ActiveAnimTimeSeconds,
-				PreviousAnimCue,
+				PreviousFieldSequence.Get(),
 				PreviousAnimTimeSeconds,
 				AnimBlendAlpha);
+		}
+
+		// On the Field, sheath Dart's weapon diagonally across his back when `weapon_back` is authored on the rig.
+		FName FieldWeaponSocket = WeaponSocket;
+		FTransform FieldWeaponRelXf = WeaponRelXf;
+		if (MeshComp->DoesSocketExist(FName(TEXT("weapon_back"))))
+		{
+			FieldWeaponSocket = FName(TEXT("weapon_back"));
+			FieldWeaponRelXf = FTransform::Identity;
 		}
 
 		FieldActorHelpers::AttachWeaponMesh(
@@ -259,8 +269,8 @@ void AFieldHeroCharacter::InitializeHeroVisuals()
 			MeshComp,
 			WeaponMeshComp,
 			LoadedWeaponMesh,
-			WeaponSocket,
-			WeaponRelXf,
+			FieldWeaponSocket,
+			FieldWeaponRelXf,
 			BaseMat,
 			WeaponTint,
 			WeaponMaterials);
@@ -419,24 +429,56 @@ void AFieldHeroCharacter::UpdateThreatSigilVisual(float DeltaSeconds)
 	FieldActorHelpers::SetDynamicMaterialParams(ThreatSigilMID, SigilColor, SigilColor, EmissiveStrength);
 }
 
+FName AFieldHeroCharacter::GetAttachedWeaponSocketName() const
+{
+	return WeaponMeshComp ? WeaponMeshComp->GetAttachSocketName() : NAME_None;
+}
+
 void AFieldHeroCharacter::UpdateSkeletalLocomotion(float DeltaSeconds)
 {
 	const float Speed2D = GetVelocity().Size2D();
-	const EBattleAnimCue DesiredCue = (!bMovementFrozen && Speed2D > RunSpeedThreshold)
+	const bool bIsMoving = (!bMovementFrozen && Speed2D > RunSpeedThreshold);
+	const EBattleAnimCue DesiredCue = bIsMoving
 		? EBattleAnimCue::RunForward
 		: EBattleAnimCue::Idle;
+
+	UAnimSequence* DesiredSeq = nullptr;
+	float PlayRate = 1.0f;
+	if (LoadedAnimSet)
+	{
+		if (!bIsMoving)
+		{
+			DesiredSeq = LoadedAnimSet->ResolveFieldIdleClip();
+		}
+		else if (Speed2D < WalkToRunSpeedThreshold)
+		{
+			DesiredSeq = LoadedAnimSet->ResolveFieldWalkClip();
+			PlayRate = FMath::Clamp(Speed2D / 180.0f, 0.70f, 1.35f);
+		}
+		else
+		{
+			DesiredSeq = LoadedAnimSet->ResolveFieldRunClip();
+			PlayRate = FMath::Clamp(Speed2D / 480.0f, 0.78f, 1.32f);
+		}
+	}
 
 	if (DesiredCue != ActiveAnimCue)
 	{
 		PreviousAnimCue = ActiveAnimCue;
-		PreviousAnimTimeSeconds = ActiveAnimTimeSeconds;
 		ActiveAnimCue = DesiredCue;
+	}
+
+	if (DesiredSeq != ActiveFieldSequence.Get())
+	{
+		PreviousFieldSequence = ActiveFieldSequence;
+		PreviousAnimTimeSeconds = ActiveAnimTimeSeconds;
+		ActiveFieldSequence = DesiredSeq;
 		ActiveAnimTimeSeconds = 0.0f;
 		AnimBlendAlpha = 0.0f;
 	}
 
 	const float SafeDt = FMath::Max(0.0f, DeltaSeconds);
-	ActiveAnimTimeSeconds += SafeDt;
+	ActiveAnimTimeSeconds += SafeDt * PlayRate;
 	PreviousAnimTimeSeconds += SafeDt;
 	if (AnimBlendAlpha < 1.0f)
 	{
@@ -445,12 +487,11 @@ void AFieldHeroCharacter::UpdateSkeletalLocomotion(float DeltaSeconds)
 
 	if (bUsingSkeletalAnim && ActiveAnimInstance && LoadedAnimSet)
 	{
-		FieldActorHelpers::PushLocomotionPose(
+		FieldActorHelpers::PushLocomotionSequencePose(
 			ActiveAnimInstance,
-			LoadedAnimSet,
-			ActiveAnimCue,
+			ActiveFieldSequence.Get(),
 			ActiveAnimTimeSeconds,
-			PreviousAnimCue,
+			PreviousFieldSequence.Get(),
 			PreviousAnimTimeSeconds,
 			AnimBlendAlpha);
 	}

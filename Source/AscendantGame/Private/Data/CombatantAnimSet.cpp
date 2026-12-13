@@ -63,6 +63,40 @@ void UCombatantAnimSet::SetClip(EBattleAnimCue InCue, UAnimSequence* InSequence,
 	Clips.Add(InCue, Spec);
 }
 
+void UCombatantAnimSet::SetFieldClips(UAnimSequence* InIdle, UAnimSequence* InWalk, UAnimSequence* InRun)
+{
+	FieldIdleClip = InIdle ? TSoftObjectPtr<UAnimSequence>(InIdle) : TSoftObjectPtr<UAnimSequence>();
+	FieldWalkClip = InWalk ? TSoftObjectPtr<UAnimSequence>(InWalk) : TSoftObjectPtr<UAnimSequence>();
+	FieldRunClip = InRun ? TSoftObjectPtr<UAnimSequence>(InRun) : TSoftObjectPtr<UAnimSequence>();
+}
+
+UAnimSequence* UCombatantAnimSet::ResolveFieldIdleClip() const
+{
+	if (UAnimSequence* Seq = AscendantAnimData::ResolveSoftAssetQuietly(FieldIdleClip))
+	{
+		return Seq;
+	}
+	return ResolveClip(EBattleAnimCue::Idle);
+}
+
+UAnimSequence* UCombatantAnimSet::ResolveFieldWalkClip() const
+{
+	if (UAnimSequence* Seq = AscendantAnimData::ResolveSoftAssetQuietly(FieldWalkClip))
+	{
+		return Seq;
+	}
+	return ResolveFieldRunClip();
+}
+
+UAnimSequence* UCombatantAnimSet::ResolveFieldRunClip() const
+{
+	if (UAnimSequence* Seq = AscendantAnimData::ResolveSoftAssetQuietly(FieldRunClip))
+	{
+		return Seq;
+	}
+	return ResolveClip(EBattleAnimCue::RunForward);
+}
+
 USkeletalMesh* UCombatantAnimSet::ResolveSkeletalMesh() const
 {
 	return AscendantAnimData::ResolveSoftAssetQuietly(SkeletalMesh);
@@ -133,6 +167,14 @@ void UCombatantAnimSet::CollectPreloadedClips(TArray<TObjectPtr<UAnimSequence>>&
 	for (const TPair<EBattleAnimCue, FBattleAnimClipSpec>& Pair : Clips)
 	{
 		if (UAnimSequence* Seq = AscendantAnimData::ResolveSoftAssetQuietly(Pair.Value.Sequence))
+		{
+			OutClips.AddUnique(Seq);
+		}
+	}
+	const TSoftObjectPtr<UAnimSequence>* FieldClips[] = { &FieldIdleClip, &FieldWalkClip, &FieldRunClip };
+	for (const TSoftObjectPtr<UAnimSequence>* SoftPtr : FieldClips)
+	{
+		if (UAnimSequence* Seq = AscendantAnimData::ResolveSoftAssetQuietly(*SoftPtr))
 		{
 			OutClips.AddUnique(Seq);
 		}

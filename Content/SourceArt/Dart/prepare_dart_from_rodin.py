@@ -596,28 +596,32 @@ def rig_with_heat_and_fallback(mesh_obj: bpy.types.Object, arm: bpy.types.Object
     w[high_head, :] = 0.0
     w[high_head, b2c["head"]] = 1.0
 
-    arm_l_upper = is_arm_l & (z >= 130.0)
-    arm_l_lower = is_arm_l & (z < 130.0)
-    assign_region(arm_l_upper, ("spine_02", "clavicle_l", "upperarm_l"), power=5.0)
+    arm_l_upper = is_arm_l & (z >= 122.0)
+    arm_l_lower = is_arm_l & (z < 122.0)
+    assign_region(arm_l_upper, ("spine_02", "clavicle_l", "upperarm_l"), power=4.5)
     assign_region(arm_l_lower, ("upperarm_l", "lowerarm_l", "hand_l"), power=6.0)
 
-    arm_r_upper = is_arm_r & (z >= 130.0)
-    arm_r_lower = is_arm_r & (z < 130.0)
-    assign_region(arm_r_upper, ("spine_02", "clavicle_r", "upperarm_r"), power=5.0)
+    arm_r_upper = is_arm_r & (z >= 122.0)
+    arm_r_lower = is_arm_r & (z < 122.0)
+    assign_region(arm_r_upper, ("spine_02", "clavicle_r", "upperarm_r"), power=4.5)
     assign_region(arm_r_lower, ("upperarm_r", "lowerarm_r", "hand_r"), power=6.0)
 
-    assign_region(is_leg_l, ("pelvis", "thigh_l", "calf_l", "foot_l"), power=6.0)
-    assign_region(is_leg_r, ("pelvis", "thigh_r", "calf_r", "foot_r"), power=6.0)
-    assign_region(is_torso, ("pelvis", "spine_01", "spine_02", "neck_01", "clavicle_l", "clavicle_r", "thigh_l", "thigh_r"), power=5.5)
+    assign_region(is_leg_l, ("pelvis", "thigh_l", "calf_l", "foot_l"), power=5.5)
+    assign_region(is_leg_r, ("pelvis", "thigh_r", "calf_r", "foot_r"), power=5.5)
+    assign_region(is_torso, ("pelvis", "spine_01", "spine_02", "neck_01", "clavicle_l", "clavicle_r", "thigh_l", "thigh_r"), power=5.0)
 
-    # Region-safe weight smoothing: never bleed across left/right legs or arm-to-hip boundaries
+    # Region-safe weight smoothing: keep legs isolated and hanging forearms/hands (< 116 cm)
+    # isolated from hips/pouches, while smoothing cleanly across the armpit crease (z ~ 120..132 cm).
     edges, _ = _mesh_adjacency(me)
     ea, eb = edges[:, 0], edges[:, 1]
     cross_leg = (is_leg_l[ea] & is_leg_r[eb]) | (is_leg_r[ea] & is_leg_l[eb])
     arm_any = is_arm_l | is_arm_r
-    cross_arm_low = (arm_any[ea] != arm_any[eb]) & (np.minimum(z[ea], z[eb]) < 126.0)
+    cross_arm_low = (arm_any[ea] != arm_any[eb]) & (np.minimum(z[ea], z[eb]) < 116.0)
     safe_edges = edges[~(cross_leg | cross_arm_low)]
-    w = dart_rig.smooth_weights(w, safe_edges, iterations=4)
+    w = dart_rig.smooth_weights(w, safe_edges, iterations=6)
+    # Keep skull/hair/headband rigidly pinned to head bone after smoothing
+    w[high_head, :] = 0.0
+    w[high_head, b2c["head"]] = 1.0
     w = dart_rig.limit_and_normalize(w, max_influences=4, min_weight=0.01)
 
     for vg in vgs:

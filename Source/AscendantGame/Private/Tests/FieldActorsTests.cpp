@@ -147,6 +147,7 @@ void FFieldActorsSpec::Define()
 		}
 		TestTrue(TEXT("Hero uses authored mesh materials"), Hero->IsUsingAuthoredMeshMaterials());
 		TestEqual(TEXT("Hero preserves 6 authored PBR material slots"), Hero->GetCharacterMaterialCount(), 6);
+		TestEqual(TEXT("Field Hero sheaths sword on weapon_back"), Hero->GetAttachedWeaponSocketName(), FName(TEXT("weapon_back")));
 
 		const TCHAR* ExpectedDartMaterialNames[6] = {
 			TEXT("M_Dart_CrimsonArmor"),
@@ -313,6 +314,10 @@ void FFieldActorsSpec::Define()
 			return;
 		}
 		TestEqual(TEXT("Initial anim cue is Idle"), Hero->GetActiveAnimCue(), EBattleAnimCue::Idle);
+		if (TestNotNull(TEXT("Field Hero starts on FieldIdle sequence"), Hero->GetActiveFieldSequence()))
+		{
+			TestTrue(TEXT("Initial field clip is FieldIdle"), Hero->GetActiveFieldSequence()->GetName().Contains(TEXT("FieldIdle")));
+		}
 		Hero->SetSprinting(true);
 		Hero->SetMovementFrozen(true);
 		TestTrue(TEXT("Hero reports frozen"), Hero->IsMovementFrozen());
@@ -321,9 +326,21 @@ void FFieldActorsSpec::Define()
 		TestFalse(TEXT("Hero unfrozen"), Hero->IsMovementFrozen());
 		TestNearlyEqual(TEXT("Unfreezing restores sprint speed"), Hero->GetCharacterMovement()->MaxWalkSpeed, 660.0f, 0.1f);
 
-		Hero->GetCharacterMovement()->Velocity = FVector(300.0, 0.0, 0.0);
+		Hero->GetCharacterMovement()->Velocity = FVector(180.0, 0.0, 0.0);
+		TestWorld.Tick(0.05f);
+		TestEqual(TEXT("Slow walking hero reports RunForward cue"), Hero->GetActiveAnimCue(), EBattleAnimCue::RunForward);
+		if (TestNotNull(TEXT("Slow walking hero plays FieldWalk sequence"), Hero->GetActiveFieldSequence()))
+		{
+			TestTrue(TEXT("Slow walking clip is FieldWalk"), Hero->GetActiveFieldSequence()->GetName().Contains(TEXT("FieldWalk")));
+		}
+
+		Hero->GetCharacterMovement()->Velocity = FVector(420.0, 0.0, 0.0);
 		TestWorld.Tick(0.05f);
 		TestEqual(TEXT("Moving hero transitions to RunForward"), Hero->GetActiveAnimCue(), EBattleAnimCue::RunForward);
+		if (TestNotNull(TEXT("Running hero plays FieldRun sequence"), Hero->GetActiveFieldSequence()))
+		{
+			TestTrue(TEXT("Running clip is FieldRun"), Hero->GetActiveFieldSequence()->GetName().Contains(TEXT("FieldRun")));
+		}
 		Hero->SetMovementFrozen(true);
 		TestWorld.Tick(0.05f);
 		TestEqual(TEXT("Frozen hero transitions back to Idle"), Hero->GetActiveAnimCue(), EBattleAnimCue::Idle);

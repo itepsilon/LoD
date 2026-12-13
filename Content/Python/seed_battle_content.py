@@ -634,6 +634,8 @@ def _import_pbr_atlas_textures(
         if not os.path.isfile(src):
             raise RuntimeError(f"Missing PBR texture {src}")
         digest = sha256_file(src)
+        if prefix == "T_Dart_Atlas":
+            digest = f"{digest}:v2_4k_neverstream"
         stamp = os.path.join(stamp_dir, f"{name}.sha256")
         asset_path = f"{dest_package}/{name}"
         if os.path.isfile(stamp) and ASSET_SUBSYSTEM.does_asset_exist(asset_path):
@@ -672,6 +674,13 @@ def _import_pbr_atlas_textures(
             else:
                 tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
                 tex.set_editor_property("srgb", True)
+                if prefix == "T_Dart_Atlas":
+                    try:
+                        tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_SHARPEN4)
+                    except Exception:
+                        pass
+            if prefix == "T_Dart_Atlas":
+                tex.set_editor_property("never_stream", True)
             if hasattr(tex, "post_edit_change"):
                 tex.post_edit_change()
             save_asset_checked(tex, asset_path)
@@ -924,20 +933,27 @@ def import_character_pack(
     expected_cues: list[str],
     slot_materials: list[unreal.Material],
     expected_slot_names: tuple[str, ...] = (),
+    optional_cues: tuple[str, ...] = (),
 ) -> tuple[unreal.SkeletalMesh, dict[str, unreal.AnimSequence]]:
     dest_dir = f"/Game/Characters/{archetype}"
     expected_mesh_name = f"SKM_{archetype}"
     stamp_path = f"{glb_path}.sha256"
     digest = sha256_file(glb_path)
     slot_names = ",".join(m.get_name() for m in slot_materials)
-    stamp_value = f"{digest}:{slot_names}"
+    opt_tag = ",".join(optional_cues)
+    stamp_value = f"{digest}:{slot_names}:{opt_tag}" if opt_tag else f"{digest}:{slot_names}"
+    all_scan_cues = list(expected_cues) + list(optional_cues)
 
     cached_ok = False
     if os.path.isfile(stamp_path):
         with open(stamp_path, "r", encoding="utf-8") as f:
             if f.read().strip() == stamp_value:
-                cached_mesh, cached_anims = collect_character_assets(dest_dir, expected_mesh_name, expected_cues)
-                if cached_mesh is not None and cached_mesh.get_name() == expected_mesh_name and len(cached_anims) == len(expected_cues):
+                cached_mesh, cached_anims = collect_character_assets(dest_dir, expected_mesh_name, all_scan_cues)
+                if (
+                    cached_mesh is not None
+                    and cached_mesh.get_name() == expected_mesh_name
+                    and all(c in cached_anims for c in expected_cues)
+                ):
                     cached_ok = True
                     return cached_mesh, cached_anims
 
@@ -951,7 +967,7 @@ def import_character_pack(
     if not imported_objects:
         raise RuntimeError(f"Interchange failed importing character {glb_path} into {dest_dir}")
 
-    skel_mesh, anims = collect_character_assets(dest_dir, expected_mesh_name, expected_cues)
+    skel_mesh, anims = collect_character_assets(dest_dir, expected_mesh_name, all_scan_cues)
     if skel_mesh is None:
         raise RuntimeError(f"No SkeletalMesh imported for {archetype} in {dest_dir}")
 
@@ -970,7 +986,7 @@ def import_character_pack(
         if not imported_objects:
             raise RuntimeError(f"Interchange failed re-importing multi-slot character {glb_path} into {dest_dir}")
         imported_temp_materials = True
-        skel_mesh, anims = collect_character_assets(dest_dir, expected_mesh_name, expected_cues)
+        skel_mesh, anims = collect_character_assets(dest_dir, expected_mesh_name, all_scan_cues)
         if skel_mesh is None:
             raise RuntimeError(f"No SkeletalMesh re-imported for {archetype} in {dest_dir}")
 
@@ -1040,16 +1056,21 @@ def seed_anim_sets_and_weapons(
 ) -> tuple[dict[str, unreal.CombatantAnimSet], dict[str, unreal.StaticMesh]]:
     seed_dir = os.path.join(unreal.Paths.project_intermediate_dir(), "SkeletalSeed")
     glb_paths = synth_battle_skeletal.generate_all(seed_dir)
+    dart_ue5_glb = os.path.normpath(os.path.join(SCRIPT_DIR, "..", "SourceArt", "Dart", "Dart_UE5.glb"))
+    if os.path.isfile(dart_ue5_glb):
+        unreal.log(f"Using native Rodin 90-bone UE5 Manny pack for Dart: {dart_ue5_glb}")
+        glb_paths["Dart"] = dart_ue5_glb
 
-    archetype_specs: list[tuple[str, list[str], list[unreal.Material], tuple[str, ...]]] = [
-        ("Humanoid", synth_battle_skeletal.HUMANOID_CUES, [greybox_mat], ()),
-        ("Dart", synth_battle_skeletal.HUMANOID_CUES, dart_materials, synth_battle_skeletal.DART_MATERIAL_SLOTS),
-        ("Brute", synth_battle_skeletal.BRUTE_CUES, [greybox_mat], ()),
-        ("Wisp", synth_battle_skeletal.WISP_CUES, [greybox_mat], ()),
+    field_extra_cues = ("FieldIdle", "FieldWalk", "FieldRun")
+    archetype_specs: list[tuple[str, list[str], list[unreal.Material], tuple[str, ...], tuple[str, ...]]] = [
+        ("Humanoid", synth_battle_skeletal.HUMANOID_CUES, [greybox_mat], (), ()),
+        ("Dart", synth_battle_skeletal.HUMANOID_CUES, dart_materials, synth_battle_skeletal.DART_MATERIAL_SLOTS, field_extra_cues),
+        ("Brute", synth_battle_skeletal.BRUTE_CUES, [greybox_mat], (), ()),
+        ("Wisp", synth_battle_skeletal.WISP_CUES, [greybox_mat], (), ()),
     ]
     anim_sets: dict[str, unreal.CombatantAnimSet] = {}
-    for archetype, cues, slot_mats, slot_names in archetype_specs:
-        skel_mesh, clips = import_character_pack(archetype, glb_paths[archetype], cues, slot_mats, slot_names)
+    for archetype, cues, slot_mats, slot_names, opt_cues in archetype_specs:
+        skel_mesh, clips = import_character_pack(archetype, glb_paths[archetype], cues, slot_mats, slot_names, opt_cues)
         anim_set = load_or_create_data_asset(
             "/Game/Battle/AnimSets",
             f"DA_AnimSet_{archetype}",
@@ -1057,8 +1078,22 @@ def seed_anim_sets_and_weapons(
         )
         anim_set.set_skeletal_mesh(skel_mesh)
         for cue_name, clip in clips.items():
+            if cue_name not in CUE_NAME_TO_ENUM:
+                continue
             impact = synth_battle_skeletal.IMPACT_NORMALIZED_TIMES.get(cue_name, 0.45)
             anim_set.set_clip(CUE_NAME_TO_ENUM[cue_name], clip, impact)
+        if any(c in clips for c in field_extra_cues):
+            anim_set.set_field_clips(
+                clips.get("FieldIdle"),
+                clips.get("FieldWalk"),
+                clips.get("FieldRun"),
+            )
+            unreal.log(
+                f"{archetype} wired Field exploration clips: "
+                f"idle={clips.get('FieldIdle') is not None}, "
+                f"walk={clips.get('FieldWalk') is not None}, "
+                f"run={clips.get('FieldRun') is not None}"
+            )
         save_asset_checked(anim_set, f"/Game/Battle/AnimSets/DA_AnimSet_{archetype}")
         anim_sets[archetype] = anim_set
 
