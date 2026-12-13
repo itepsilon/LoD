@@ -9,7 +9,10 @@
 #include "Engine/Engine.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/GameInstance.h"
+#include "Engine/HitResult.h"
+#include "Engine/Level.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Field/FieldHeroCharacter.h"
@@ -18,9 +21,13 @@
 #include "Game/FieldPlayerController.h"
 #include "Game/SelesFieldGameMode.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/WorldSettings.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "UI/FieldHUDWidget.h"
 #include "AscendantGameTestFlags.h"
 #include <cmath>
@@ -634,6 +641,273 @@ void FSelesVillageHeroExplorationSpec::Define()
 			static_cast<float>(FRotator::NormalizeAxis(PreHero->GetActorRotation().Yaw)),
 			FSelesVillageLayout::GetVillageSpawnYaw(),
 			0.5f);
+	});
+}
+
+BEGIN_DEFINE_SPEC(FSelesVillageContentAssetsSpec, "Ascendant.Game.Seles.ContentAssets", ASCENDANT_GAME_TEST_FLAGS)
+END_DEFINE_SPEC(FSelesVillageContentAssetsSpec)
+
+void FSelesVillageContentAssetsSpec::Define()
+{
+	It(TEXT("loads all 17 Seles meshes, PBR/water materials, Niagara VFX, L_SelesVillage map, authored stage slots, and walkable line-trace collisions"), [this]()
+	{
+		struct FSelesMeshExpectation
+		{
+			const TCHAR* AssetName;
+			int32 ExpectedSlots;
+			bool bExpectNanite;
+			bool bExpectComplexCollision;
+		};
+
+		static constexpr FSelesMeshExpectation ExpectedMeshes[] = {
+			{ TEXT("SM_Seles_Terrain"), 4, true, true },
+			{ TEXT("SM_Seles_CreekWater"), 1, false, false },
+			{ TEXT("SM_Seles_PineTree"), 2, true, false },
+			{ TEXT("SM_Seles_AutumnTree"), 2, true, false },
+			{ TEXT("SM_Seles_FenceSplitRail"), 1, true, true },
+			{ TEXT("SM_Seles_FencePalisade"), 1, true, true },
+			{ TEXT("SM_Seles_StoneWall"), 1, true, true },
+			{ TEXT("SM_Seles_Gravestone"), 1, true, true },
+			{ TEXT("SM_Seles_TrainingDummy"), 1, true, true },
+			{ TEXT("SM_Seles_VillageClutter"), 1, true, true },
+			{ TEXT("SM_Seles_ManorHouse"), 1, true, true },
+			{ TEXT("SM_Seles_CottageIntact"), 1, true, true },
+			{ TEXT("SM_Seles_CottageBurned"), 1, true, true },
+			{ TEXT("SM_Seles_Well"), 1, true, true },
+			{ TEXT("SM_Seles_AncientTree"), 1, true, true },
+			{ TEXT("SM_Seles_Footbridge"), 1, true, true },
+			{ TEXT("SM_Seles_TimberGate"), 1, true, false },
+		};
+
+		for (const FSelesMeshExpectation& Spec : ExpectedMeshes)
+		{
+			const FString PackagePath = FString::Printf(TEXT("/Game/Environment/Seles/Meshes/%s"), Spec.AssetName);
+			const FString ObjectPath = FString::Printf(TEXT("%s.%s"), *PackagePath, Spec.AssetName);
+			TestTrue(FString::Printf(TEXT("Package exists: %s"), *PackagePath), FPackageName::DoesPackageExist(PackagePath));
+
+			UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *ObjectPath);
+			if (!TestNotNull(FString::Printf(TEXT("StaticMesh loaded: %s"), *ObjectPath), Mesh))
+			{
+				continue;
+			}
+			TestTrue(FString::Printf(TEXT("Mesh has valid RenderData: %s"), Spec.AssetName), Mesh->GetRenderData() != nullptr);
+			TestEqual(FString::Printf(TEXT("Mesh Nanite state: %s"), Spec.AssetName), static_cast<bool>(Mesh->GetNaniteSettings().bEnabled), Spec.bExpectNanite);
+
+			const TArray<FStaticMaterial>& StaticMats = Mesh->GetStaticMaterials();
+			TestEqual(FString::Printf(TEXT("Mesh slot count: %s"), Spec.AssetName), StaticMats.Num(), Spec.ExpectedSlots);
+			for (int32 SlotIdx = 0; SlotIdx < StaticMats.Num(); ++SlotIdx)
+			{
+				const UMaterialInterface* SlotMat = StaticMats[SlotIdx].MaterialInterface.Get();
+				if (TestNotNull(FString::Printf(TEXT("%s slot %d has assigned material"), Spec.AssetName, SlotIdx), SlotMat))
+				{
+					TestTrue(
+						FString::Printf(TEXT("%s slot %d uses authored M_Seles_* material (%s)"), Spec.AssetName, SlotIdx, *SlotMat->GetName()),
+						SlotMat->GetName().StartsWith(TEXT("M_Seles_")));
+				}
+			}
+
+			if (Spec.bExpectComplexCollision)
+			{
+				const UBodySetup* BodySetup = Mesh->GetBodySetup();
+				if (TestNotNull(FString::Printf(TEXT("%s has BodySetup"), Spec.AssetName), BodySetup))
+				{
+					TestEqual(
+						FString::Printf(TEXT("%s uses CTF_UseComplexAsSimple"), Spec.AssetName),
+						BodySetup->CollisionTraceFlag,
+						ECollisionTraceFlag::CTF_UseComplexAsSimple);
+				}
+			}
+		}
+
+		// Verify materials (including translucent M_Seles_Water and emissive M_Seles_CottageBurned)
+		static constexpr const TCHAR* ExpectedMaterialNames[] = {
+			TEXT("M_Seles_Grass"),
+			TEXT("M_Seles_DirtRoad"),
+			TEXT("M_Seles_Cobble"),
+			TEXT("M_Seles_ScorchedAsh"),
+			TEXT("M_Seles_Wood"),
+			TEXT("M_Seles_Stone"),
+			TEXT("M_Seles_FoliagePine"),
+			TEXT("M_Seles_FoliageAutumn"),
+			TEXT("M_Seles_Manor"),
+			TEXT("M_Seles_CottageIntact"),
+			TEXT("M_Seles_CottageBurned"),
+			TEXT("M_Seles_Well"),
+			TEXT("M_Seles_AncientTree"),
+			TEXT("M_Seles_Footbridge"),
+			TEXT("M_Seles_TimberGate"),
+			TEXT("M_Seles_Water"),
+		};
+		for (const TCHAR* MatName : ExpectedMaterialNames)
+		{
+			const FString MatPkg = FString::Printf(TEXT("/Game/Environment/Seles/Materials/%s"), MatName);
+			const FString MatObj = FString::Printf(TEXT("%s.%s"), *MatPkg, MatName);
+			TestTrue(FString::Printf(TEXT("Material package exists: %s"), *MatPkg), FPackageName::DoesPackageExist(MatPkg));
+			const UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, *MatObj);
+			TestNotNull(FString::Printf(TEXT("Material loaded: %s"), MatName), Mat);
+			if (Mat && FCString::Strcmp(MatName, TEXT("M_Seles_Water")) == 0)
+			{
+				TestEqual(TEXT("M_Seles_Water uses BLEND_Translucent"), Mat->GetBlendMode(), EBlendMode::BLEND_Translucent);
+			}
+		}
+
+		// Verify Niagara VFX systems
+		const TCHAR* SmokePath = TEXT("/Game/Environment/Seles/VFX/NS_Seles_SmokePlume.NS_Seles_SmokePlume");
+		const TCHAR* EmberPath = TEXT("/Game/Environment/Seles/VFX/NS_Seles_Embers.NS_Seles_Embers");
+		TestTrue(TEXT("NS_Seles_SmokePlume package exists"), FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/VFX/NS_Seles_SmokePlume")));
+		TestTrue(TEXT("NS_Seles_Embers package exists"), FPackageName::DoesPackageExist(TEXT("/Game/Environment/Seles/VFX/NS_Seles_Embers")));
+		UNiagaraSystem* SmokeSystem = LoadObject<UNiagaraSystem>(nullptr, SmokePath);
+		UNiagaraSystem* EmberSystem = LoadObject<UNiagaraSystem>(nullptr, EmberPath);
+		TestNotNull(TEXT("NS_Seles_SmokePlume loaded"), SmokeSystem);
+		TestNotNull(TEXT("NS_Seles_Embers loaded"), EmberSystem);
+
+		// Verify /Game/Maps/L_SelesVillage exists, loads, configures SelesFieldGameMode, and pre-places ASelesVillageStage
+		TestTrue(TEXT("L_SelesVillage package exists"), FPackageName::DoesPackageExist(TEXT("/Game/Maps/L_SelesVillage")));
+		const UWorld* SelesMapWorld = LoadObject<UWorld>(nullptr, TEXT("/Game/Maps/L_SelesVillage.L_SelesVillage"));
+		if (TestNotNull(TEXT("L_SelesVillage UWorld loaded"), SelesMapWorld))
+		{
+			if (TestNotNull(TEXT("L_SelesVillage WorldSettings valid"), SelesMapWorld->GetWorldSettings()))
+			{
+				TestEqual<UClass*>(
+					TEXT("L_SelesVillage DefaultGameMode is ASelesFieldGameMode"),
+					SelesMapWorld->GetWorldSettings()->DefaultGameMode.Get(),
+					ASelesFieldGameMode::StaticClass());
+			}
+			if (TestNotNull(TEXT("L_SelesVillage PersistentLevel valid"), SelesMapWorld->PersistentLevel.Get()))
+			{
+				int32 MapStageCount = 0;
+				for (const AActor* Actor : SelesMapWorld->PersistentLevel->Actors)
+				{
+					if (Actor && Actor->IsA<ASelesVillageStage>())
+					{
+						++MapStageCount;
+					}
+				}
+				TestEqual(TEXT("L_SelesVillage pre-places exactly one ASelesVillageStage"), MapStageCount, 1);
+			}
+		}
+
+		// Spawn ASelesVillageStage in a clean world and verify authored meshes, zero overrides, VFX, and walkable collisions
+		FScopedSelesTestWorld TestWorld;
+		if (!TestTrue(TEXT("Created Seles content verification test world"), TestWorld.Create()))
+		{
+			return;
+		}
+
+		ASelesVillageStage* Stage = TestWorld.World->SpawnActor<ASelesVillageStage>();
+		if (!TestNotNull(TEXT("ASelesVillageStage spawned"), Stage))
+		{
+			return;
+		}
+		Stage->BuildFromLayout(FSelesVillageLayout::BuildSelesAftermath());
+
+		TestTrue(TEXT("ASelesVillageStage IsUsingAuthoredMeshes() is true"), Stage->IsUsingAuthoredMeshes());
+
+		auto VerifyAuthoredComp = [this](const TCHAR* Label, const UStaticMeshComponent* Comp)
+		{
+			if (!TestNotNull(Label, Comp))
+			{
+				return;
+			}
+			const UStaticMesh* Mesh = Comp->GetStaticMesh().Get();
+			if (TestNotNull(FString::Printf(TEXT("%s has StaticMesh"), Label), Mesh))
+			{
+				TestTrue(
+					FString::Printf(TEXT("%s uses authored SM_Seles_* mesh (%s)"), Label, *Mesh->GetName()),
+					Mesh->GetName().StartsWith(TEXT("SM_Seles_")));
+			}
+			TestEqual(FString::Printf(TEXT("%s has zero fallback material overrides"), Label), Comp->GetNumOverrideMaterials(), 0);
+			if (const UMaterialInterface* Mat0 = Comp->GetMaterial(0); TestNotNull(FString::Printf(TEXT("%s slot 0 material valid"), Label), Mat0))
+			{
+				TestTrue(
+					FString::Printf(TEXT("%s slot 0 is authored M_Seles_* (%s)"), Label, *Mat0->GetName()),
+					Mat0->GetName().StartsWith(TEXT("M_Seles_")));
+			}
+		};
+
+		VerifyAuthoredComp(TEXT("TerrainComp"), Stage->GetTerrainComp());
+		VerifyAuthoredComp(TEXT("WaterComp"), Stage->GetWaterComp());
+		VerifyAuthoredComp(TEXT("ManorComp"), Stage->GetManorComp());
+		VerifyAuthoredComp(TEXT("WellComp"), Stage->GetWellComp());
+		VerifyAuthoredComp(TEXT("AncientTreeComp"), Stage->GetAncientTreeComp());
+		VerifyAuthoredComp(TEXT("FootbridgeComp"), Stage->GetFootbridgeComp());
+		VerifyAuthoredComp(TEXT("IntactCottagesHISM"), Stage->GetIntactCottagesHISM());
+		VerifyAuthoredComp(TEXT("BurnedCottagesHISM"), Stage->GetBurnedCottagesHISM());
+		VerifyAuthoredComp(TEXT("TimberGatesHISM"), Stage->GetTimberGatesHISM());
+		VerifyAuthoredComp(TEXT("PineTreesHISM"), Stage->GetPineTreesHISM());
+		VerifyAuthoredComp(TEXT("AutumnTreesHISM"), Stage->GetAutumnTreesHISM());
+		VerifyAuthoredComp(TEXT("SplitRailFencesHISM"), Stage->GetSplitRailFencesHISM());
+		VerifyAuthoredComp(TEXT("PalisadeFencesHISM"), Stage->GetPalisadeFencesHISM());
+		VerifyAuthoredComp(TEXT("StoneWallsHISM"), Stage->GetStoneWallsHISM());
+		VerifyAuthoredComp(TEXT("GravestonesHISM"), Stage->GetGravestonesHISM());
+		VerifyAuthoredComp(TEXT("TrainingPropsHISM"), Stage->GetTrainingPropsHISM());
+		VerifyAuthoredComp(TEXT("ClutterHISM"), Stage->GetClutterHISM());
+
+		for (int32 BurnIdx = 0; BurnIdx < 3; ++BurnIdx)
+		{
+			if (const UNiagaraComponent* SmokeComp = Stage->GetSmokePlumeComp(BurnIdx))
+			{
+				TestEqual(FString::Printf(TEXT("SmokePlume_%d binds NS_Seles_SmokePlume"), BurnIdx), SmokeComp->GetAsset(), SmokeSystem);
+			}
+			if (const UNiagaraComponent* EmberComp = Stage->GetEmberComp(BurnIdx))
+			{
+				TestEqual(FString::Printf(TEXT("Ember_%d binds NS_Seles_Embers"), BurnIdx), EmberComp->GetAsset(), EmberSystem);
+			}
+		}
+
+		// Line-trace vertically down against spawned ASelesVillageStage to verify real walkable collision
+		const FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(SelesContentAssetsTrace), false);
+		auto TraceDownAt = [&](const TCHAR* Label, const FVector& Start, double MinZ, double MaxZ, const UPrimitiveComponent* ExpectedComp)
+		{
+			FHitResult Hit;
+			const FVector End(Start.X, Start.Y, -500.0);
+			const bool bHit = TestWorld.World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, TraceParams);
+			if (TestTrue(FString::Printf(TEXT("%s vertical trace hit"), Label), bHit))
+			{
+				TestEqual(FString::Printf(TEXT("%s trace hit Stage actor"), Label), Hit.GetActor(), static_cast<AActor*>(Stage));
+				if (ExpectedComp)
+				{
+					TestEqual(FString::Printf(TEXT("%s trace hit expected component"), Label), Hit.GetComponent(), const_cast<UPrimitiveComponent*>(ExpectedComp));
+				}
+				TestTrue(
+					FString::Printf(TEXT("%s hit Z %.2f cm within [%.1f, %.1f] cm"), Label, Hit.ImpactPoint.Z, MinZ, MaxZ),
+					Hit.ImpactPoint.Z >= MinZ && Hit.ImpactPoint.Z <= MaxZ);
+				AddInfo(FString::Printf(TEXT("%s line-trace hit %s at Z=%.2f cm"), Label, *GetNameSafe(Hit.GetComponent()), Hit.ImpactPoint.Z));
+			}
+		};
+
+		const FVector VillageSpawn = FSelesVillageLayout::GetVillageSpawnLocation();
+		const double SpawnGroundZ = FSelesVillageLayout::SampleTerrainHeightCm(VillageSpawn.X, VillageSpawn.Y);
+		TraceDownAt(
+			TEXT("VillageSpawn"),
+			VillageSpawn + FVector(0.0, 0.0, 150.0),
+			SpawnGroundZ - 15.0,
+			SpawnGroundZ + 15.0,
+			Stage->GetTerrainComp());
+
+		// Footbridge deck sits above creek bed (-90 cm) and creek water (-42 cm)
+		TraceDownAt(
+			TEXT("FootbridgeCenter"),
+			FVector(-1750.0, 2100.0, 300.0),
+			-10.0,
+			60.0,
+			Stage->GetFootbridgeComp());
+
+		// Central cobble square just outside the 150cm well footprint hits flat cobble ground near Z = 0
+		TraceDownAt(
+			TEXT("CentralSquarePlaza"),
+			FVector(400.0, 0.0, 300.0),
+			-10.0,
+			10.0,
+			Stage->GetTerrainComp());
+
+		// Central well center (0, 0, 300) hits the well structure collider above cobble ground
+		TraceDownAt(
+			TEXT("CentralSquareWell"),
+			FVector(0.0, 0.0, 300.0),
+			50.0,
+			300.0,
+			Stage->GetWellComp());
 	});
 }
 
