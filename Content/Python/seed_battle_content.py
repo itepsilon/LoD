@@ -665,7 +665,8 @@ def import_dart_textures() -> dict[str, unreal.Texture2D]:
             else:
                 tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
                 tex.set_editor_property("srgb", True)
-            tex.post_edit_change()
+            if hasattr(tex, "post_edit_change"):
+                tex.post_edit_change()
             save_asset_checked(tex, asset_path)
             with open(os.path.join(stamp_dir, f"{name}.sha256"), "w", encoding="utf-8") as f:
                 f.write(digest)
