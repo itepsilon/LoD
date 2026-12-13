@@ -271,6 +271,49 @@ class TestSelesAssets(unittest.TestCase):
                 self.assertGreater(os.path.getsize(p), 4096, f"Suspiciously small dressing texture {p}")
                 self.assertEqual(read_png_dimensions(p), (1024, 1024), f"{p} is not 1024x1024")
 
+    def test_archery_target_and_porch_lantern_uv_atlas_regions(self) -> None:
+        def _tri_us(mesh_name: str) -> list[tuple[float, float, float]]:
+            path = os.path.join(MESH_DIR, f"{mesh_name}.glb")
+            self.assertTrue(os.path.isfile(path), f"Missing {path}")
+            gltf, blob = parse_glb(path)
+            prim = gltf["meshes"][0]["primitives"][0]
+            uvs = read_accessor(gltf, blob, prim["attributes"]["TEXCOORD_0"])
+            indices = read_accessor(gltf, blob, prim["indices"])
+            return [
+                (uvs[indices[t]][0], uvs[indices[t + 1]][0], uvs[indices[t + 2]][0])
+                for t in range(0, len(indices), 3)
+            ]
+
+        target_tris = _tri_us("SM_Seles_ArcheryTarget")
+        bullseye_cnt = sum(1 for u0, u1, u2 in target_tris if max(u0, u1, u2) < 0.70)
+        wood_cnt = sum(1 for u0, u1, u2 in target_tris if min(u0, u1, u2) > 0.70)
+        self.assertGreaterEqual(
+            bullseye_cnt / len(target_tris),
+            0.25,
+            f"ArcheryTarget bullseye UV share too low: {bullseye_cnt}/{len(target_tris)}",
+        )
+        self.assertGreaterEqual(
+            wood_cnt / len(target_tris),
+            0.25,
+            f"ArcheryTarget wood UV share too low: {wood_cnt}/{len(target_tris)}",
+        )
+
+        lantern_tris = _tri_us("SM_Seles_PorchLantern")
+        glass_tris = [us for us in lantern_tris if min(us) > 0.50]
+        iron_cnt = sum(1 for u0, u1, u2 in lantern_tris if max(u0, u1, u2) < 0.50)
+        self.assertGreaterEqual(
+            len(glass_tris) / len(lantern_tris),
+            0.08,
+            f"PorchLantern glass UV share too low: {len(glass_tris)}/{len(lantern_tris)}",
+        )
+        self.assertGreaterEqual(
+            iron_cnt / len(lantern_tris),
+            0.40,
+            f"PorchLantern iron UV share too low: {iron_cnt}/{len(lantern_tris)}",
+        )
+        max_glass_span = max(max(us) - min(us) for us in glass_tris)
+        self.assertLessEqual(max_glass_span, 0.35, f"PorchLantern glass panel UV seam wrap: span={max_glass_span:.3f}")
+
     def test_hero_landmark_meshes_and_textures(self) -> None:
         for name, (min_t, max_t, min_h, max_h, expected_mat) in HERO_MESH_SPECS.items():
             path = os.path.join(MESH_DIR, f"{name}.glb")

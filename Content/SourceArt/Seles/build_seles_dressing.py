@@ -648,7 +648,7 @@ def build_archery_target(mat: bpy.types.Material, col: bpy.types.Collection) -> 
     bsw.add_box(bm, (0.0, -0.20, 0.56), (1.12, 0.14, 0.08), rot_euler=(-0.16, 0.0, 0.0), mat_idx=0, bevel=0.01, smooth=False)
     bsw.add_tapered_limb(bm, (-0.36, -0.10, 0.42), (0.0, 0.54, 0.42), 0.035, 0.035, 6, 0, False)
     bsw.add_tapered_limb(bm, (0.36, -0.10, 0.42), (0.0, 0.54, 0.42), 0.035, 0.035, 6, 0, False)
-    wood_faces = set(bm.faces)
+    wood_verts = set(bm.verts)
 
     # Braided straw target drum resting on shelf, tilted slightly back (~10 deg around X)
     tilt_rad = math.radians(10.0)
@@ -659,14 +659,14 @@ def build_archery_target(mat: bpy.types.Material, col: bpy.types.Collection) -> 
     res = bmesh.ops.create_cone(
         bm,
         cap_ends=True,
-        cap_tris=False,
+        cap_tris=True,
         segments=24,
         radius1=target_r,
         radius2=target_r,
         depth=0.22,
         matrix=xform,
     )
-    target_faces = {f for v in res["verts"] for f in v.link_faces} - wood_faces
+    target_verts = set(res["verts"]) - wood_verts
 
     bmesh.ops.triangulate(bm, faces=bm.faces)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
@@ -675,7 +675,7 @@ def build_archery_target(mat: bpy.types.Material, col: bpy.types.Collection) -> 
     bm.normal_update()
     inv_rot = target_rot.inverted().to_3x3()
     for f in bm.faces:
-        if f in target_faces:
+        if all(v in target_verts for v in f.verts):
             for loop in f.loops:
                 local = inv_rot @ (loop.vert.co - target_center)
                 u_val = 0.36 + 0.30 * (local.x / target_r)
@@ -781,41 +781,52 @@ def build_porch_lantern(mat: bpy.types.Material, col: bpy.types.Collection) -> b
         px = 0.132 * math.cos(ang)
         py = 0.132 * math.sin(ang)
         bsw.add_tapered_limb(bm, (px * 0.92, py * 0.92, 0.10), (px, py, 0.40), 0.012, 0.012, 5, 0, False)
-    iron_faces = set(bm.faces)
+    iron_verts = set(bm.verts)
 
-    # Inner hexagonal glowing amber glass lantern core (Z=0.11..0.38)
-    res = bmesh.ops.create_cone(
-        bm,
-        cap_ends=True,
-        cap_tris=False,
-        segments=6,
-        radius1=0.095,
-        radius2=0.115,
-        depth=0.27,
-        matrix=mathutils.Matrix.Translation((0.0, 0.0, 0.245)),
-    )
-    glass_faces = {f for v in res["verts"] for f in v.link_faces} - iron_faces
+    # Inner hexagonal glowing amber glass lantern core (2-tier barrel Z=0.11..0.38, 36 glass tris)
+    glass_rings = []
+    for gz, gr in ((0.11, 0.095), (0.245, 0.116), (0.38, 0.105)):
+        ring = []
+        for k in range(6):
+            ang = 2.0 * math.pi * k / 6.0
+            ring.append(bm.verts.new((gr * math.cos(ang), gr * math.sin(ang), gz)))
+        glass_rings.append(ring)
+    bot_ctr = bm.verts.new((0.0, 0.0, 0.11))
+    top_ctr = bm.verts.new((0.0, 0.0, 0.38))
+    for k in range(6):
+        kn = (k + 1) % 6
+        bm.faces.new((glass_rings[0][k], glass_rings[0][kn], glass_rings[1][kn], glass_rings[1][k])).material_index = 0
+        bm.faces.new((glass_rings[1][k], glass_rings[1][kn], glass_rings[2][kn], glass_rings[2][k])).material_index = 0
+        bm.faces.new((glass_rings[0][kn], glass_rings[0][k], bot_ctr)).material_index = 0
+        bm.faces.new((glass_rings[2][k], glass_rings[2][kn], top_ctr)).material_index = 0
+    glass_verts = set(bm.verts) - iron_verts
 
     bmesh.ops.triangulate(bm, faces=bm.faces)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
-    # UV split: U in [0.06, 0.44] for forged iron, U in [0.56, 0.94] for glowing amber glass
+    # UV split: U in [0.06, 0.44] for forged iron, U in [0.59, 0.91] for glowing amber glass
     uv_layer = bm.loops.layers.uv.verify()
     bm.normal_update()
     for f in bm.faces:
-        is_glass = f in glass_faces
-        for loop in f.loops:
-            co = loop.vert.co
-            if is_glass:
-                ang = (math.atan2(co.y, co.x) + math.pi) / (2.0 * math.pi)
-                u_val = 0.56 + 0.38 * ang
-                v_val = 0.10 + 0.80 * ((co.z - 0.11) / 0.27)
-            else:
+        is_glass = all(v in glass_verts for v in f.verts)
+        if is_glass:
+            fc = f.calc_center_median()
+            r_vec = mathutils.Vector((fc.x, fc.y, 0.0))
+            tang = mathutils.Vector((-r_vec.y, r_vec.x, 0.0)).normalized() if r_vec.length > 1e-4 else mathutils.Vector((1.0, 0.0, 0.0))
+            for loop in f.loops:
+                co = loop.vert.co
+                proj = max(-1.0, min(1.0, (co.x * tang.x + co.y * tang.y) / 0.065))
+                u_val = 0.75 + 0.16 * proj
+                v_val = 0.10 + 0.80 * max(0.0, min(1.0, (co.z - 0.11) / 0.27))
+                set_uv_gltf(loop, uv_layer, u_val, v_val)
+        else:
+            for loop in f.loops:
+                co = loop.vert.co
                 raw_u = (co.x + co.y + 1.0) * 0.5
                 raw_v = co.z / 0.75
                 u_val = 0.06 + 0.38 * (raw_u % 1.0)
                 v_val = 0.06 + 0.88 * (raw_v % 1.0)
-            set_uv_gltf(loop, uv_layer, u_val, v_val)
+                set_uv_gltf(loop, uv_layer, u_val, v_val)
 
     return _finalize_dressing_mesh("SM_Seles_PorchLantern", bm, [mat], col)
 
