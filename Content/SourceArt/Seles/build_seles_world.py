@@ -1,8 +1,12 @@
 """Deterministic headless Blender 4.5.4 generator for Seles Village terrain, creek water,
-modular kit meshes (10 GLBs), and 2K/1K procedural PBR textures (24 PNGs).
+modular kit meshes (8 default GLBs; 10 with --legacy-trees), and 2K/1K procedural PBR textures (27 PNGs).
 
 Run:
     /Applications/Blender.app/Contents/MacOS/Blender --background --python Content/SourceArt/Seles/build_seles_world.py
+
+Pass ``-- --legacy-trees`` only if you explicitly want to regenerate the legacy procedural
+``SM_Seles_PineTree.glb`` and ``SM_Seles_AutumnTree.glb`` (which otherwise stay untouched so
+the 1-slot Hyper3D Rodin foliage GLBs are never overwritten).
 
 Coordinate Contract:
     Unreal Engine centimeters (x_ue_cm, y_ue_cm, z_ue_cm) with:
@@ -18,8 +22,10 @@ Analytical Terrain Height Formula (mirrored identically in C++ FSelesVillageLayo
 """
 from __future__ import annotations
 
+import argparse
 import math
 import os
+import sys
 
 import bmesh
 import bpy
@@ -1390,7 +1396,24 @@ def print_landmark_heights() -> None:
         log(f"  {label:32s} ({x_m:+6.2f} m, {y_m:+6.2f} m) -> Z = {z_m:+6.3f} m ({z_m * 100.0:+7.1f} cm)")
 
 
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    parser = argparse.ArgumentParser(
+        description="Build Seles Village terrain, creek water, modular kit GLBs, and procedural PBR textures."
+    )
+    parser.add_argument(
+        "--legacy-trees",
+        action="store_true",
+        default=False,
+        help="Also export legacy procedural SM_Seles_PineTree.glb and SM_Seles_AutumnTree.glb "
+        "(overwrites the 1-slot Hyper3D Rodin tree GLBs).",
+    )
+    return parser.parse_args(argv)
+
+
 def main() -> None:
+    args = parse_args()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     os.makedirs(MESH_DIR, exist_ok=True)
     os.makedirs(TEX_DIR, exist_ok=True)
@@ -1404,8 +1427,6 @@ def main() -> None:
     m_terrain = make_pbr_material("M_Seles_TerrainMaster", tex_paths["Grass"])
     m_wood = make_pbr_material("M_Seles_Wood", tex_paths["Wood"])
     m_stone = make_pbr_material("M_Seles_Stone", tex_paths["Stone"])
-    m_pine = make_pbr_material("M_Seles_FoliagePine", tex_paths["FoliagePine"])
-    m_autumn = make_pbr_material("M_Seles_FoliageAutumn", tex_paths["FoliageAutumn"])
     m_water = make_pbr_material("M_Seles_Water", None)
 
     scene = bpy.context.scene
@@ -1417,16 +1438,32 @@ def main() -> None:
     terrain_obj = build_terrain([m_terrain], col_world)
     water_obj = build_creek_water([m_water], col_world)
 
-    kit_objs = [
-        build_pine_tree([m_wood, m_pine], col_kit),
-        build_autumn_tree([m_wood, m_autumn], col_kit),
-        build_fence_split_rail([m_wood], col_kit),
-        build_fence_palisade([m_wood], col_kit),
-        build_stone_wall([m_stone], col_kit),
-        build_gravestone([m_stone], col_kit),
-        build_training_dummy([m_wood], col_kit),
-        build_village_clutter([m_wood], col_kit),
-    ]
+    kit_objs: list[bpy.types.Object] = []
+    if args.legacy_trees:
+        m_pine = make_pbr_material("M_Seles_FoliagePine", tex_paths["FoliagePine"])
+        m_autumn = make_pbr_material("M_Seles_FoliageAutumn", tex_paths["FoliageAutumn"])
+        kit_objs.extend(
+            [
+                build_pine_tree([m_wood, m_pine], col_kit),
+                build_autumn_tree([m_wood, m_autumn], col_kit),
+            ]
+        )
+    else:
+        log(
+            "skipping legacy procedural SM_Seles_PineTree.glb / SM_Seles_AutumnTree.glb "
+            "(preserving Hyper3D Rodin tree GLBs; pass --legacy-trees to overwrite)"
+        )
+
+    kit_objs.extend(
+        [
+            build_fence_split_rail([m_wood], col_kit),
+            build_fence_palisade([m_wood], col_kit),
+            build_stone_wall([m_stone], col_kit),
+            build_gravestone([m_stone], col_kit),
+            build_training_dummy([m_wood], col_kit),
+            build_village_clutter([m_wood], col_kit),
+        ]
+    )
 
     all_objs = [terrain_obj, water_obj, *kit_objs]
     for obj in all_objs:
