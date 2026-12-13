@@ -15,18 +15,18 @@ SELES_DIR = os.path.normpath(os.path.join(SCRIPT_DIR, "..", "SourceArt", "Seles"
 MESH_DIR = os.path.join(SELES_DIR, "Meshes")
 TEX_DIR = os.path.join(SELES_DIR, "Textures")
 
-WORLD_MESH_SPECS: dict[str, tuple[int, int, int]] = {
-    # name -> (min_tris, max_tris, expected_slots)
-    "SM_Seles_Terrain": (12000, 90000, 4),
-    "SM_Seles_CreekWater": (80, 6000, 1),
-    "SM_Seles_PineTree": (200, 6000, 2),
-    "SM_Seles_AutumnTree": (200, 8000, 2),
-    "SM_Seles_FenceSplitRail": (40, 2000, 1),
-    "SM_Seles_FencePalisade": (60, 2500, 1),
-    "SM_Seles_StoneWall": (40, 2500, 1),
-    "SM_Seles_Gravestone": (40, 2500, 1),
-    "SM_Seles_TrainingDummy": (80, 3500, 1),
-    "SM_Seles_VillageClutter": (80, 4500, 1),
+WORLD_MESH_SPECS: dict[str, tuple[int, int, int, tuple[str, ...]]] = {
+    # name -> (min_tris, max_tris, expected_slots, expected_materials)
+    "SM_Seles_Terrain": (40000, 95000, 1, ("M_Seles_TerrainMaster",)),
+    "SM_Seles_CreekWater": (80, 6000, 1, ("M_Seles_Water",)),
+    "SM_Seles_PineTree": (200, 6000, 2, ("M_Seles_Wood", "M_Seles_FoliagePine")),
+    "SM_Seles_AutumnTree": (200, 8000, 2, ("M_Seles_Wood", "M_Seles_FoliageAutumn")),
+    "SM_Seles_FenceSplitRail": (40, 2000, 1, ("M_Seles_Wood",)),
+    "SM_Seles_FencePalisade": (60, 2500, 1, ("M_Seles_Wood",)),
+    "SM_Seles_StoneWall": (40, 2500, 1, ("M_Seles_Stone",)),
+    "SM_Seles_Gravestone": (40, 2500, 1, ("M_Seles_Stone",)),
+    "SM_Seles_TrainingDummy": (80, 3500, 1, ("M_Seles_Wood",)),
+    "SM_Seles_VillageClutter": (80, 4500, 1, ("M_Seles_Wood",)),
 }
 
 WORLD_TEX_PREFIXES = (
@@ -34,10 +34,41 @@ WORLD_TEX_PREFIXES = (
     "T_Seles_DirtRoad",
     "T_Seles_Cobble",
     "T_Seles_ScorchedAsh",
+    "T_Seles_CliffRock",
     "T_Seles_Wood",
     "T_Seles_Stone",
     "T_Seles_FoliagePine",
     "T_Seles_FoliageAutumn",
+)
+
+DRESSING_VFX_MESH_SPECS: dict[str, tuple[int, int, str]] = {
+    "SM_Seles_SmokePlume": (120, 4000, "M_Seles_SmokePlume"),
+    "SM_Seles_FireFlames": (60, 2500, "M_Seles_FireFlame"),
+    "SM_Seles_EmberCloud": (80, 2500, "M_Seles_Embers"),
+    "SM_Seles_StardustGlint": (8, 500, "M_Seles_Stardust"),
+    "SM_Seles_GrassTuft": (24, 900, "M_Seles_FoliageGrass"),
+    "SM_Seles_FernBush": (60, 1800, "M_Seles_FoliageFern"),
+    "SM_Seles_CharredDebris": (60, 2500, "M_Seles_CharredWood"),
+    "SM_Seles_ArcheryTarget": (80, 2500, "M_Seles_ArcheryTarget"),
+    "SM_Seles_WeaponRack": (80, 3000, "M_Seles_Wood"),
+    "SM_Seles_LogPile": (100, 3500, "M_Seles_Wood"),
+    "SM_Seles_PorchLantern": (60, 2500, "M_Seles_Lantern"),
+}
+
+DRESSING_TEX_PREFIXES = (
+    "T_Seles_FoliageGrass",
+    "T_Seles_FoliageFern",
+    "T_Seles_CharredWood",
+    "T_Seles_ArcheryTarget",
+    "T_Seles_Lantern",
+)
+
+VERTICAL_V_GRADIENT_MESHES = (
+    "SM_Seles_SmokePlume",
+    "SM_Seles_FireFlames",
+    "SM_Seles_EmberCloud",
+    "SM_Seles_GrassTuft",
+    "SM_Seles_FernBush",
 )
 
 HERO_MESH_SPECS: dict[str, tuple[int, int, float, float, str]] = {
@@ -68,6 +99,33 @@ def read_png_dimensions(path: str) -> tuple[int, int]:
     if len(header) < 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
         raise AssertionError(f"Invalid PNG header: {path}")
     return struct.unpack(">II", header[16:24])
+
+
+def read_color_accessor(
+    gltf: dict, blob: bytes, accessor_idx: int
+) -> list[tuple[float, float, float, float]]:
+    """Reads glTF COLOR_0 accessor (VEC3/VEC4, FLOAT or normalized UNSIGNED_BYTE/UNSIGNED_SHORT)."""
+    acc = gltf["accessors"][accessor_idx]
+    bv = gltf["bufferViews"][acc["bufferView"]]
+    offset = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    count = acc["count"]
+    comp_type = acc["componentType"]
+    comp_map = {5121: ("B", 255.0), 5123: ("H", 65535.0), 5126: ("f", 1.0)}
+    if comp_type not in comp_map:
+        raise AssertionError(f"Unsupported COLOR_0 componentType: {comp_type}")
+    fmt_char, denom = comp_map[comp_type]
+    num_comps = {"VEC3": 3, "VEC4": 4}[acc["type"]]
+    elem_fmt = f"<{num_comps}{fmt_char}"
+    stride = bv.get("byteStride") or struct.calcsize(elem_fmt)
+    scale = (1.0 / denom) if (comp_type != 5126 and acc.get("normalized", True)) else 1.0
+    out: list[tuple[float, float, float, float]] = []
+    for i in range(count):
+        vals = struct.unpack_from(elem_fmt, blob, offset + i * stride)
+        if num_comps == 3:
+            out.append((vals[0] * scale, vals[1] * scale, vals[2] * scale, 1.0))
+        else:
+            out.append((vals[0] * scale, vals[1] * scale, vals[2] * scale, vals[3] * scale))
+    return out
 
 
 def inspect_static_glb(path: str) -> dict:
@@ -120,11 +178,16 @@ class TestSelesAssets(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(SELES_DIR, "Concept", "Seles_Overview_Concept.jpg")))
 
     def test_world_and_modular_meshes(self) -> None:
-        for name, (min_t, max_t, slots) in WORLD_MESH_SPECS.items():
+        for name, (min_t, max_t, slots, expected_mats) in WORLD_MESH_SPECS.items():
             path = os.path.join(MESH_DIR, f"{name}.glb")
             self.assertTrue(os.path.isfile(path), f"Missing {path}")
             info = inspect_static_glb(path)
             self.assertEqual(info["slots"], slots, f"{name} slot count mismatch")
+            self.assertEqual(
+                info["material_names"],
+                list(expected_mats),
+                f"{name} material slot name mismatch: {info['material_names']}",
+            )
             self.assertGreaterEqual(info["tris"], min_t, f"{name} too few tris: {info['tris']}")
             self.assertLessEqual(info["tris"], max_t, f"{name} too many tris: {info['tris']}")
             self.assertLessEqual(info["inverted_samples"], 2, f"{name} has inverted normals")
@@ -132,12 +195,81 @@ class TestSelesAssets(unittest.TestCase):
                 self.assertGreaterEqual(info["min_gltf"][1], -0.15, f"{name} sunk below Z=0: {info['min_gltf']}")
                 self.assertLessEqual(info["min_gltf"][1], 0.08, f"{name} floating above Z=0: {info['min_gltf']}")
 
+    def test_terrain_has_rgba_vertex_splat_weights(self) -> None:
+        path = os.path.join(MESH_DIR, "SM_Seles_Terrain.glb")
+        self.assertTrue(os.path.isfile(path), f"Missing {path}")
+        gltf, blob = parse_glb(path)
+        prims = gltf["meshes"][0]["primitives"]
+        self.assertEqual(len(prims), 1, f"SM_Seles_Terrain expected 1 primitive, got {len(prims)}")
+        attrs = prims[0]["attributes"]
+        self.assertIn("COLOR_0", attrs, "SM_Seles_Terrain missing COLOR_0 vertex color attribute")
+        positions = read_accessor(gltf, blob, attrs["POSITION"])
+        colors = read_color_accessor(gltf, blob, attrs["COLOR_0"])
+        self.assertEqual(len(colors), len(positions), "COLOR_0 count mismatch")
+
+        max_r = max(c[0] for c in colors)
+        max_g = max(c[1] for c in colors)
+        max_b = max(c[2] for c in colors)
+        max_a = max(c[3] for c in colors)
+        self.assertGreater(max_r, 0.85, f"DirtRoad (R) max too low: {max_r}")
+        self.assertGreater(max_g, 0.85, f"Cobble (G) max too low: {max_g}")
+        self.assertGreater(max_b, 0.85, f"ScorchedAsh (B) max too low: {max_b}")
+        self.assertGreater(max_a, 0.85, f"CliffRock (A) max too low: {max_a}")
+
+        mean_grass = sum(max(0.0, 1.0 - min(1.0, c[0] + c[1] + c[2] + c[3])) for c in colors) / len(colors)
+        self.assertGreater(mean_grass, 0.15, f"Residual Grass mean too low: {mean_grass}")
+
     def test_world_pbr_textures_present(self) -> None:
         for prefix in WORLD_TEX_PREFIXES:
             for suffix in ("BC", "N", "ORM"):
                 p = os.path.join(TEX_DIR, f"{prefix}_{suffix}.png")
                 self.assertTrue(os.path.isfile(p), f"Missing texture {p}")
                 self.assertGreater(os.path.getsize(p), 4096, f"Suspiciously small texture {p}")
+                if prefix in ("T_Seles_Grass", "T_Seles_DirtRoad", "T_Seles_Cobble", "T_Seles_ScorchedAsh", "T_Seles_CliffRock"):
+                    self.assertEqual(read_png_dimensions(p), (2048, 2048), f"{p} is not 2048x2048")
+
+    def test_dressing_and_vfx_meshes_and_textures(self) -> None:
+        for name, (min_t, max_t, expected_mat) in DRESSING_VFX_MESH_SPECS.items():
+            path = os.path.join(MESH_DIR, f"{name}.glb")
+            self.assertTrue(os.path.isfile(path), f"Missing {path}")
+            info = inspect_static_glb(path)
+            self.assertEqual(info["slots"], 1, f"{name} expected 1 material slot, got {info['slots']}")
+            self.assertEqual(
+                info["material_names"],
+                [expected_mat],
+                f"{name} material slot name mismatch: {info['material_names']}",
+            )
+            self.assertGreaterEqual(info["tris"], min_t, f"{name} too few tris: {info['tris']}")
+            self.assertLessEqual(info["tris"], max_t, f"{name} too many tris: {info['tris']}")
+            self.assertEqual(info["inverted_samples"], 0, f"{name} has inverted normals: {info['inverted_samples']}")
+            self.assertGreaterEqual(info["min_gltf"][1], -0.15, f"{name} sunk below Z=0: {info['min_gltf']}")
+            self.assertLessEqual(info["min_gltf"][1], 0.08, f"{name} floating above Z=0: {info['min_gltf']}")
+
+            if name in VERTICAL_V_GRADIENT_MESHES:
+                gltf, blob = parse_glb(path)
+                prim = gltf["meshes"][0]["primitives"][0]
+                positions = read_accessor(gltf, blob, prim["attributes"]["POSITION"])
+                uvs = read_accessor(gltf, blob, prim["attributes"]["TEXCOORD_0"])
+                ys = [p[1] for p in positions]
+                y_min, y_max = min(ys), max(ys)
+                span = max(y_max - y_min, 1e-4)
+                bot_vs = [uv[1] for p, uv in zip(positions, uvs) if p[1] <= y_min + 0.08 * span]
+                top_vs = [uv[1] for p, uv in zip(positions, uvs) if p[1] >= y_max - 0.08 * span]
+                self.assertTrue(bot_vs and top_vs, f"{name} missing base/top vertices")
+                self.assertLess(sum(bot_vs) / len(bot_vs), 0.25, f"{name} base V should be near 0")
+                self.assertGreater(sum(top_vs) / len(top_vs), 0.75, f"{name} top V should be near 1")
+
+        vfx_noise = os.path.join(TEX_DIR, "T_Seles_VfxNoise.png")
+        self.assertTrue(os.path.isfile(vfx_noise), f"Missing VFX noise texture {vfx_noise}")
+        self.assertGreater(os.path.getsize(vfx_noise), 16384, f"Suspiciously small VFX texture {vfx_noise}")
+        self.assertEqual(read_png_dimensions(vfx_noise), (1024, 1024), f"{vfx_noise} is not 1024x1024")
+
+        for prefix in DRESSING_TEX_PREFIXES:
+            for suffix in ("BC", "N", "ORM"):
+                p = os.path.join(TEX_DIR, f"{prefix}_{suffix}.png")
+                self.assertTrue(os.path.isfile(p), f"Missing dressing texture {p}")
+                self.assertGreater(os.path.getsize(p), 4096, f"Suspiciously small dressing texture {p}")
+                self.assertEqual(read_png_dimensions(p), (1024, 1024), f"{p} is not 1024x1024")
 
     def test_hero_landmark_meshes_and_textures(self) -> None:
         for name, (min_t, max_t, min_h, max_h, expected_mat) in HERO_MESH_SPECS.items():
@@ -183,7 +315,7 @@ class TestSelesAssets(unittest.TestCase):
         width_m = max(xs) - min(xs)
         self.assertGreaterEqual(width_m, 3.8, f"TimberGate X width {width_m:.2f}m < 3.8m")
 
-        # Archway opens along Blender Y (glTF Z), so central |X| < 1.60m for Z_bl (glTF Y) in [0.30, 3.00]m must be clear (>= 3.2m x >= 3.0m passage)
+        # Archway opens along Blender Y (glTF Z), so central |X| < 1.60m for Z_bl (glTF Y) in [0.05, 3.00]m must be clear (>= 3.2m x >= 3.0m passage)
         blocking_tris = 0
         for t in range(0, len(indices), 3):
             tri_pts = (positions[indices[t]], positions[indices[t + 1]], positions[indices[t + 2]])
@@ -191,7 +323,7 @@ class TestSelesAssets(unittest.TestCase):
             tri_max_x = max(p[0] for p in tri_pts)
             tri_min_z = min(p[1] for p in tri_pts)
             tri_max_z = max(p[1] for p in tri_pts)
-            if tri_max_x > -1.60 and tri_min_x < 1.60 and tri_max_z > 0.30 and tri_min_z < 3.00:
+            if tri_max_x > -1.60 and tri_min_x < 1.60 and tri_max_z > 0.05 and tri_min_z < 3.00:
                 blocking_tris += 1
         self.assertEqual(blocking_tris, 0, f"TimberGate center arch has {blocking_tris} blocking triangles")
 

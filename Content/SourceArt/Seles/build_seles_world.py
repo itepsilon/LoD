@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import math
 import os
-import sys
 
 import bmesh
 import bpy
@@ -204,65 +203,98 @@ def sample_terrain_height_m(x_ue_m: float, y_ue_m: float) -> float:
     return z
 
 
-def classify_terrain_material(x_ue_m: float, y_ue_m: float) -> int:
-    """Assigns each terrain triangle to 0=Grass, 1=DirtRoad, 2=Cobble, 3=ScorchedAsh."""
-    x, y = x_ue_m, y_ue_m
+ROAD_SEGMENTS_UE_M: tuple[tuple[tuple[float, float], tuple[float, float], float], ...] = (
+    ((-46.0, 53.0), (-36.0, 42.0), 2.5),
+    ((-36.0, 42.0), (-29.5, 33.0), 2.4),
+    ((-29.5, 33.0), (-23.5, 27.0), 2.3),
+    ((-23.5, 27.0), (-17.5, 21.0), 2.2),
+    ((-17.5, 21.0), (-9.0, 11.0), 2.3),
+    ((-9.0, 11.0), (-4.0, 6.0), 2.6),
+    ((-10.5, -4.0), (-5.0, -14.0), 2.2),
+    ((-5.0, -14.0), (7.0, -18.5), 2.1),
+    ((0.0, 10.0), (18.0, 3.0), 2.3),
+    ((18.0, 3.0), (30.0, -1.5), 2.5),
+    ((30.0, -1.5), (38.5, 4.5), 2.4),
+    ((38.5, 4.5), (60.0, 6.5), 2.6),
+    ((11.5, 10.0), (20.0, 17.5), 2.0),
+    ((10.0, 19.0), (11.5, 24.5), 1.9),
+)
+
+
+def compute_terrain_splat_weights(x_ue_m: float, y_ue_m: float) -> tuple[float, float, float, float]:
+    """Computes linear RGBA splat weights (R=DirtRoad, G=Cobble, B=ScorchedAsh, A=CliffRock; residual=Grass)."""
+    x, y = float(x_ue_m), float(y_ue_m)
     wobble = 0.45 * math.sin(0.75 * x - 0.6 * y) + 0.25 * math.cos(1.3 * x + 0.9 * y)
     fine_wob = 0.22 * math.sin(2.1 * x + 1.7 * y) + 0.16 * math.cos(2.9 * x - 2.3 * y)
 
-    # Slot 3: Scorched ash rings around the 3 burned cottages (organic ragged soot lobes)
+    # B: Scorched ash rings around the 3 burned cottage pads (2.2 m smoothstep feather)
+    b_raw = 0.0
     for bx, by in BURNED_COTTAGES_UE_M:
         ang = math.atan2(y - by, x - bx)
-        rad = 5.4 + 0.65 * math.sin(4.0 * ang + bx) + 0.45 * wobble + 0.25 * fine_wob
-        if math.hypot(x - bx, y - by) < rad:
-            return 3
+        rad = 5.2 + 0.60 * math.sin(4.0 * ang + bx) + 0.40 * wobble + 0.22 * fine_wob
+        d_burn = math.hypot(x - bx, y - by)
+        b_raw = max(b_raw, 1.0 - _smoothstep(rad - 0.4, rad + 1.8, d_burn))
 
-    # Slot 2: Cobblestone square, manor courtyard, graveyard stone steps & graveyard aisle
+    # G: Cobblestone central square, Manor porch apron, graveyard stone stairs & aisle (0.9 m feather)
     r_sq = math.hypot(x, y)
     theta = math.atan2(y, x)
-    if r_sq < 11.4 + 0.55 * math.sin(5.0 * theta) + 0.30 * math.cos(7.0 * theta) + 0.20 * fine_wob:
-        return 2
-    if math.hypot(x + 2.0, y + 17.5) < 4.4 + 0.35 * wobble:
-        return 2
+    rad_sq = 11.2 + 0.50 * math.sin(5.0 * theta) + 0.28 * math.cos(7.0 * theta) + 0.18 * fine_wob
+    g_raw = 1.0 - _smoothstep(rad_sq - 0.15, rad_sq + 0.75, r_sq)
+
+    d_manor = math.hypot(x + 2.0, y + 17.5)
+    rad_manor = 4.3 + 0.30 * wobble
+    g_raw = max(g_raw, 1.0 - _smoothstep(rad_manor - 0.15, rad_manor + 0.75, d_manor))
+
     d_stair, _ = _dist_point_segment_2d(x, y, 7.0, -18.5, 13.5, -21.0)
-    if d_stair < 1.80:
-        return 2
+    g_raw = max(g_raw, 1.0 - _smoothstep(1.60, 2.50, d_stair))
+
     d_grave_path, _ = _dist_point_segment_2d(x, y, 13.5, -21.0, 25.0, -25.5)
-    if d_grave_path < 1.25 + 0.12 * fine_wob:
-        return 2
+    rad_grave = 1.10 + 0.10 * fine_wob
+    g_raw = max(g_raw, 1.0 - _smoothstep(rad_grave, rad_grave + 0.90, d_grave_path))
 
-    # Slot 1: Dirt roads, creek bed pebbles, training clearing & arrival/exit trails
-    d_creek = _dist_polyline_2d(x, y, CREEK_POINTS_UE_M)
-    if d_creek < 2.25 + 0.15 * fine_wob:
-        return 1
-
-    road_segments = (
-        ((-46.0, 53.0), (-36.0, 42.0), 2.5),
-        ((-36.0, 42.0), (-29.5, 33.0), 2.4),
-        ((-29.5, 33.0), (-23.5, 27.0), 2.3),
-        ((-23.5, 27.0), (-17.5, 21.0), 2.2),
-        ((-17.5, 21.0), (-9.0, 11.0), 2.3),
-        ((-9.0, 11.0), (-4.0, 6.0), 2.6),
-        ((-10.5, -4.0), (-5.0, -14.0), 2.2),
-        ((-5.0, -14.0), (7.0, -18.5), 2.1),
-        ((0.0, 10.0), (18.0, 3.0), 2.3),
-        ((18.0, 3.0), (30.0, -1.5), 2.5),
-        ((30.0, -1.5), (38.5, 4.5), 2.4),
-        ((38.5, 4.5), (60.0, 6.5), 2.6),
-        ((11.5, 10.0), (20.0, 17.5), 2.0),
-        ((10.0, 19.0), (11.5, 24.5), 1.9),
-    )
-    for p0, p1, half_w in road_segments:
+    # R: Dirt roads, village lanes, training yard clearing & exit trails (1.2 m smoothstep feather)
+    r_raw = 0.0
+    for p0, p1, half_w in ROAD_SEGMENTS_UE_M:
         d_seg, _ = _dist_point_segment_2d(x, y, p0[0], p0[1], p1[0], p1[1])
-        if d_seg < half_w + 0.25 * wobble + 0.12 * fine_wob:
-            return 1
+        w_eff = half_w + 0.22 * wobble + 0.10 * fine_wob
+        r_raw = max(r_raw, 1.0 - _smoothstep(w_eff - 0.15, w_eff + 1.05, d_seg))
 
-    # North Training Yard oval clearing
-    if math.hypot((x - 30.0) / 8.2, (y + 1.5) / 7.2) < 1.0 + 0.05 * wobble:
-        return 1
+    r_ell = math.hypot((x - 30.0) / 8.2, (y + 1.5) / 7.2)
+    r_raw = max(r_raw, 1.0 - _smoothstep(-0.2 + 0.35 * wobble, 1.0 + 0.35 * wobble, (r_ell - 1.0) * 7.7))
 
-    # Slot 0: Meadow grass / slopes / mossy cliffs
-    return 0
+    # A: Cliff rock combining steep slope (>0.35), outer cliff rim zone, and rocky creek banks (d_creek < 3.6 m)
+    eps = 0.25
+    gx = (sample_terrain_height_m(x + eps, y) - sample_terrain_height_m(x - eps, y)) / (2.0 * eps)
+    gy = (sample_terrain_height_m(x, y + eps) - sample_terrain_height_m(x, y - eps)) / (2.0 * eps)
+    slope = math.hypot(gx, gy)
+    w_slope = _smoothstep(0.35, 0.72, slope)
+
+    d_creek = _dist_polyline_2d(x, y, CREEK_POINTS_UE_M)
+    w_creek_rock = 1.0 - _smoothstep(2.0, 3.6, d_creek)
+
+    d_rim = max(0.0, _box_sdf_2d(x, y, 0.0, 1.0, 38.0, 35.0))
+    ux, uy = -0.7071067811865475, 0.7071067811865475
+    dx_se, dy_se = x - (-21.0), y - 24.5
+    s_se = dx_se * ux + dy_se * uy
+    perp_se = abs(dx_se * uy - dy_se * ux)
+    w_north_pass = (1.0 - _smoothstep(3.5, 8.5, abs(y - 4.5))) * _smoothstep(26.0, 34.0, x)
+    w_se_pass = (1.0 - _smoothstep(5.5, 13.5, perp_se)) * _smoothstep(2.0, 8.0, s_se)
+    w_creek_canyon = 1.0 - _smoothstep(2.8, 6.0, d_creek)
+    pass_open = (1.0 - w_north_pass) * (1.0 - w_se_pass) * (1.0 - w_creek_canyon)
+    w_rim = _smoothstep(2.0, 8.0, d_rim) * pass_open * (1.0 - 0.50 * _smoothstep(18.0, 26.0, d_rim))
+
+    a_raw = max(w_slope, w_creek_rock, w_rim)
+
+    # Priority cascade keeps focal zones un-diluted and guarantees R + G + B + A <= 1.0
+    a = _clamp(a_raw, 0.0, 1.0)
+    b = _clamp(b_raw, 0.0, 1.0) * (1.0 - a)
+    g = _clamp(g_raw, 0.0, 1.0) * (1.0 - (a + b))
+    r = _clamp(r_raw, 0.0, 1.0) * (1.0 - (a + b + g))
+    total = r + g + b + a
+    if total > 1.0:
+        inv = 1.0 / total
+        r, g, b, a = r * inv, g * inv, b * inv, a * inv
+    return (r, g, b, a)
 
 
 def ue_to_bl(x_ue_m: float, y_ue_m: float, z_ue_m: float) -> tuple[float, float, float]:
@@ -379,7 +411,7 @@ def _height_to_normal(height: np.ndarray, strength: float = 3.0) -> np.ndarray:
     dx = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) * 0.5 * strength
     dy = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * 0.5 * strength
     nx = -dx
-    ny = dy
+    ny = -dy
     nz = np.ones_like(height)
     inv_len = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz + 1e-8)
     out = np.empty((*height.shape, 3), dtype=np.float32)
@@ -391,7 +423,7 @@ def _height_to_normal(height: np.ndarray, strength: float = 3.0) -> np.ndarray:
 
 def _save_pbr_set(
     prefix: str, bc: np.ndarray, height: np.ndarray, rough: np.ndarray, ao: np.ndarray,
-    normal_strength: float = 3.5, metallic: float = 0.0
+    normal_strength: float = 3.5, metallic: float | np.ndarray = 0.0
 ) -> None:
     nrm = _height_to_normal(height, strength=normal_strength)
     orm = np.empty((*height.shape, 3), dtype=np.float32)
@@ -511,6 +543,45 @@ def _synthesize_pbr_maps(kind: str, size: int) -> tuple[np.ndarray, np.ndarray, 
         ao = 0.45 + 0.55 * np.clip(stone + 0.2 * cracks, 0.0, 1.0)
         return bc, height, rough, ao, 5.0
 
+    if kind == "CliffRock":
+        # Stratified mossy gray-brown mountain granite with organic warped strata fissures & moss pockets
+        coords = np.linspace(0.0, 2.0 * np.pi, size, endpoint=False, dtype=np.float32)
+        warp = _periodic_fbm_xy(size, 6, 6, 4, 901)
+        strata_wave = np.sin(8.0 * coords[:, None] + 5.5 * warp)
+        strata_ledge = 0.5 + 0.5 * strata_wave
+        fissure = np.clip(1.0 - np.abs(strata_wave) * 4.5, 0.0, 1.0)
+        macro_rock = _periodic_fbm(size, 8, 5, 906)
+        strata_rock = _periodic_fbm_xy(size, 18, 6, 4, 907)
+        edge, cdist, cid = _periodic_voronoi(size, 12, 0.90, 902)
+        cracks = np.clip(1.0 - edge * 4.2, 0.0, 1.0) * (0.35 + 0.65 * macro_rock)
+        grain = _periodic_fbm(size, 32, 4, 903)
+        fine = _periodic_value_noise(size, 256, 904)
+        moss = _periodic_fbm(size, 8, 3, 905)
+        height = (
+            0.34 * macro_rock
+            + 0.28 * strata_rock
+            + 0.18 * strata_ledge
+            + 0.12 * grain
+            + 0.08 * fine
+        ) * (1.0 - 0.10 * cdist)
+        height = np.clip(height * (1.0 - 0.48 * fissure) * (1.0 - 0.38 * cracks), 0.0, 1.0)
+        moss_m = np.clip((moss - 0.52) * 2.6, 0.0, 0.68) * np.clip(
+            0.30 + 0.70 * (1.0 - strata_ledge) + 0.40 * fissure, 0.0, 1.0
+        )
+        c_dark = np.array([0.22, 0.21, 0.20], dtype=np.float32)
+        c_warm = np.array([0.42, 0.37, 0.31], dtype=np.float32)
+        c_fissure = np.array([0.11, 0.10, 0.095], dtype=np.float32)
+        c_moss = np.array([0.15, 0.24, 0.10], dtype=np.float32)
+        tone = np.clip(0.65 * macro_rock + 0.20 * strata_rock + 0.15 * cid, 0.0, 1.0)
+        rock_col = c_dark * (1.0 - tone[..., None]) + c_warm * tone[..., None]
+        rock_col *= 0.72 + 0.48 * (0.55 * grain + 0.45 * fine)[..., None]
+        crevice = np.clip(np.maximum(fissure, cracks * 0.85), 0.0, 1.0)
+        rock_col = rock_col * (1.0 - 0.68 * crevice[..., None]) + c_fissure * (0.68 * crevice[..., None])
+        bc = rock_col * (1.0 - moss_m[..., None]) + c_moss * moss_m[..., None]
+        rough = 0.66 + 0.20 * (1.0 - grain) + 0.12 * moss_m + 0.10 * crevice
+        ao = 0.36 + 0.64 * np.clip(height + 0.12 * strata_ledge, 0.0, 1.0)
+        return bc, height, rough, ao, 5.6
+
     if kind == "FoliagePine":
         n1 = _periodic_fbm_xy(size, 48, 12, 3, 701)
         n2 = _periodic_fbm_xy(size, 12, 48, 3, 702)
@@ -536,9 +607,7 @@ def _synthesize_pbr_maps(kind: str, size: int) -> tuple[np.ndarray, np.ndarray, 
     bc = np.tile(np.array([0.24, 0.15, 0.06], dtype=np.float32), (size, size, 1))
     height = np.full((size, size), 0.18, dtype=np.float32)
     ao = np.full((size, size), 0.38, dtype=np.float32)
-    yy, xx = np.mgrid[0:size, 0:size]
     rx_max = int(size * 0.055)
-    patch_sz = 2 * rx_max + 2
     ly, lx = np.mgrid[-rx_max:rx_max + 1, -rx_max:rx_max + 1]
     for k in range(680):
         cx = int(rng.integers(0, size))
@@ -574,6 +643,7 @@ def generate_all_textures() -> dict[str, dict[str, str]]:
         ("DirtRoad", 2048),
         ("Cobble", 2048),
         ("ScorchedAsh", 2048),
+        ("CliffRock", 2048),
         ("Wood", 1024),
         ("Stone", 1024),
         ("FoliagePine", 1024),
@@ -772,6 +842,11 @@ def create_mesh_object(name: str, bm: bmesh.types.BMesh, materials: list[bpy.typ
 def export_static_glb(obj: bpy.types.Object, filepath: str) -> None:
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     activate(obj)
+    has_vcol = bool(
+        obj.data and getattr(obj.data, "color_attributes", None) and len(obj.data.color_attributes) > 0
+    )
+    if has_vcol and obj.data.color_attributes.render_color_index < 0:
+        obj.data.color_attributes.render_color_index = max(0, obj.data.color_attributes.active_color_index)
     bpy.ops.export_scene.gltf(
         filepath=filepath,
         export_format="GLB",
@@ -786,8 +861,12 @@ def export_static_glb(obj: bpy.types.Object, filepath: str) -> None:
         export_normals=True,
         export_tangents=False,
         export_morph=False,
+        export_vertex_color="ACTIVE" if has_vcol else "NONE",
     )
-    log(f"exported {os.path.basename(filepath)} ({len(obj.data.polygons)} polys, {len(obj.data.materials)} slots)")
+    log(
+        f"exported {os.path.basename(filepath)} ({len(obj.data.polygons)} polys, "
+        f"{len(obj.data.materials)} slots, vcol={has_vcol})"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -796,21 +875,33 @@ def export_static_glb(obj: bpy.types.Object, filepath: str) -> None:
 
 def build_terrain(materials: list[bpy.types.Material], col: bpy.types.Collection) -> bpy.types.Object:
     bm = bmesh.new()
-    grid_n = 190
+    splat_layer = bm.verts.layers.float_color.new("SplatWeights")
+    grid_n = 200
     span_m = 132.0
     half_m = span_m * 0.5
 
     verts = []
+    max_w = [0.0, 0.0, 0.0, 0.0]
+    sum_w = [0.0, 0.0, 0.0, 0.0]
+    grass_sum = 0.0
+    v_count = 0
     for i in range(grid_n + 1):
         row = []
         x_ue = -half_m + span_m * (i / grid_n)
         for j in range(grid_n + 1):
             y_ue = -half_m + span_m * (j / grid_n)
             z_ue = sample_terrain_height_m(x_ue, y_ue)
-            row.append(bm.verts.new(ue_to_bl(x_ue, y_ue, z_ue)))
+            v = bm.verts.new(ue_to_bl(x_ue, y_ue, z_ue))
+            weights = compute_terrain_splat_weights(x_ue, y_ue)
+            v[splat_layer] = weights
+            for k in range(4):
+                max_w[k] = max(max_w[k], weights[k])
+                sum_w[k] += weights[k]
+            grass_sum += max(0.0, 1.0 - min(1.0, sum(weights)))
+            v_count += 1
+            row.append(v)
         verts.append(row)
 
-    slot_counts = [0, 0, 0, 0]
     for i in range(grid_n):
         for j in range(grid_n):
             v00 = verts[i][j]
@@ -824,19 +915,15 @@ def build_terrain(materials: list[bpy.types.Material], col: bpy.types.Collection
                 tris = ((v00, v01, v10), (v01, v11, v10))
             for tri in tris:
                 f = bm.faces.new(tri)
-                cx = (tri[0].co.x + tri[1].co.x + tri[2].co.x) / 3.0
-                cy = -(tri[0].co.y + tri[1].co.y + tri[2].co.y) / 3.0
-                mat_idx = classify_terrain_material(cx, cy)
-                f.material_index = mat_idx
+                f.material_index = 0
                 f.smooth = True
-                slot_counts[mat_idx] += 1
 
     bm.normal_update()
     for f in bm.faces:
         if f.normal.z < 0.0:
             f.normal_flip()
 
-    # Add sculpted stone stair treads along (+7.0, -18.5) -> (+13.5, -21.0) in Slot 2 (M_Seles_Cobble)
+    # Add sculpted stone stair treads along (+7.0, -18.5) -> (+13.5, -21.0) painted 100% Cobble (G=1.0)
     ax, ay = 7.0, -18.5
     bx, by = 13.5, -21.0
     dx, dy = bx - ax, by - ay
@@ -856,7 +943,7 @@ def build_terrain(materials: list[bpy.types.Material], col: bpy.types.Collection
             ue_to_bl(sx, sy, sz + 0.01),
             (step_len * 1.12, 3.25, 0.22),
             rot_euler=(0.0, 0.0, yaw_bl),
-            mat_idx=2,
+            mat_idx=0,
             bevel=0.02,
             smooth=False,
         )
@@ -873,7 +960,7 @@ def build_terrain(materials: list[bpy.types.Material], col: bpy.types.Collection
             ue_to_bl(cx_ue, cy_ue, cz_ue),
             (math.hypot(dx, dy) + 0.5, 0.30, 0.48),
             rot_euler=(0.0, -pitch_bl, yaw_bl),
-            mat_idx=2,
+            mat_idx=0,
             bevel=0.02,
             smooth=False,
         )
@@ -881,17 +968,32 @@ def build_terrain(materials: list[bpy.types.Material], col: bpy.types.Collection
 
     bmesh.ops.triangulate(bm, faces=stair_faces)
     bmesh.ops.recalc_face_normals(bm, faces=stair_faces)
+    stair_verts = {v for f in stair_faces if f.is_valid for v in f.verts}
+    for f in stair_faces:
+        if f.is_valid:
+            f.material_index = 0
+    for v in stair_verts:
+        v[splat_layer] = (0.0, 1.0, 0.0, 0.0)
 
-    # World-space UV mapping (6 m per tile) so all 4 terrain materials tile crisply
+    # World-space UV mapping (6 m per tile) so Blender previews tile cleanly
     uv_layer = bm.loops.layers.uv.verify()
     for f in bm.faces:
         for loop in f.loops:
             co = loop.vert.co
             loop[uv_layer].uv = (co.x / 6.0, -co.y / 6.0)
 
-    log(f"terrain slot face counts (Grass/Dirt/Cobble/Ash): {slot_counts}")
-    assert all(c > 0 for c in slot_counts), f"Empty terrain material slot: {slot_counts}"
-    return create_mesh_object("SM_Seles_Terrain", bm, materials, col)
+    mean_grass = grass_sum / max(1, v_count)
+    log(
+        f"terrain SplatWeights max(R/G/B/A)={[round(x, 3) for x in max_w]}, "
+        f"mean(R/G/B/A)={[round(s / v_count, 4) for s in sum_w]}, mean(Grass)={mean_grass:.4f}"
+    )
+    assert all(m > 0.85 for m in max_w), f"Terrain splat channel missing coverage: {max_w}"
+    assert mean_grass > 0.15, f"Residual Grass coverage too low: {mean_grass:.4f}"
+
+    obj = create_mesh_object("SM_Seles_Terrain", bm, materials, col)
+    obj.data.color_attributes.active_color_index = 0
+    obj.data.color_attributes.render_color_index = 0
+    return obj
 
 
 def build_creek_water(materials: list[bpy.types.Material], col: bpy.types.Collection) -> bpy.types.Object:
@@ -1299,10 +1401,7 @@ def main() -> None:
     tex_paths = generate_all_textures()
 
     # Materials with exact slot names expected by UE seed_seles_village.py
-    m_grass = make_pbr_material("M_Seles_Grass", tex_paths["Grass"])
-    m_dirt = make_pbr_material("M_Seles_DirtRoad", tex_paths["DirtRoad"])
-    m_cobble = make_pbr_material("M_Seles_Cobble", tex_paths["Cobble"])
-    m_ash = make_pbr_material("M_Seles_ScorchedAsh", tex_paths["ScorchedAsh"])
+    m_terrain = make_pbr_material("M_Seles_TerrainMaster", tex_paths["Grass"])
     m_wood = make_pbr_material("M_Seles_Wood", tex_paths["Wood"])
     m_stone = make_pbr_material("M_Seles_Stone", tex_paths["Stone"])
     m_pine = make_pbr_material("M_Seles_FoliagePine", tex_paths["FoliagePine"])
@@ -1315,7 +1414,7 @@ def main() -> None:
     scene.collection.children.link(col_world)
     scene.collection.children.link(col_kit)
 
-    terrain_obj = build_terrain([m_grass, m_dirt, m_cobble, m_ash], col_world)
+    terrain_obj = build_terrain([m_terrain], col_world)
     water_obj = build_creek_water([m_water], col_world)
 
     kit_objs = [
