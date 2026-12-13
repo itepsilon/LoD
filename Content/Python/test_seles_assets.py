@@ -102,7 +102,7 @@ def inspect_static_glb(path: str) -> dict:
                 inverted += 1
     materials = gltf.get("materials", [])
     mat_names = [
-        materials[p["material"]]["name"] if "material" in p and p["material"] < len(materials) else ""
+        materials[p["material"]].get("name", "") if "material" in p and p["material"] < len(materials) else ""
         for p in prims
     ]
     return {
@@ -183,7 +183,7 @@ class TestSelesAssets(unittest.TestCase):
         width_m = max(xs) - min(xs)
         self.assertGreaterEqual(width_m, 3.8, f"TimberGate X width {width_m:.2f}m < 3.8m")
 
-        # Archway opens along Blender Y (glTF Z), so central |X| < 1.4m for Z_bl (glTF Y) in [0.3, 2.6]m must be clear
+        # Archway opens along Blender Y (glTF Z), so central |X| < 1.60m for Z_bl (glTF Y) in [0.30, 3.00]m must be clear (>= 3.2m x >= 3.0m passage)
         blocking_tris = 0
         for t in range(0, len(indices), 3):
             tri_pts = (positions[indices[t]], positions[indices[t + 1]], positions[indices[t + 2]])
@@ -191,7 +191,7 @@ class TestSelesAssets(unittest.TestCase):
             tri_max_x = max(p[0] for p in tri_pts)
             tri_min_z = min(p[1] for p in tri_pts)
             tri_max_z = max(p[1] for p in tri_pts)
-            if tri_max_x > -1.4 and tri_min_x < 1.4 and tri_max_z > 0.30 and tri_min_z < 2.60:
+            if tri_max_x > -1.60 and tri_min_x < 1.60 and tri_max_z > 0.30 and tri_min_z < 3.00:
                 blocking_tris += 1
         self.assertEqual(blocking_tris, 0, f"TimberGate center arch has {blocking_tris} blocking triangles")
 
