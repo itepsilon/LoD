@@ -116,19 +116,29 @@ void FSelesVillageLayoutSpec::Define()
 	{
 		const FSelesVillagePlacement Layout = FSelesVillageLayout::BuildSelesAftermath();
 
-		TestEqual(TEXT("3 intact cottages placed"), Layout.IntactCottages.Num(), 3);
+		TestEqual(TEXT("1 thatched intact cottage placed"), Layout.IntactCottages.Num(), 1);
+		TestEqual(TEXT("2 shingled intact cottages placed"), Layout.ShingledCottages.Num(), 2);
+		TestEqual(TEXT("3 total intact cottages placed"), Layout.IntactCottages.Num() + Layout.ShingledCottages.Num(), 3);
 		TestEqual(TEXT("3 burned cottages placed"), Layout.BurnedCottages.Num(), 3);
 		TestEqual(TEXT("3 burn sites match burned cottages"), Layout.BurnSites.Num(), 3);
 		TestEqual(TEXT("2 village timber gates placed"), Layout.TimberGates.Num(), 2);
 		TestEqual(TEXT("4 gate side-post blockers placed"), Layout.GatePostBlockers.Num(), 4);
 		TestEqual(TEXT("12 graveyard headstones placed"), Layout.Gravestones.Num(), 12);
 		TestEqual(TEXT("3 training dummies placed"), Layout.TrainingProps.Num(), 3);
+		TestEqual(TEXT("2 archery targets placed"), Layout.ArcheryTargets.Num(), 2);
 		TestEqual(TEXT("4 village clutter props placed"), Layout.ClutterProps.Num(), 4);
+		TestEqual(TEXT("3 porch lanterns placed"), Layout.PorchLanterns.Num(), 3);
+		TestEqual(TEXT("3 lantern light locations placed"), Layout.LanternLightLocations.Num(), 3);
 		TestTrue(TEXT("Split-rail fences placed"), Layout.SplitRailFences.Num() >= 18);
 		TestTrue(TEXT("Palisade fences placed"), Layout.PalisadeFences.Num() >= 18);
 		TestTrue(TEXT("Stone graveyard walls placed"), Layout.StoneWalls.Num() >= 16);
 		TestTrue(TEXT("Pine trees frame valley"), Layout.PineTrees.Num() >= 25);
 		TestTrue(TEXT("Autumn trees add dusk contrast"), Layout.AutumnTrees.Num() >= 8);
+		TestTrue(TEXT("Cliff/creek boulders placed (>= 35)"), Layout.CliffBoulders.Num() >= 35);
+		TestTrue(TEXT("Grass tufts placed (>= 200)"), Layout.GrassTufts.Num() >= 200);
+		TestTrue(TEXT("Fern bushes placed (>= 70)"), Layout.FernBushes.Num() >= 70);
+		TestTrue(TEXT("Charred debris clusters placed (>= 25)"), Layout.CharredDebris.Num() >= 25);
+		TestTrue(TEXT("Inner tree trunk blockers placed (>= 6)"), Layout.TreeTrunkBlockers.Num() >= 6);
 
 		const FVector Spawn = FSelesVillageLayout::GetVillageSpawnLocation();
 		TestTrue(TEXT("Hero spawn is within playable bounds"), FSelesVillageLayout::IsLocationWithinPlayableBounds(Spawn));
@@ -179,6 +189,116 @@ void FSelesVillageLayoutSpec::Define()
 		TestTrue(TEXT("Ancient oak placed at (+2850, -2950, +220)"), Layout.AncientTreeTransform.GetLocation().Equals(FVector(2850.0, -2950.0, 220.0), 0.05));
 		TestTrue(TEXT("Footbridge placed at (-1750, +2100, -4) spanning creek banks"), Layout.FootbridgeTransform.GetLocation().Equals(FVector(-1750.0, 2100.0, -4.0), 0.05));
 
+		const FVector SavePointLoc = Layout.SavePointTransform.GetLocation();
+		const FVector ChestLoc = Layout.TreasureChestTransform.GetLocation();
+		const FVector StardustLoc = Layout.StardustTransform.GetLocation();
+		TestTrue(TEXT("SavePoint within playable bounds"), FSelesVillageLayout::IsLocationWithinPlayableBounds(SavePointLoc));
+		TestTrue(TEXT("TreasureChest within playable bounds"), FSelesVillageLayout::IsLocationWithinPlayableBounds(ChestLoc));
+		TestTrue(TEXT("Stardust within playable bounds"), FSelesVillageLayout::IsLocationWithinPlayableBounds(StardustLoc));
+		TestTrue(
+			TEXT("SavePoint grounded at (-1050, +1350)"),
+			SavePointLoc.Equals(FVector(-1050.0, 1350.0, FSelesVillageLayout::SampleTerrainHeightCm(-1050.0, 1350.0)), 0.05));
+		TestNearlyEqual(
+			TEXT("SavePoint yaw -135"),
+			static_cast<float>(FRotator::NormalizeAxis(Layout.SavePointTransform.Rotator().Yaw)),
+			-135.0f,
+			0.05f);
+		TestTrue(
+			TEXT("TreasureChest grounded at (-1080, -780)"),
+			ChestLoc.Equals(FVector(-1080.0, -780.0, FSelesVillageLayout::SampleTerrainHeightCm(-1080.0, -780.0)), 0.05));
+		TestNearlyEqual(
+			TEXT("TreasureChest yaw +30"),
+			static_cast<float>(FRotator::NormalizeAxis(Layout.TreasureChestTransform.Rotator().Yaw)),
+			30.0f,
+			0.05f);
+		TestTrue(
+			TEXT("Stardust grounded +42 cm at (+2410, -2420)"),
+			StardustLoc.Equals(FVector(2410.0, -2420.0, FSelesVillageLayout::SampleTerrainHeightCm(2410.0, -2420.0) + 42.0), 0.05));
+		TestTrue(
+			TEXT("WeaponRack grounded at (+3350, -520)"),
+			Layout.WeaponRackTransform.GetLocation().Equals(
+				FVector(3350.0, -520.0, FSelesVillageLayout::SampleTerrainHeightCm(3350.0, -520.0)),
+				0.05));
+		TestTrue(
+			TEXT("LogPile grounded at (+3420, +180)"),
+			Layout.LogPileTransform.GetLocation().Equals(
+				FVector(3420.0, 180.0, FSelesVillageLayout::SampleTerrainHeightCm(3420.0, 180.0)),
+				0.05));
+
+		if (Layout.PorchLanterns.Num() == 3 && Layout.LanternLightLocations.Num() == 3)
+		{
+			for (int32 LanternIdx = 0; LanternIdx < 3; ++LanternIdx)
+			{
+				TestTrue(
+					FString::Printf(TEXT("LanternLight_%d sits 25 cm above PorchLantern_%d mount"), LanternIdx, LanternIdx),
+					Layout.LanternLightLocations[LanternIdx].Equals(
+						Layout.PorchLanterns[LanternIdx].GetLocation() + FVector(0.0, 0.0, 25.0),
+						0.05));
+			}
+		}
+
+		for (int32 TrunkIdx = 0; TrunkIdx < Layout.TreeTrunkBlockers.Num(); ++TrunkIdx)
+		{
+			const FSelesTrunkColliderSpec& Trunk = Layout.TreeTrunkBlockers[TrunkIdx];
+			TestNearlyEqual(FString::Printf(TEXT("Trunk_%d radius 42 cm"), TrunkIdx), Trunk.Radius, 42.0f, 0.01f);
+			TestNearlyEqual(FString::Printf(TEXT("Trunk_%d half-height 220 cm"), TrunkIdx), Trunk.HalfHeight, 220.0f, 0.01f);
+			TestTrue(
+				FString::Printf(TEXT("Trunk_%d inside walkable zone bounds"), TrunkIdx),
+				Trunk.Location.X >= -4200.0 && Trunk.Location.X <= 4400.0
+				&& Trunk.Location.Y >= -4000.0 && Trunk.Location.Y <= 4200.0);
+		}
+
+		// Verify scattered foliage avoids cobble plaza, footbridge deck, cottage/manor/burned footprints, and graveyard stairs
+		auto DistPointSegment2D = [](const FVector& P, const FVector2D& A, const FVector2D& B) -> double
+		{
+			const FVector2D Ab = B - A;
+			const double AbLen2 = Ab.SizeSquared();
+			if (AbLen2 < 1e-8)
+			{
+				return FVector2D::Distance(FVector2D(P.X, P.Y), A);
+			}
+			const double T = FMath::Clamp(FVector2D::DotProduct(FVector2D(P.X, P.Y) - A, Ab) / AbLen2, 0.0, 1.0);
+			return FVector2D::Distance(FVector2D(P.X, P.Y), A + Ab * T);
+		};
+		auto VerifyFoliageExclusion = [&](const TCHAR* GroupLabel, const TArray<FTransform>& Transforms)
+		{
+			for (int32 Idx = 0; Idx < Transforms.Num(); ++Idx)
+			{
+				const FVector Loc = Transforms[Idx].GetLocation();
+				TestTrue(FString::Printf(TEXT("%s_%d outside central cobble plaza"), GroupLabel, Idx), FVector::Dist2D(Loc, FVector::ZeroVector) >= 1240.0 - 0.05);
+				TestTrue(FString::Printf(TEXT("%s_%d clear of footbridge deck"), GroupLabel, Idx), FVector::Dist2D(Loc, FVector(-1750.0, 2100.0, 0.0)) >= 450.0 - 0.05);
+				TestTrue(FString::Printf(TEXT("%s_%d clear of manor footprint"), GroupLabel, Idx), FVector::Dist2D(Loc, Layout.ManorHouseTransform.GetLocation()) >= 550.0 - 0.05);
+				for (const FTransform& CottageXf : Layout.IntactCottages)
+				{
+					TestTrue(FString::Printf(TEXT("%s_%d clear of intact cottage"), GroupLabel, Idx), FVector::Dist2D(Loc, CottageXf.GetLocation()) >= 480.0 - 0.05);
+				}
+				for (const FTransform& ShingledXf : Layout.ShingledCottages)
+				{
+					TestTrue(FString::Printf(TEXT("%s_%d clear of shingled cottage"), GroupLabel, Idx), FVector::Dist2D(Loc, ShingledXf.GetLocation()) >= 480.0 - 0.05);
+				}
+				for (const FTransform& BurnedXf : Layout.BurnedCottages)
+				{
+					TestTrue(FString::Printf(TEXT("%s_%d clear of burned cottage interior"), GroupLabel, Idx), FVector::Dist2D(Loc, BurnedXf.GetLocation()) >= 520.0 - 0.05);
+				}
+				TestTrue(
+					FString::Printf(TEXT("%s_%d clear of graveyard stair corridor"), GroupLabel, Idx),
+					DistPointSegment2D(Loc, FVector2D(700.0, -1850.0), FVector2D(1350.0, -2100.0)) >= 260.0 - 0.05);
+			}
+		};
+		VerifyFoliageExclusion(TEXT("GrassTuft"), Layout.GrassTufts);
+		VerifyFoliageExclusion(TEXT("FernBush"), Layout.FernBushes);
+
+		for (int32 BoulderIdx = 0; BoulderIdx < Layout.CliffBoulders.Num(); ++BoulderIdx)
+		{
+			const FVector BoulderLoc = Layout.CliffBoulders[BoulderIdx].GetLocation();
+			TestTrue(
+				FString::Printf(TEXT("CliffBoulder_%d clear of footbridge deck"), BoulderIdx),
+				FVector::Dist2D(BoulderLoc, FVector(-1750.0, 2100.0, 0.0)) >= 500.0 - 0.05);
+			TestTrue(
+				FString::Printf(TEXT("CliffBoulder_%d outside central cobble plaza"), BoulderIdx),
+				FVector::Dist2D(BoulderLoc, FVector::ZeroVector) >= 1200.0 - 0.05);
+		}
+
 		// Burn sites pair cleanly with the 3 burned cottages
 		if (Layout.BurnedCottages.Num() == 3 && Layout.BurnSites.Num() == 3)
 		{
@@ -220,7 +340,11 @@ void FSelesVillageLayoutSpec::Define()
 				TestTrue(TEXT("Gate blockers flank opposite sides of archway"), LocalLeft.X * LocalRight.X < 0.0);
 				TestTrue(TEXT("Left post inner face >= 160 cm from center"), FMath::Abs(LocalLeft.X) - LeftPost.BoxExtent.X >= 160.0 - 0.05);
 				TestTrue(TEXT("Right post inner face >= 160 cm from center"), FMath::Abs(LocalRight.X) - RightPost.BoxExtent.X >= 160.0 - 0.05);
-				TestNearlyEqual(TEXT("Gate post bottom rests on gate ground Z"), LeftCenter.Z - LeftPost.BoxExtent.Z, GatePos.Z, 0.05);
+				TestNearlyEqual(TEXT("Left gate post bottom rests on gate ground Z"), LeftCenter.Z - LeftPost.BoxExtent.Z, GatePos.Z, 0.05);
+				TestNearlyEqual(TEXT("Right gate post bottom rests on gate ground Z"), RightCenter.Z - RightPost.BoxExtent.Z, GatePos.Z, 0.05);
+				TestNearlyEqual(TEXT("Left post aligned to gate local Y=0"), LocalLeft.Y, 0.0, 0.05);
+				TestNearlyEqual(TEXT("Right post aligned to gate local Y=0"), LocalRight.Y, 0.0, 0.05);
+				TestNearlyEqual(TEXT("Gate posts symmetric along local X"), LocalLeft.X, -LocalRight.X, 0.05);
 				TestTrue(TEXT("Left post rotation matches gate rotation"), LeftPost.BoxTransform.GetRotation().Equals(GateXf.GetRotation(), 1e-4));
 				TestTrue(TEXT("Right post rotation matches gate rotation"), RightPost.BoxTransform.GetRotation().Equals(GateXf.GetRotation(), 1e-4));
 			}
@@ -230,6 +354,7 @@ void FSelesVillageLayoutSpec::Define()
 		TArray<FVector> BuildingCenters;
 		BuildingCenters.Add(Layout.ManorHouseTransform.GetLocation());
 		for (const FTransform& Xf : Layout.IntactCottages) { BuildingCenters.Add(Xf.GetLocation()); }
+		for (const FTransform& Xf : Layout.ShingledCottages) { BuildingCenters.Add(Xf.GetLocation()); }
 		for (const FTransform& Xf : Layout.BurnedCottages) { BuildingCenters.Add(Xf.GetLocation()); }
 		for (int32 i = 0; i < BuildingCenters.Num(); ++i)
 		{
@@ -242,9 +367,42 @@ void FSelesVillageLayoutSpec::Define()
 
 		// Determinism check
 		const FSelesVillagePlacement SecondLayout = FSelesVillageLayout::BuildSelesAftermath();
+		TestEqual(TEXT("Deterministic shingled cottage count"), Layout.ShingledCottages.Num(), SecondLayout.ShingledCottages.Num());
 		TestEqual(TEXT("Deterministic stone wall count"), Layout.StoneWalls.Num(), SecondLayout.StoneWalls.Num());
 		TestEqual(TEXT("Deterministic pine tree count"), Layout.PineTrees.Num(), SecondLayout.PineTrees.Num());
+		TestEqual(TEXT("Deterministic cliff boulder count"), Layout.CliffBoulders.Num(), SecondLayout.CliffBoulders.Num());
+		TestEqual(TEXT("Deterministic grass tuft count"), Layout.GrassTufts.Num(), SecondLayout.GrassTufts.Num());
+		TestEqual(TEXT("Deterministic fern bush count"), Layout.FernBushes.Num(), SecondLayout.FernBushes.Num());
+		TestEqual(TEXT("Deterministic charred debris count"), Layout.CharredDebris.Num(), SecondLayout.CharredDebris.Num());
+		TestEqual(TEXT("Deterministic trunk blocker count"), Layout.TreeTrunkBlockers.Num(), SecondLayout.TreeTrunkBlockers.Num());
 		TestTrue(TEXT("Deterministic manor transform"), Layout.ManorHouseTransform.Equals(SecondLayout.ManorHouseTransform, 1e-4));
+		TestTrue(TEXT("Deterministic SavePoint transform"), Layout.SavePointTransform.Equals(SecondLayout.SavePointTransform, 1e-4));
+		TestTrue(TEXT("Deterministic TreasureChest transform"), Layout.TreasureChestTransform.Equals(SecondLayout.TreasureChestTransform, 1e-4));
+		TestTrue(TEXT("Deterministic Stardust transform"), Layout.StardustTransform.Equals(SecondLayout.StardustTransform, 1e-4));
+
+		AddInfo(FString::Printf(
+			TEXT("Seles layout counts: Intact=%d Shingled=%d Burned=%d Gates=%d GatePosts=%d Pines=%d Autumn=%d Trunks=%d Boulders=%d Grass=%d Ferns=%d Debris=%d SplitRail=%d Palisade=%d StoneWalls=%d Gravestones=%d Training=%d Targets=%d Clutter=%d Lanterns=%d LanternLights=%d"),
+			Layout.IntactCottages.Num(),
+			Layout.ShingledCottages.Num(),
+			Layout.BurnedCottages.Num(),
+			Layout.TimberGates.Num(),
+			Layout.GatePostBlockers.Num(),
+			Layout.PineTrees.Num(),
+			Layout.AutumnTrees.Num(),
+			Layout.TreeTrunkBlockers.Num(),
+			Layout.CliffBoulders.Num(),
+			Layout.GrassTufts.Num(),
+			Layout.FernBushes.Num(),
+			Layout.CharredDebris.Num(),
+			Layout.SplitRailFences.Num(),
+			Layout.PalisadeFences.Num(),
+			Layout.StoneWalls.Num(),
+			Layout.Gravestones.Num(),
+			Layout.TrainingProps.Num(),
+			Layout.ArcheryTargets.Num(),
+			Layout.ClutterProps.Num(),
+			Layout.PorchLanterns.Num(),
+			Layout.LanternLightLocations.Num()));
 	});
 }
 

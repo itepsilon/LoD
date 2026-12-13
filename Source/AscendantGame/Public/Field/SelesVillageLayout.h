@@ -15,6 +15,13 @@ struct FSelesGatePostBoxSpec
 	FVector BoxExtent = FVector(50.0, 50.0, 220.0);
 };
 
+struct FSelesTrunkColliderSpec
+{
+	FVector Location = FVector::ZeroVector;
+	float Radius = 42.0f;
+	float HalfHeight = 220.0f;
+};
+
 struct FSelesVillagePlacement
 {
 	FTransform TerrainTransform = FTransform::Identity;
@@ -23,22 +30,36 @@ struct FSelesVillagePlacement
 	FTransform WellTransform = FTransform::Identity;
 	FTransform AncientTreeTransform = FTransform::Identity;
 	FTransform FootbridgeTransform = FTransform::Identity;
+	FTransform WeaponRackTransform = FTransform::Identity;
+	FTransform LogPileTransform = FTransform::Identity;
+	FTransform SavePointTransform = FTransform::Identity;
+	FTransform TreasureChestTransform = FTransform::Identity;
+	FTransform StardustTransform = FTransform::Identity;
 
 	TArray<FTransform> IntactCottages;
+	TArray<FTransform> ShingledCottages;
 	TArray<FTransform> BurnedCottages;
 	TArray<FTransform> TimberGates;
 	TArray<FSelesGatePostBoxSpec> GatePostBlockers;
+	TArray<FSelesTrunkColliderSpec> TreeTrunkBlockers;
 
 	TArray<FTransform> PineTrees;
 	TArray<FTransform> AutumnTrees;
+	TArray<FTransform> CliffBoulders;
+	TArray<FTransform> GrassTufts;
+	TArray<FTransform> FernBushes;
+	TArray<FTransform> CharredDebris;
 	TArray<FTransform> SplitRailFences;
 	TArray<FTransform> PalisadeFences;
 	TArray<FTransform> StoneWalls;
 	TArray<FTransform> Gravestones;
 	TArray<FTransform> TrainingProps;
+	TArray<FTransform> ArcheryTargets;
 	TArray<FTransform> ClutterProps;
+	TArray<FTransform> PorchLanterns;
 
 	TArray<FSelesBurnSiteSpec> BurnSites;
+	TArray<FVector> LanternLightLocations;
 };
 
 /**
