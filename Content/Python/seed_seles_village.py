@@ -897,7 +897,7 @@ def _seed_seles_vista_mountains_material(textures: dict[str, dict[str, unreal.Te
     mat_name = "M_Seles_VistaMountains"
     full_path = f"{SELES_DEST_MAT}/{mat_name}"
     h = hashlib.sha256()
-    h.update(f"{MAT_RECIPE_VERSION}:vista_mountains_v1".encode("utf-8"))
+    h.update(f"{MAT_RECIPE_VERSION}:vista_mountains_v3".encode("utf-8"))
     h.update(_texture_set_digest("T_Seles_CliffRock").encode("utf-8"))
     digest = h.hexdigest()
 
@@ -910,17 +910,60 @@ def _seed_seles_vista_mountains_material(textures: dict[str, dict[str, unreal.Te
     vnormal = mel.create_material_expression(mat, unreal.MaterialExpressionVertexNormalWS.static_class(), -1780, 120)
     vcol = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor.static_class(), -1180, -480)
 
-    cliff_bc, cliff_nrm, _ = _sample_dual_axis_rock(mel, mat, textures["T_Seles_CliffRock"], wp, vnormal, 0.00045, "VistaCliff", 0, False)
+    cliff_bc, cliff_nrm, _ = _sample_dual_axis_rock(mel, mat, textures["T_Seles_CliffRock"], wp, vnormal, 0.0012, "VistaCliff", 0, False)
     rock_lum = _mask(mel, mat, cliff_bc, "", False, True, False, False, -620, -40)
-    detail_01 = _clamp01(mel, mat, _bin_op(mel, mat, unreal.MaterialExpressionMultiply, rock_lum, "", 2.0, "", -460, -40), "", -300, -40)
+    rock_detail = _clamp01(
+        mel,
+        mat,
+        _bin_op(
+            mel,
+            mat,
+            unreal.MaterialExpressionMultiply,
+            _bin_op(mel, mat, unreal.MaterialExpressionSubtract, rock_lum, "", 0.06, "", -480, -40),
+            "",
+            1.0 / 0.22,
+            "",
+            -340,
+            -40,
+        ),
+        "",
+        -200,
+        -40,
+    )
+    # Multi-scale ALU breakup adds crisp distant forest/ridge relief on large vista faces
+    vista_noise = mel.create_material_expression(mat, unreal.MaterialExpressionNoise.static_class(), -620, 140)
+    vista_noise.set_editor_property("noise_function", unreal.NoiseFunction.NOISEFUNCTION_VALUE_ALU)
+    vista_noise.set_editor_property("scale", 0.0016)
+    vista_noise.set_editor_property("levels", 3)
+    vista_noise.set_editor_property("turbulence", False)
+    _connect(mel, wp, "", vista_noise, "World Position")
+    vista_noise_01 = _clamp01(
+        mel,
+        mat,
+        _bin_op(
+            mel,
+            mat,
+            unreal.MaterialExpressionAdd,
+            _bin_op(mel, mat, unreal.MaterialExpressionMultiply, vista_noise, "", 0.5, "", -460, 140),
+            "",
+            0.5,
+            "",
+            -320,
+            140,
+        ),
+        "",
+        -200,
+        140,
+    )
+    detail_01 = _lerp(mel, mat, rock_detail, "", vista_noise_01, "", _const(mel, mat, 0.35, -200, 50), "", -60, 20)
 
     forest_tint = _bin_op(
         mel,
         mat,
         unreal.MaterialExpressionMultiply,
-        _const3(mel, mat, (0.14, 0.24, 0.13), -440, -680),
+        _const3(mel, mat, (0.035, 0.088, 0.030), -440, -680),
         "",
-        _lerp(mel, mat, 0.84, "", 1.16, "", detail_01, "", -120, -620),
+        _lerp(mel, mat, 0.78, "", 1.24, "", detail_01, "", -120, -620),
         "",
         80,
         -660,
@@ -929,9 +972,9 @@ def _seed_seles_vista_mountains_material(textures: dict[str, dict[str, unreal.Te
         mel,
         mat,
         unreal.MaterialExpressionMultiply,
-        _const3(mel, mat, (0.42, 0.40, 0.36), -440, -480),
+        _const3(mel, mat, (0.14, 0.13, 0.115), -440, -480),
         "",
-        _lerp(mel, mat, 0.78, "", 1.24, "", detail_01, "", -120, -420),
+        _lerp(mel, mat, 0.72, "", 1.32, "", detail_01, "", -120, -420),
         "",
         80,
         -460,
@@ -940,9 +983,9 @@ def _seed_seles_vista_mountains_material(textures: dict[str, dict[str, unreal.Te
         mel,
         mat,
         unreal.MaterialExpressionMultiply,
-        _const3(mel, mat, (0.84, 0.87, 0.90), -440, -280),
+        _const3(mel, mat, (0.58, 0.64, 0.70), -440, -280),
         "",
-        _lerp(mel, mat, 0.95, "", 1.04, "", detail_01, "", -120, -220),
+        _lerp(mel, mat, 0.90, "", 1.08, "", detail_01, "", -120, -220),
         "",
         80,
         -260,
@@ -1001,7 +1044,7 @@ def _seed_seles_waterfall_material(vfx_noise: unreal.Texture2D) -> unreal.Materi
     """Translucent mountain cascade shader: downward-panning whitewater streaks (V=1 crest -> V=0 plunge apron) & DepthFade(60)."""
     mat_name = "M_Seles_Waterfall"
     full_path = f"{SELES_DEST_MAT}/{mat_name}"
-    digest = hashlib.sha256(f"{MAT_RECIPE_VERSION}:waterfall_v1".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(f"{MAT_RECIPE_VERSION}:waterfall_v2".encode("utf-8")).hexdigest()
 
     cached = _load_cached_asset(full_path, mat_name, digest, unreal.Material)
     if cached is not None:
@@ -1109,7 +1152,7 @@ def _seed_seles_waterfall_material(vfx_noise: unreal.Texture2D) -> unreal.Materi
     u_env = _clamp01(mel, mat, _bin_op(mel, mat, unreal.MaterialExpressionMultiply, _sine(mel, mat, uv_u, "", 2.0, -880, 60), "", 1.4, "", -700, 60), "", -520, 60)
     edge_env = _bin_op(mel, mat, unreal.MaterialExpressionMultiply, v_env, "", u_env, "", -340, 120)
     df = _depth_fade(mel, mat, 60.0, -340, 220)
-    core_op = _lerp(mel, mat, 0.48, "", 0.92, "", foam_mask, "", 620, 260)
+    core_op = _lerp(mel, mat, 0.56, "", 0.94, "", foam_mask, "", 620, 260)
     final_op = _clamp01(
         mel,
         mat,
@@ -1139,7 +1182,7 @@ def _seed_seles_water_material(vfx_noise: unreal.Texture2D) -> unreal.Material:
     """Translucent refractive sunlit mountain creek water with dual-octave counter-scrolling ripples & DepthFade(36) foam."""
     mat_name = "M_Seles_Water"
     full_path = f"{SELES_DEST_MAT}/{mat_name}"
-    digest = hashlib.sha256(f"{MAT_RECIPE_VERSION}:water_v3".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(f"{MAT_RECIPE_VERSION}:water_v4".encode("utf-8")).hexdigest()
 
     cached = _load_cached_asset(full_path, mat_name, digest, unreal.Material)
     if cached is not None:
@@ -1154,11 +1197,13 @@ def _seed_seles_water_material(vfx_noise: unreal.Texture2D) -> unreal.Material:
     uv_ripple2 = _bin_op(mel, mat, unreal.MaterialExpressionMultiply, uv_ripple1, "", 1.85, "", -1000, 440)
     uv_foam = _bin_op(mel, mat, unreal.MaterialExpressionMultiply, uv_ripple1, "", 0.55, "", -1000, -140)
 
-    pan1 = _panner(mel, mat, uv_ripple1, 0.14, 0.05, -820, 260)
-    pan2 = _panner(mel, mat, uv_ripple2, -0.09, 0.11, -820, 440)
+    pan1 = _panner(mel, mat, uv_ripple1, 0.08, 0.03, -820, 260)
+    pan2 = _panner(mel, mat, uv_ripple2, -0.06, 0.09, -820, 440)
     pan_foam = _panner(mel, mat, uv_foam, 0.06, -0.04, -820, -140)
 
     foam_tex = _tex_sample(mel, mat, vfx_noise, unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, pan_foam, -640, -140)
+    rip1_tex = _tex_sample(mel, mat, vfx_noise, unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, pan1, -640, 260)
+    rip2_tex = _tex_sample(mel, mat, vfx_noise, unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, pan2, -640, 440)
 
     # Shoreline foam (DepthFade 36 cm) & shallow-to-deep color absorption (DepthFade 120 cm)
     df_shore = _depth_fade(mel, mat, 36.0, -760, -340)
@@ -1177,8 +1222,8 @@ def _seed_seles_water_material(vfx_noise: unreal.Texture2D) -> unreal.Material:
     foam_mask = _clamp01(mel, mat, _bin_op(mel, mat, unreal.MaterialExpressionMultiply, shore_inv, "", foam_mod, "", -200, -300), "", -40, -300)
 
     df_depth = _depth_fade(mel, mat, 120.0, -760, -520)
-    shallow_col = _vec_param(mel, mat, "ShallowTint", (0.24, 0.56, 0.52), -520, -640)
-    deep_col = _vec_param(mel, mat, "DeepTint", (0.06, 0.26, 0.34), -520, -480)
+    shallow_col = _vec_param(mel, mat, "ShallowTint", (0.16, 0.48, 0.46), -520, -640)
+    deep_col = _vec_param(mel, mat, "DeepTint", (0.04, 0.20, 0.28), -520, -480)
     water_col = _lerp(mel, mat, shallow_col, "RGB", deep_col, "RGB", df_depth, "", -220, -520)
     foam_col = _const3(mel, mat, (0.90, 0.93, 0.90), -220, -380)
     final_col = _lerp(mel, mat, water_col, "", foam_col, "", foam_mask, "", 60, -420)
@@ -1198,14 +1243,14 @@ def _seed_seles_water_material(vfx_noise: unreal.Texture2D) -> unreal.Material:
     final_op = _clamp01(mel, mat, _bin_op(mel, mat, unreal.MaterialExpressionAdd, base_op, "", foam_op, "", -20, 160), "", 140, 160)
     _connect_prop(mel, final_op, "", unreal.MaterialProperty.MP_OPACITY)
 
-    # Dual-octave counter-scrolling ripple normals
-    def _ripple_axis(pan_node: unreal.MaterialExpression, use_r: bool, period: float, amp: float, y_off: int) -> unreal.MaterialExpression:
-        comp = _mask(mel, mat, pan_node, "", use_r, not use_r, False, False, -620, y_off)
-        s = _sine(mel, mat, comp, "", period, -460, y_off)
-        return _bin_op(mel, mat, unreal.MaterialExpressionMultiply, s, "", amp, "", -300, y_off)
+    # Organic dual-octave counter-scrolled FBM ripple normals (avoids periodic parallel stripes)
+    def _noise_axis(tex1: unreal.MaterialExpression, ch1: str, amp1: float, tex2: unreal.MaterialExpression, ch2: str, amp2: float, y_off: int) -> unreal.MaterialExpression:
+        d1 = _bin_op(mel, mat, unreal.MaterialExpressionMultiply, _bin_op(mel, mat, unreal.MaterialExpressionSubtract, tex1, ch1, 0.5, "", -460, y_off), "", amp1, "", -300, y_off)
+        d2 = _bin_op(mel, mat, unreal.MaterialExpressionMultiply, _bin_op(mel, mat, unreal.MaterialExpressionSubtract, tex2, ch2, 0.5, "", -460, y_off + 90), "", amp2, "", -300, y_off + 90)
+        return _bin_op(mel, mat, unreal.MaterialExpressionAdd, d1, "", d2, "", -140, y_off + 40)
 
-    u_sum = _bin_op(mel, mat, unreal.MaterialExpressionAdd, _ripple_axis(pan1, True, 1.0, 0.055, 260), "", _ripple_axis(pan2, True, 0.72, 0.032, 340), "", -120, 290)
-    v_sum = _bin_op(mel, mat, unreal.MaterialExpressionAdd, _ripple_axis(pan1, False, 0.65, 0.04, 420), "", _ripple_axis(pan2, False, 0.51, 0.026, 500), "", -120, 450)
+    u_sum = _noise_axis(rip1_tex, "G", 0.24, rip2_tex, "B", 0.18, 260)
+    v_sum = _noise_axis(rip1_tex, "R", 0.24, rip2_tex, "G", 0.18, 440)
     ripple_xy = _append(mel, mat, u_sum, "", v_sum, "", 40, 360)
     ripple_nrm = _append(mel, mat, ripple_xy, "", _const(mel, mat, 1.0, 40, 480), "", 200, 380)
     _connect_prop(mel, ripple_nrm, "", unreal.MaterialProperty.MP_NORMAL)
@@ -1219,7 +1264,7 @@ def _seed_seles_smoke_plume_material(vfx_noise: unreal.Texture2D) -> unreal.Mate
     """Translucent 3D rising daylight smoke ribbons with dual upward-scrolling FBM noise, DepthFade(120), & wind billow."""
     mat_name = "M_Seles_SmokePlume"
     full_path = f"{SELES_DEST_MAT}/{mat_name}"
-    digest = hashlib.sha256(f"{MAT_RECIPE_VERSION}:smoke_v3".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(f"{MAT_RECIPE_VERSION}:smoke_v4".encode("utf-8")).hexdigest()
 
     cached = _load_cached_asset(full_path, mat_name, digest, unreal.Material)
     if cached is not None:
@@ -1254,6 +1299,12 @@ def _seed_seles_smoke_plume_material(vfx_noise: unreal.Texture2D) -> unreal.Mate
 
     v_env = _clamp01(mel, mat, _sine(mel, mat, uv_v, "", 2.0, -960, 120), "", -760, 120)
     df = _depth_fade(mel, mat, 120.0, -760, 260)
+    vn_ws = mel.create_material_expression(mat, unreal.MaterialExpressionVertexNormalWS.static_class(), -760, 360)
+    cam_ws = mel.create_material_expression(mat, unreal.MaterialExpressionCameraVectorWS.static_class(), -760, 460)
+    ndotv = _bin_op(mel, mat, unreal.MaterialExpressionDotProduct, vn_ws, "", cam_ws, "", -560, 400)
+    abs_ndotv = mel.create_material_expression(mat, unreal.MaterialExpressionAbs.static_class(), -400, 400)
+    _connect(mel, ndotv, "", abs_ndotv, "")
+    edge_soft = _power(mel, mat, _clamp01(mel, mat, abs_ndotv, "", -240, 400), "", 1.5, -80, 400)
     opacity = _clamp01(
         mel,
         mat,
@@ -1263,7 +1314,17 @@ def _seed_seles_smoke_plume_material(vfx_noise: unreal.Texture2D) -> unreal.Mate
             unreal.MaterialExpressionMultiply,
             _bin_op(mel, mat, unreal.MaterialExpressionMultiply, noise, "", v_env, "", -60, -40),
             "",
-            _bin_op(mel, mat, unreal.MaterialExpressionMultiply, df, "", 0.78, "", -240, 240),
+            _bin_op(
+                mel,
+                mat,
+                unreal.MaterialExpressionMultiply,
+                _bin_op(mel, mat, unreal.MaterialExpressionMultiply, df, "", 0.68, "", -240, 240),
+                "",
+                edge_soft,
+                "",
+                -40,
+                280,
+            ),
             "",
             120,
             60,

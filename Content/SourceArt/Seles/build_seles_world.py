@@ -984,12 +984,20 @@ def build_terrain(materials: list[bpy.types.Material], col: bpy.types.Collection
     for v in stair_verts:
         v[splat_layer] = (0.0, 1.0, 0.0, 0.0)
 
-    # World-space UV mapping (6 m per tile) so Blender previews tile cleanly
+    # World-space box-projected UV mapping (6 m per tile) so stairs/curbs never collapse to zero UV area
     uv_layer = bm.loops.layers.uv.verify()
     for f in bm.faces:
+        n = f.normal
+        use_yz = abs(n.x) >= 0.55 and abs(n.z) < 0.55
+        use_xz = abs(n.y) >= 0.55 and abs(n.z) < 0.55
         for loop in f.loops:
             co = loop.vert.co
-            loop[uv_layer].uv = (co.x / 6.0, -co.y / 6.0)
+            if use_yz:
+                loop[uv_layer].uv = (co.y / 6.0, co.z / 6.0)
+            elif use_xz:
+                loop[uv_layer].uv = (co.x / 6.0, co.z / 6.0)
+            else:
+                loop[uv_layer].uv = (co.x / 6.0, -co.y / 6.0)
 
     mean_grass = grass_sum / max(1, v_count)
     log(
@@ -1006,14 +1014,15 @@ def build_terrain(materials: list[bpy.types.Material], col: bpy.types.Collection
 
 
 def _sample_vista_ring_height_m(x_ue: float, y_ue: float) -> float:
-    """Closed-form alpine vista elevation (meters) seamlessly tucked under SM_Seles_Terrain inside +-64 m."""
+    """Closed-form alpine vista elevation (meters) seamlessly tucked under SM_Seles_Terrain inside +-62 m and sealed at +-66 m."""
     r = math.hypot(x_ue, y_ue)
     ang = math.atan2(y_ue, x_ue)
-    z_rim = sample_terrain_height_m(x_ue, y_ue) - 1.2
+    seam_drop = _lerp(1.2, -0.08, _smoothstep(61.5, 66.0, max(abs(x_ue), abs(y_ue))))
+    z_rim = sample_terrain_height_m(x_ue, y_ue) - seam_drop
 
-    # Keep inner overlap tucked cleanly beneath SM_Seles_Terrain (box [-66, +66]) before rising outside
+    # Keep inner overlap tucked cleanly beneath SM_Seles_Terrain before rising outside +-64 m
     d_box = max(0.0, _box_sdf_2d(x_ue, y_ue, 0.0, 0.0, 64.0, 64.0))
-    w_outer = _smoothstep(1.5, 24.0, d_box) * _smoothstep(62.0, 90.0, r)
+    w_outer = _smoothstep(0.0, 26.0, d_box) * _smoothstep(64.0, 100.0, r)
     if w_outer <= 1e-5:
         return z_rim
 
@@ -1021,18 +1030,25 @@ def _sample_vista_ring_height_m(x_ue: float, y_ue: float) -> float:
     se_align = 0.5 + 0.5 * math.cos(ang - math.radians(135.0))
     dir_amp = 1.0 - 0.42 * se_align
 
-    ridge1 = math.exp(-((r - 115.0) / 30.0) ** 2)
-    ridge2 = math.exp(-((r - 210.0) / 46.0) ** 2)
+    ridge1 = math.exp(-((r - 122.0) / 34.0) ** 2)
+    ridge2 = math.exp(-((r - 215.0) / 48.0) ** 2)
     ridge3 = math.exp(-((r - 315.0) / 54.0) ** 2)
 
     harm1 = 0.55 + 0.25 * math.sin(5.0 * ang + 0.4) + 0.14 * math.cos(11.0 * ang - 1.1) + 0.08 * math.sin(19.0 * ang + 0.7)
     harm2 = 0.58 + 0.24 * math.cos(7.0 * ang - 0.8) + 0.13 * math.sin(13.0 * ang + 1.5) + 0.08 * math.cos(23.0 * ang - 0.3)
     harm3 = 0.60 + 0.22 * math.sin(6.0 * ang + 1.9) + 0.14 * math.cos(15.0 * ang - 0.5) + 0.08 * math.sin(27.0 * ang + 1.2)
 
-    base_elev = 14.0 + 22.0 * _smoothstep(78.0, 340.0, r)
+    base_elev = 14.0 + 22.0 * _smoothstep(82.0, 340.0, r)
     detail = 3.5 * math.sin(0.045 * x_ue + 0.032 * y_ue) * math.cos(0.038 * x_ue - 0.051 * y_ue)
     z_alpine = (base_elev + 32.0 * ridge1 * harm1 + 60.0 * ridge2 * harm2 + 84.0 * ridge3 * harm3 + detail) * dir_amp
     z_alpine = _clamp(z_alpine, 10.0, 118.0)
+
+    # Keep North Forest Exit valley open past North Gate (+X, Y ~ +4.5 m) into distant alpine peaks
+    north_valley_w = (1.0 - _smoothstep(6.0, 26.0, abs(y_ue - 4.5))) * _smoothstep(58.0, 76.0, x_ue) * (1.0 - _smoothstep(140.0, 235.0, r))
+    if north_valley_w > 1e-4:
+        valley_floor = max(z_rim, 1.8 + 20.0 * _smoothstep(66.0, 210.0, r))
+        z_alpine = _lerp(z_alpine, valley_floor, north_valley_w)
+
     return _lerp(z_rim, z_alpine, w_outer)
 
 
@@ -1040,8 +1056,8 @@ def build_vista_ring(materials: list[bpy.types.Material], col: bpy.types.Collect
     """720 m outer alpine horizon ring (r=60..360 m) with COLOR_0 VistaWeights (R=Forest, G=Granite, B=Snow)."""
     bm = bmesh.new()
     vista_layer = bm.verts.layers.float_color.new("VistaWeights")
-    n_ang = 128
-    n_rad = 32
+    n_ang = 160
+    n_rad = 44
     r_in = 60.0
     r_out = 360.0
 
@@ -1052,7 +1068,7 @@ def build_vista_ring(materials: list[bpy.types.Material], col: bpy.types.Collect
 
     for j in range(n_rad + 1):
         t_r = j / n_rad
-        rad = _lerp(r_in, r_out, 0.65 * t_r + 0.35 * t_r * t_r)
+        rad = _lerp(r_in, r_out, t_r ** 1.7)
         ring: list[bmesh.types.BMVert] = []
         for i in range(n_ang):
             ang = 2.0 * math.pi * i / n_ang
@@ -1067,7 +1083,7 @@ def build_vista_ring(materials: list[bpy.types.Material], col: bpy.types.Collect
             slope = math.hypot(gx, gy)
 
             snow_mod = 0.78 + 0.22 * math.cos(5.0 * ang + 0.8)
-            b_raw = _clamp(_smoothstep(68.0, 98.0, z_ue) * snow_mod * (1.0 - 0.45 * _smoothstep(0.65, 1.15, slope)), 0.0, 1.0)
+            b_raw = _clamp(_smoothstep(74.0, 102.0, z_ue) * snow_mod * (1.0 - 0.48 * _smoothstep(0.62, 1.12, slope)), 0.0, 1.0)
             g_raw = _clamp(
                 max(
                     _smoothstep(35.0, 58.0, z_ue) * (1.0 - _smoothstep(88.0, 106.0, z_ue)),

@@ -360,8 +360,10 @@ ASelesVillageStage::ASelesVillageStage()
 	};
 
 	TerrainComp = InitMeshComp(TEXT("TerrainComp"), true);
+	TerrainComp->bAffectDistanceFieldLighting = false;
 	VistaRingComp = InitMeshComp(TEXT("VistaRingComp"), false);
 	VistaRingComp->SetCastShadow(false);
+	VistaRingComp->bAffectDistanceFieldLighting = false;
 	WaterComp = InitMeshComp(TEXT("WaterComp"), false);
 	WaterfallComp = InitMeshComp(TEXT("WaterfallComp"), false);
 	WaterfallComp->SetCastShadow(false);
@@ -385,8 +387,11 @@ ASelesVillageStage::ASelesVillageStage()
 	BurnedCottagesHISM = InitHISM(TEXT("BurnedCottagesHISM"), true);
 	TimberGatesHISM = InitHISM(TEXT("TimberGatesHISM"), false);
 	PineTreesHISM = InitHISM(TEXT("PineTreesHISM"), false);
+	PineTreesHISM->bAffectDistanceFieldLighting = false;
 	SpruceTreesHISM = InitHISM(TEXT("SpruceTreesHISM"), false);
+	SpruceTreesHISM->bAffectDistanceFieldLighting = false;
 	AutumnTreesHISM = InitHISM(TEXT("AutumnTreesHISM"), false);
+	AutumnTreesHISM->bAffectDistanceFieldLighting = false;
 	CliffBouldersHISM = InitHISM(TEXT("CliffBouldersHISM"), true);
 	GrassTuftsHISM = InitHISM(TEXT("GrassTuftsHISM"), false);
 	GrassTuftsHISM->SetCullDistances(4500, 6200);
@@ -483,8 +488,8 @@ ASelesVillageStage::ASelesVillageStage()
 	SunLight->SetupAttachment(SceneRoot);
 	SunLight->SetMobility(EComponentMobility::Movable);
 	SunLight->SetRelativeRotation(FRotator(-35.0, -44.0, 0.0));
-	SunLight->SetIntensity(13.5f);
-	SunLight->SetLightColor(FLinearColor(1.0f, 0.90f, 0.76f));
+	SunLight->SetIntensity(12.8f);
+	SunLight->SetLightColor(FLinearColor(1.0f, 0.89f, 0.73f));
 	SunLight->SetIndirectLightingIntensity(1.6f);
 	SunLight->SetAtmosphereSunLight(true);
 	SunLight->SetEnableLightShaftOcclusion(true);
@@ -532,7 +537,7 @@ ASelesVillageStage::ASelesVillageStage()
 	PostProcess->Settings.bOverride_AutoExposureMaxBrightness = true;
 	PostProcess->Settings.AutoExposureMaxBrightness = 2.5f;
 	PostProcess->Settings.bOverride_AutoExposureBias = true;
-	PostProcess->Settings.AutoExposureBias = 0.90f;
+	PostProcess->Settings.AutoExposureBias = 0.55f;
 	PostProcess->Settings.bOverride_FilmSlope = true;
 	PostProcess->Settings.FilmSlope = 0.84f;
 	PostProcess->Settings.bOverride_FilmToe = true;
@@ -540,7 +545,7 @@ ASelesVillageStage::ASelesVillageStage()
 	PostProcess->Settings.bOverride_ColorGain = true;
 	PostProcess->Settings.ColorGain = FVector4(1.04, 1.02, 0.98, 1.0);
 	PostProcess->Settings.bOverride_ColorGamma = true;
-	PostProcess->Settings.ColorGamma = FVector4(1.06, 1.06, 1.05, 1.0);
+	PostProcess->Settings.ColorGamma = FVector4(1.03, 1.03, 1.02, 1.0);
 	PostProcess->Settings.bOverride_VignetteIntensity = true;
 	PostProcess->Settings.VignetteIntensity = 0.08f;
 	PostProcess->Settings.bOverride_BloomIntensity = true;

@@ -135,6 +135,9 @@ void FSelesVillageLayoutSpec::Define()
 		TestEqual(TEXT("3 lantern light locations placed"), Layout.LanternLightLocations.Num(), 3);
 		TestTrue(TEXT("VistaRingTransform finite"), !Layout.VistaRingTransform.ContainsNaN());
 		TestTrue(TEXT("WaterfallTransform finite and north of creek"), !Layout.WaterfallTransform.ContainsNaN() && Layout.WaterfallTransform.GetLocation().X > 2500.0);
+		TestTrue(
+			TEXT("WaterfallTransform plunge apron aligns with -42 cm water surface"),
+			Layout.WaterfallTransform.GetLocation().Z >= -55.0 && Layout.WaterfallTransform.GetLocation().Z <= -30.0);
 		TestTrue(TEXT("Split-rail fences placed"), Layout.SplitRailFences.Num() >= 18);
 		TestTrue(TEXT("Palisade fences placed"), Layout.PalisadeFences.Num() >= 18);
 		TestTrue(TEXT("Stone graveyard walls placed"), Layout.StoneWalls.Num() >= 16);
@@ -690,9 +693,14 @@ void FSelesVillageStageSpec::Define()
 		VerifyHeroStaticMesh(TEXT("VistaRingComp"), Stage->GetVistaRingComp());
 		VerifyHeroStaticMesh(TEXT("WaterComp"), Stage->GetWaterComp());
 		VerifyHeroStaticMesh(TEXT("WaterfallComp"), Stage->GetWaterfallComp());
+		if (const UStaticMeshComponent* Terrain = Stage->GetTerrainComp())
+		{
+			TestFalse(TEXT("TerrainComp disables distance field lighting to avoid single-sided DFAO blotches"), static_cast<bool>(Terrain->bAffectDistanceFieldLighting));
+		}
 		if (const UStaticMeshComponent* VistaRing = Stage->GetVistaRingComp())
 		{
 			TestFalse(TEXT("VistaRingComp does not cast shadows"), static_cast<bool>(VistaRing->CastShadow));
+			TestFalse(TEXT("VistaRingComp disables distance field lighting"), static_cast<bool>(VistaRing->bAffectDistanceFieldLighting));
 		}
 		if (const UStaticMeshComponent* Waterfall = Stage->GetWaterfallComp())
 		{
@@ -809,6 +817,9 @@ void FSelesVillageStageSpec::Define()
 		VerifyDressingCullAndDFL(TEXT("WildflowerBushesHISM"), Stage->GetWildflowerBushesHISM(), 5500, 7500);
 		VerifyDressingCullAndDFL(TEXT("CreekReedsHISM"), Stage->GetCreekReedsHISM(), 5500, 7500);
 		VerifyDressingCullAndDFL(TEXT("FallenLeavesHISM"), Stage->GetFallenLeavesHISM(), 4500, 6200);
+		TestFalse(TEXT("PineTreesHISM disables distance field lighting"), Stage->GetPineTreesHISM() && static_cast<bool>(Stage->GetPineTreesHISM()->bAffectDistanceFieldLighting));
+		TestFalse(TEXT("SpruceTreesHISM disables distance field lighting"), Stage->GetSpruceTreesHISM() && static_cast<bool>(Stage->GetSpruceTreesHISM()->bAffectDistanceFieldLighting));
+		TestFalse(TEXT("AutumnTreesHISM disables distance field lighting"), Stage->GetAutumnTreesHISM() && static_cast<bool>(Stage->GetAutumnTreesHISM()->bAffectDistanceFieldLighting));
 
 		if (const UVolumetricCloudComponent* Cloud = Stage->GetVolumetricCloud(); TestNotNull(TEXT("VolumetricCloud present"), Cloud))
 		{
@@ -821,8 +832,8 @@ void FSelesVillageStageSpec::Define()
 		{
 			TestNearlyEqual(TEXT("Afternoon SunLight pitch -35.0"), Sun->GetRelativeRotation().Pitch, -35.0, 0.1);
 			TestNearlyEqual(TEXT("Afternoon SunLight yaw -44.0"), Sun->GetRelativeRotation().Yaw, -44.0, 0.1);
-			TestNearlyEqual(TEXT("Afternoon SunLight intensity 13.5"), Sun->Intensity, 13.5f, 0.05f);
-			TestTrue(TEXT("Afternoon SunLight color warm golden sunlight"), Sun->GetLightColor().Equals(FLinearColor(1.0f, 0.90f, 0.76f), 0.02f));
+			TestNearlyEqual(TEXT("Afternoon SunLight intensity 12.8"), Sun->Intensity, 12.8f, 0.05f);
+			TestTrue(TEXT("Afternoon SunLight color warm golden sunlight"), Sun->GetLightColor().Equals(FLinearColor(1.0f, 0.89f, 0.73f), 0.02f));
 			TestNearlyEqual(TEXT("Afternoon SunLight indirect lighting intensity 1.6"), Sun->IndirectLightingIntensity, 1.6f, 0.02f);
 			TestTrue(TEXT("Afternoon SunLight light shaft occlusion enabled"), static_cast<bool>(Sun->bEnableLightShaftOcclusion));
 			TestTrue(TEXT("Afternoon SunLight light shaft bloom enabled"), static_cast<bool>(Sun->bEnableLightShaftBloom));
@@ -859,7 +870,7 @@ void FSelesVillageStageSpec::Define()
 			TestTrue(TEXT("PostProcess overrides AutoExposureMaxBrightness"), static_cast<bool>(PP->Settings.bOverride_AutoExposureMaxBrightness));
 			TestNearlyEqual(TEXT("PostProcess AutoExposureMaxBrightness 2.5"), PP->Settings.AutoExposureMaxBrightness, 2.5f, 0.01f);
 			TestTrue(TEXT("PostProcess overrides AutoExposureBias"), static_cast<bool>(PP->Settings.bOverride_AutoExposureBias));
-			TestNearlyEqual(TEXT("PostProcess AutoExposureBias 0.90"), PP->Settings.AutoExposureBias, 0.90f, 0.01f);
+			TestNearlyEqual(TEXT("PostProcess AutoExposureBias 0.55"), PP->Settings.AutoExposureBias, 0.55f, 0.01f);
 			TestTrue(TEXT("PostProcess overrides FilmSlope"), static_cast<bool>(PP->Settings.bOverride_FilmSlope));
 			TestNearlyEqual(TEXT("PostProcess FilmSlope 0.84"), PP->Settings.FilmSlope, 0.84f, 0.01f);
 			TestTrue(TEXT("PostProcess overrides FilmToe"), static_cast<bool>(PP->Settings.bOverride_FilmToe));
@@ -867,7 +878,7 @@ void FSelesVillageStageSpec::Define()
 			TestTrue(TEXT("PostProcess overrides ColorGain"), static_cast<bool>(PP->Settings.bOverride_ColorGain));
 			TestTrue(TEXT("PostProcess ColorGain sunlit highlight"), PP->Settings.ColorGain.Equals(FVector4(1.04, 1.02, 0.98, 1.0), 0.01));
 			TestTrue(TEXT("PostProcess overrides ColorGamma"), static_cast<bool>(PP->Settings.bOverride_ColorGamma));
-			TestTrue(TEXT("PostProcess ColorGamma bright shadow lift"), PP->Settings.ColorGamma.Equals(FVector4(1.06, 1.06, 1.05, 1.0), 0.01));
+			TestTrue(TEXT("PostProcess ColorGamma bright shadow lift"), PP->Settings.ColorGamma.Equals(FVector4(1.03, 1.03, 1.02, 1.0), 0.01));
 			TestTrue(TEXT("PostProcess overrides VignetteIntensity"), static_cast<bool>(PP->Settings.bOverride_VignetteIntensity));
 			TestNearlyEqual(TEXT("PostProcess VignetteIntensity 0.08"), PP->Settings.VignetteIntensity, 0.08f, 0.01f);
 			TestTrue(TEXT("PostProcess overrides BloomIntensity"), static_cast<bool>(PP->Settings.bOverride_BloomIntensity));
