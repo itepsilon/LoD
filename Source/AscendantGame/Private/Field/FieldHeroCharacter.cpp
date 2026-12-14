@@ -486,6 +486,7 @@ UAnimSequence* AFieldHeroCharacter::ResolveStationaryFieldSequence(float InSafeD
 	return LoadedAnimSet->ResolveFieldIdleClip();
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
 void AFieldHeroCharacter::SetAnimSetForTesting(UCombatantAnimSet* InAnimSet)
 {
 	LoadedAnimSet = InAnimSet;
@@ -517,6 +518,7 @@ void AFieldHeroCharacter::SetAnimSetForTesting(UCombatantAnimSet* InAnimSet)
 			AnimBlendAlpha);
 	}
 }
+#endif
 
 void AFieldHeroCharacter::UpdateSkeletalLocomotion(float DeltaSeconds)
 {

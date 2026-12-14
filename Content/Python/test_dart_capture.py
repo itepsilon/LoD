@@ -5,7 +5,9 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
@@ -163,6 +165,42 @@ class TestDartCaptureSpecs(unittest.TestCase):
             )
             self.assertEqual(proc_ok.returncode, 0, proc_ok.stderr)
             self.assertIn("VALIDATE OK", proc_ok.stdout)
+
+    def test_query_ground_z_uses_non_deprecated_ecc_visibility(self) -> None:
+        recorded_channels: list[object] = []
+
+        class _HitResult:
+            def __init__(self, hit_ok: bool, z: float) -> None:
+                self._hit_ok = hit_ok
+                self._z = z
+
+            def to_tuple(self) -> tuple[object, ...]:
+                return (self._hit_ok, False, 0.0, 0.0, types.SimpleNamespace(z=self._z))
+
+        class _FakeTraceTypeQuery:
+            ECC_VISIBILITY = "ECC_VISIBILITY_TOKEN"
+
+        class _FakeSystemLibrary:
+            @staticmethod
+            def line_trace_single(world, start, end, trace_channel, *args):
+                recorded_channels.append(trace_channel)
+                if getattr(world, "should_hit", True):
+                    return _HitResult(True, 1.5)
+                return _HitResult(False, 0.0)
+
+        fake_unreal = types.SimpleNamespace(
+            Vector=lambda x, y, z: (x, y, z),
+            TraceTypeQuery=_FakeTraceTypeQuery,
+            DrawDebugTrace=types.SimpleNamespace(NONE="NONE"),
+            SystemLibrary=_FakeSystemLibrary,
+        )
+        with mock.patch.object(cds, "unreal", fake_unreal):
+            z_hit = cds._query_ground_z(types.SimpleNamespace(should_hit=True), -350.0, 420.0, fallback_z=99.0)
+            z_miss = cds._query_ground_z(types.SimpleNamespace(should_hit=False), -350.0, 420.0, fallback_z=99.0)
+
+        self.assertEqual(recorded_channels, ["ECC_VISIBILITY_TOKEN", "ECC_VISIBILITY_TOKEN"])
+        self.assertAlmostEqual(z_hit, 1.5)
+        self.assertAlmostEqual(z_miss, 99.0)
 
 
 if __name__ == "__main__":

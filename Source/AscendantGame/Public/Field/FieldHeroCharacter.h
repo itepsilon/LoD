@@ -52,7 +52,9 @@ public:
 
 	UAnimSequence* GetActiveFieldSequence() const { return ActiveFieldSequence.Get(); }
 	bool IsPlayingFieldIdleFidget() const { return bPlayingFieldIdleFidget; }
+#if WITH_DEV_AUTOMATION_TESTS
 	void SetAnimSetForTesting(UCombatantAnimSet* InAnimSet);
+#endif
 	USpringArmComponent* GetSpringArm() const { return SpringArm.Get(); }
 
 protected:

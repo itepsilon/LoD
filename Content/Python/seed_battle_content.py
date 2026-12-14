@@ -1,6 +1,7 @@
 """Idempotent headless generator for Ascendant's grey-box battle content."""
 
 import hashlib
+import json
 import os
 import sys
 import unreal
@@ -939,6 +940,37 @@ def _mat_bin_op(
     return n
 
 
+def _json_recipe_default(obj: object) -> str:
+    """Serializes Unreal enum entries (e.g. MaterialShadingModel) deterministically for recipe digests."""
+    if hasattr(obj, "name"):
+        return str(obj.name)
+    raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable in Dart material recipe")
+
+
+def compute_dart_recipe_digest(version: str, recipe: dict[str, object]) -> str:
+    """Computes a deterministic SHA256 digest of (version, recipe) so any parameter change busts cache."""
+    canonical = json.dumps(
+        (version, recipe),
+        sort_keys=True,
+        separators=(",", ":"),
+        default=_json_recipe_default,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def build_dart_material_stamp(
+    version: str,
+    slot: str,
+    recipe: dict[str, object],
+    tex_key: str,
+) -> str:
+    """Builds the cache stamp string for M_Dart_<slot> including the full recipe JSON/SHA256 digest."""
+    shading_model = recipe["shading_model"]
+    shading_name = getattr(shading_model, "name", str(shading_model))
+    recipe_digest = compute_dart_recipe_digest(version, recipe)
+    return f"{version}|{slot}|{shading_name}|{recipe_digest}|{tex_key}"
+
+
 def seed_dart_slot_material(
     package_path: str,
     slot: str,
@@ -954,7 +986,7 @@ def seed_dart_slot_material(
     os.makedirs(stamp_dir, exist_ok=True)
     stamp_path = os.path.join(stamp_dir, f"{asset_name}.stamp")
     tex_key = "|".join(f"{k}:{textures[k].get_path_name()}" for k in ("BC", "N", "ORM"))
-    stamp_value = f"{DART_MAT_RECIPE_VERSION}|{slot}|{shading_model.name}|{tex_key}"
+    stamp_value = build_dart_material_stamp(DART_MAT_RECIPE_VERSION, slot, recipe, tex_key)
 
     if os.path.isfile(stamp_path) and ASSET_SUBSYSTEM.does_asset_exist(full_path):
         with open(stamp_path, "r", encoding="utf-8") as f:

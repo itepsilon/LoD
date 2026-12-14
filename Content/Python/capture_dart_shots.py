@@ -315,7 +315,7 @@ def _query_ground_z(world: object, x: float, y: float, fallback_z: float = 0.0) 
         world,
         start,
         end,
-        unreal.TraceTypeQuery.TRACE_TYPE_QUERY1,
+        unreal.TraceTypeQuery.ECC_VISIBILITY,
         True,
         [],
         unreal.DrawDebugTrace.NONE,
