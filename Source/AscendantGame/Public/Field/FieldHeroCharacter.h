@@ -48,7 +48,11 @@ public:
 	USkeletalMesh* GetResolvedSkeletalMesh() const { return LoadedSkeletalMesh.Get(); }
 	EBattleAnimCue GetActiveAnimCue() const { return ActiveAnimCue; }
 	FName GetAttachedWeaponSocketName() const;
+	static constexpr float FieldIdleFidgetDelaySeconds = 5.5f;
+
 	UAnimSequence* GetActiveFieldSequence() const { return ActiveFieldSequence.Get(); }
+	bool IsPlayingFieldIdleFidget() const { return bPlayingFieldIdleFidget; }
+	void SetAnimSetForTesting(UCombatantAnimSet* InAnimSet);
 	USpringArmComponent* GetSpringArm() const { return SpringArm.Get(); }
 
 protected:
@@ -60,6 +64,8 @@ private:
 	void UpdateMovementSpeed();
 	void UpdateThreatSigilVisual(float DeltaSeconds);
 	void UpdateSkeletalLocomotion(float DeltaSeconds);
+	void ResetFieldIdleFidgetState();
+	UAnimSequence* ResolveStationaryFieldSequence(float InSafeDeltaSeconds);
 
 	static constexpr float WalkSpeed = 420.0f;
 	static constexpr float SprintSpeed = 660.0f;
@@ -152,5 +158,7 @@ private:
 	float ActiveAnimTimeSeconds = 0.0f;
 	float PreviousAnimTimeSeconds = 0.0f;
 	float AnimBlendAlpha = 1.0f;
+	float FieldIdleWaitSeconds = 0.0f;
+	bool bPlayingFieldIdleFidget = false;
 	FLinearColor CurrentWeaponTint = FLinearColor(0.86f, 0.88f, 0.94f, 1.0f);
 };

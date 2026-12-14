@@ -79,6 +79,9 @@ struct ASCENDANTGAME_API FBeatSpec
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Beat")
 	int32 SpiritGain = 10;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Beat")
+	EBattleAnimCue AnimCue = EBattleAnimCue::Idle;
+
 	FBeatDefinition ToCore() const;
 };
 

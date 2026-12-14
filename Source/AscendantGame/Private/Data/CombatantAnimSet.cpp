@@ -6,6 +6,38 @@ namespace
 	constexpr float MaxImpactNormalized = 0.95f;
 	constexpr float DefaultImpactNormalized = 0.45f;
 
+	struct FBattleAnimCueTagEntry
+	{
+		EBattleAnimCue Cue;
+		const TCHAR* TagName;
+	};
+
+	constexpr FBattleAnimCueTagEntry CueTagEntries[] = {
+		{ EBattleAnimCue::AscendedIdle, TEXT("AscendedIdle") },
+		{ EBattleAnimCue::RunForward, TEXT("RunForward") },
+		{ EBattleAnimCue::ReturnHome, TEXT("ReturnHome") },
+		{ EBattleAnimCue::SlashA, TEXT("SlashA") },
+		{ EBattleAnimCue::SlashB, TEXT("SlashB") },
+		{ EBattleAnimCue::StrikeFinisher, TEXT("StrikeFinisher") },
+		{ EBattleAnimCue::DialSlash, TEXT("DialSlash") },
+		{ EBattleAnimCue::WhiffRecoil, TEXT("WhiffRecoil") },
+		{ EBattleAnimCue::EnemyAttack, TEXT("EnemyAttack") },
+		{ EBattleAnimCue::EnemyHeavyAttack, TEXT("EnemyHeavyAttack") },
+		{ EBattleAnimCue::CounterAttack, TEXT("CounterAttack") },
+		{ EBattleAnimCue::EnemyBuff, TEXT("EnemyBuff") },
+		{ EBattleAnimCue::HitLight, TEXT("HitLight") },
+		{ EBattleAnimCue::HitHeavy, TEXT("HitHeavy") },
+		{ EBattleAnimCue::DefendLoop, TEXT("DefendLoop") },
+		{ EBattleAnimCue::AscendTransform, TEXT("AscendTransform") },
+		{ EBattleAnimCue::VictoryLoop, TEXT("VictoryLoop") },
+		{ EBattleAnimCue::DefeatCollapse, TEXT("DefeatCollapse") },
+		{ EBattleAnimCue::SlashSpin, TEXT("SlashSpin") },
+		{ EBattleAnimCue::SlashThrust, TEXT("SlashThrust") },
+		{ EBattleAnimCue::SlashUppercut, TEXT("SlashUppercut") },
+		{ EBattleAnimCue::SlashLeapSlam, TEXT("SlashLeapSlam") },
+		{ EBattleAnimCue::SlashKick, TEXT("SlashKick") }
+	};
+
 	UAnimSequence* TryResolveDirectClip(
 		const TMap<EBattleAnimCue, FBattleAnimClipSpec>& InClips,
 		EBattleAnimCue InCue,
@@ -44,6 +76,38 @@ bool IsLoopingBattleAnimCue(EBattleAnimCue InCue)
 	}
 }
 
+FName BattleAnimCueToTag(EBattleAnimCue InCue)
+{
+	if (InCue == EBattleAnimCue::Idle)
+	{
+		return NAME_None;
+	}
+	for (const FBattleAnimCueTagEntry& Entry : CueTagEntries)
+	{
+		if (Entry.Cue == InCue)
+		{
+			return FName(Entry.TagName);
+		}
+	}
+	return NAME_None;
+}
+
+EBattleAnimCue BattleAnimCueFromTag(FName InTag)
+{
+	if (InTag.IsNone())
+	{
+		return EBattleAnimCue::Idle;
+	}
+	for (const FBattleAnimCueTagEntry& Entry : CueTagEntries)
+	{
+		if (FName(Entry.TagName) == InTag)
+		{
+			return Entry.Cue;
+		}
+	}
+	return EBattleAnimCue::Idle;
+}
+
 void UCombatantAnimSet::SetSkeletalMesh(USkeletalMesh* InMesh)
 {
 	SkeletalMesh = TSoftObjectPtr<USkeletalMesh>(InMesh);
@@ -63,11 +127,12 @@ void UCombatantAnimSet::SetClip(EBattleAnimCue InCue, UAnimSequence* InSequence,
 	Clips.Add(InCue, Spec);
 }
 
-void UCombatantAnimSet::SetFieldClips(UAnimSequence* InIdle, UAnimSequence* InWalk, UAnimSequence* InRun)
+void UCombatantAnimSet::SetFieldClips(UAnimSequence* InIdle, UAnimSequence* InWalk, UAnimSequence* InRun, UAnimSequence* InIdleFidget)
 {
 	FieldIdleClip = InIdle ? TSoftObjectPtr<UAnimSequence>(InIdle) : TSoftObjectPtr<UAnimSequence>();
 	FieldWalkClip = InWalk ? TSoftObjectPtr<UAnimSequence>(InWalk) : TSoftObjectPtr<UAnimSequence>();
 	FieldRunClip = InRun ? TSoftObjectPtr<UAnimSequence>(InRun) : TSoftObjectPtr<UAnimSequence>();
+	FieldIdleFidgetClip = InIdleFidget ? TSoftObjectPtr<UAnimSequence>(InIdleFidget) : TSoftObjectPtr<UAnimSequence>();
 }
 
 UAnimSequence* UCombatantAnimSet::ResolveFieldIdleClip() const
@@ -97,6 +162,11 @@ UAnimSequence* UCombatantAnimSet::ResolveFieldRunClip() const
 	return ResolveClip(EBattleAnimCue::RunForward);
 }
 
+UAnimSequence* UCombatantAnimSet::ResolveFieldIdleFidgetClip() const
+{
+	return AscendantAnimData::ResolveSoftAssetQuietly(FieldIdleFidgetClip);
+}
+
 USkeletalMesh* UCombatantAnimSet::ResolveSkeletalMesh() const
 {
 	return AscendantAnimData::ResolveSoftAssetQuietly(SkeletalMesh);
@@ -119,9 +189,20 @@ UAnimSequence* UCombatantAnimSet::ResolveClip(EBattleAnimCue InCue, float* OutIm
 	case EBattleAnimCue::AscendedIdle:
 		return TryResolveDirectClip(Clips, EBattleAnimCue::Idle, OutImpactNormalizedTime);
 
+	case EBattleAnimCue::SlashLeapSlam:
+		if (UAnimSequence* Finisher = TryResolveDirectClip(Clips, EBattleAnimCue::StrikeFinisher, OutImpactNormalizedTime))
+		{
+			return Finisher;
+		}
+		[[fallthrough]];
+
 	case EBattleAnimCue::SlashB:
 	case EBattleAnimCue::StrikeFinisher:
 	case EBattleAnimCue::DialSlash:
+	case EBattleAnimCue::SlashSpin:
+	case EBattleAnimCue::SlashThrust:
+	case EBattleAnimCue::SlashUppercut:
+	case EBattleAnimCue::SlashKick:
 		if (UAnimSequence* SlashA = TryResolveDirectClip(Clips, EBattleAnimCue::SlashA, OutImpactNormalizedTime))
 		{
 			return SlashA;
@@ -171,7 +252,7 @@ void UCombatantAnimSet::CollectPreloadedClips(TArray<TObjectPtr<UAnimSequence>>&
 			OutClips.AddUnique(Seq);
 		}
 	}
-	const TSoftObjectPtr<UAnimSequence>* FieldClips[] = { &FieldIdleClip, &FieldWalkClip, &FieldRunClip };
+	const TSoftObjectPtr<UAnimSequence>* FieldClips[] = { &FieldIdleClip, &FieldIdleFidgetClip, &FieldWalkClip, &FieldRunClip };
 	for (const TSoftObjectPtr<UAnimSequence>* SoftPtr : FieldClips)
 	{
 		if (UAnimSequence* Seq = AscendantAnimData::ResolveSoftAssetQuietly(*SoftPtr))

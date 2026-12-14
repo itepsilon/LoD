@@ -34,6 +34,7 @@ void FBattleAnimPlanner::Reset(FBattleAnimMetricsQuery InMetricsQuery)
 	bOneShotClampAtEnd = false;
 
 	ChainBeatTargets.Reset();
+	ChainBeatCues.Reset();
 	ChainDashEndTime = MaxDashDurationSeconds;
 	CurrentWindupStartTime = MaxDashDurationSeconds;
 	ActiveBeatIndex = 0;
@@ -80,6 +81,10 @@ EBattleAnimCue FBattleAnimPlanner::GetBaseLoopCue() const
 
 EBattleAnimCue FBattleAnimPlanner::SelectChainBeatCue(int32 InBeatIndex) const
 {
+	if (ChainBeatCues.IsValidIndex(InBeatIndex) && ChainBeatCues[InBeatIndex] != EBattleAnimCue::Idle)
+	{
+		return ChainBeatCues[InBeatIndex];
+	}
 	const int32 NumBeats = ChainBeatTargets.Num();
 	if (NumBeats >= 2 && InBeatIndex == NumBeats - 1)
 	{
@@ -145,13 +150,14 @@ void FBattleAnimPlanner::EnterBaseLoop(float InCrossfadeSeconds)
 	}
 }
 
-void FBattleAnimPlanner::BeginChainStrike(const TArray<double>& InBeatTargetTimes)
+void FBattleAnimPlanner::BeginChainStrike(const TArray<double>& InBeatTargetTimes, const TArray<EBattleAnimCue>& InBeatAnimCues)
 {
 	if (bDefeated)
 	{
 		return;
 	}
 	ChainBeatTargets = InBeatTargetTimes;
+	ChainBeatCues = InBeatAnimCues;
 	ActiveBeatIndex = 0;
 	PendingNextBeatIndex = INDEX_NONE;
 	bChainFollowThroughPending = false;
@@ -321,6 +327,7 @@ void FBattleAnimPlanner::BeginAscendedStrike(int32 InMaxPresses)
 		return;
 	}
 	ChainBeatTargets.Reset();
+	ChainBeatCues.Reset();
 	PendingNextBeatIndex = INDEX_NONE;
 	bChainFollowThroughPending = false;
 	DialMaxPresses = FMath::Max(1, InMaxPresses);
@@ -354,6 +361,7 @@ void FBattleAnimPlanner::NotifyDialJudged(int32 InPressIndex, bool bInHit)
 void FBattleAnimPlanner::EndStrike(float InReturnHomeDuration)
 {
 	ChainBeatTargets.Reset();
+	ChainBeatCues.Reset();
 	PendingNextBeatIndex = INDEX_NONE;
 	bChainFollowThroughPending = false;
 	if (bDefeated)
@@ -466,6 +474,7 @@ void FBattleAnimPlanner::NotifyDefeat()
 	bDefending = false;
 	bCelebrating = false;
 	ChainBeatTargets.Reset();
+	ChainBeatCues.Reset();
 	PendingNextBeatIndex = INDEX_NONE;
 	bChainFollowThroughPending = false;
 	StartOneShot(EBattleAnimCue::DefeatCollapse, 0.0f, 1.0f, DefeatCollapseDurationSeconds, CrossfadeActionSeconds, true);

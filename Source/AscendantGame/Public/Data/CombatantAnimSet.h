@@ -29,10 +29,17 @@ enum class EBattleAnimCue : uint8
 	DefendLoop,
 	AscendTransform,
 	VictoryLoop,
-	DefeatCollapse
+	DefeatCollapse,
+	SlashSpin,
+	SlashThrust,
+	SlashUppercut,
+	SlashLeapSlam,
+	SlashKick
 };
 
 ASCENDANTGAME_API bool IsLoopingBattleAnimCue(EBattleAnimCue InCue);
+ASCENDANTGAME_API FName BattleAnimCueToTag(EBattleAnimCue InCue);
+ASCENDANTGAME_API EBattleAnimCue BattleAnimCueFromTag(FName InTag);
 
 USTRUCT(BlueprintType)
 struct ASCENDANTGAME_API FBattleAnimClipSpec
@@ -69,6 +76,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation|Field")
 	TSoftObjectPtr<UAnimSequence> FieldRunClip;
 
+	/** Optional impatient waiting fidget clip played on the Field after prolonged idle; unset returns nullptr. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation|Field")
+	TSoftObjectPtr<UAnimSequence> FieldIdleFidgetClip;
+
 	UFUNCTION(BlueprintCallable, Category="Animation")
 	void SetSkeletalMesh(USkeletalMesh* InMesh);
 
@@ -76,7 +87,7 @@ public:
 	void SetClip(EBattleAnimCue InCue, UAnimSequence* InSequence, float InImpactNormalizedTime = 0.45f);
 
 	UFUNCTION(BlueprintCallable, Category="Animation|Field")
-	void SetFieldClips(UAnimSequence* InIdle, UAnimSequence* InWalk, UAnimSequence* InRun);
+	void SetFieldClips(UAnimSequence* InIdle, UAnimSequence* InWalk, UAnimSequence* InRun, UAnimSequence* InIdleFidget = nullptr);
 
 	USkeletalMesh* ResolveSkeletalMesh() const;
 
@@ -87,6 +98,9 @@ public:
 	UAnimSequence* ResolveFieldIdleClip() const;
 	UAnimSequence* ResolveFieldWalkClip() const;
 	UAnimSequence* ResolveFieldRunClip() const;
+
+	/** Resolves optional Field waiting fidget clip; returns nullptr when unset without falling back to FieldIdleClip. */
+	UAnimSequence* ResolveFieldIdleFidgetClip() const;
 
 	/** Resolves all non-null clips in this set and appends unique strong references to OutClips for GC rooting. */
 	void CollectPreloadedClips(TArray<TObjectPtr<UAnimSequence>>& OutClips) const;

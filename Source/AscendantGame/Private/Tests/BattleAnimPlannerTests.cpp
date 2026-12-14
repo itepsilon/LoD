@@ -196,6 +196,54 @@ void FBattleAnimPlannerSpec::Define()
 		TestNearlyEqual(TEXT("defeat clamps at 1"), Planner.GetCurrentSample().ActiveNormalizedTime, 1.0f, 1e-4f);
 		TestFalse(TEXT("defeat is non-looping"), Planner.GetCurrentSample().bActiveLooping);
 	});
+
+	It(TEXT("routes explicit per-beat Addition cues while preserving legacy alternation fallback"), [this]()
+	{
+		FBattleAnimPlanner Planner;
+		Planner.Reset(&MakeFixedMetrics);
+
+		Planner.BeginChainStrike(
+			{ 0.80, 1.30, 1.80, 2.35 },
+			{ EBattleAnimCue::SlashA, EBattleAnimCue::SlashUppercut, EBattleAnimCue::SlashSpin, EBattleAnimCue::SlashLeapSlam });
+
+		Planner.SyncChainStrike(0.50, false);
+		TestEqual(TEXT("explicit beat 0 selects SlashA"), Planner.GetCurrentSample().ActiveCue, EBattleAnimCue::SlashA);
+		Planner.SyncChainStrike(0.80, false);
+		Planner.NotifyBeatJudged(0, EBeatResult::Perfect, 0.80);
+
+		Planner.SyncChainStrike(0.88, false);
+		TestEqual(TEXT("explicit beat 1 selects SlashUppercut"), Planner.GetCurrentSample().ActiveCue, EBattleAnimCue::SlashUppercut);
+		Planner.SyncChainStrike(1.30, false);
+		Planner.NotifyBeatJudged(1, EBeatResult::Perfect, 1.30);
+
+		Planner.SyncChainStrike(1.38, false);
+		TestEqual(TEXT("explicit beat 2 selects SlashSpin"), Planner.GetCurrentSample().ActiveCue, EBattleAnimCue::SlashSpin);
+		Planner.SyncChainStrike(1.80, false);
+		Planner.NotifyBeatJudged(2, EBeatResult::Perfect, 1.80);
+
+		Planner.SyncChainStrike(1.88, false);
+		TestEqual(TEXT("explicit beat 3 selects SlashLeapSlam"), Planner.GetCurrentSample().ActiveCue, EBattleAnimCue::SlashLeapSlam);
+		Planner.SyncChainStrike(2.35, false);
+		Planner.NotifyBeatJudged(3, EBeatResult::Perfect, 2.35);
+		TestEqual(TEXT("explicit beat 3 holds SlashLeapSlam on contact"), Planner.GetCurrentSample().ActiveCue, EBattleAnimCue::SlashLeapSlam);
+
+		Planner.BeginChainStrike(
+			{ 0.80, 1.30, 1.80 },
+			{ EBattleAnimCue::Idle, EBattleAnimCue::SlashKick, EBattleAnimCue::Idle });
+
+		Planner.SyncChainStrike(0.50, false);
+		TestEqual(TEXT("Idle beat 0 falls back to SlashA"), Planner.GetCurrentSample().ActiveCue, EBattleAnimCue::SlashA);
+		Planner.SyncChainStrike(0.80, false);
+		Planner.NotifyBeatJudged(0, EBeatResult::Perfect, 0.80);
+
+		Planner.SyncChainStrike(0.88, false);
+		TestEqual(TEXT("explicit beat 1 selects SlashKick"), Planner.GetCurrentSample().ActiveCue, EBattleAnimCue::SlashKick);
+		Planner.SyncChainStrike(1.30, false);
+		Planner.NotifyBeatJudged(1, EBeatResult::Perfect, 1.30);
+
+		Planner.SyncChainStrike(1.38, false);
+		TestEqual(TEXT("Idle final beat 2 falls back to StrikeFinisher"), Planner.GetCurrentSample().ActiveCue, EBattleAnimCue::StrikeFinisher);
+	});
 }
 
 #endif

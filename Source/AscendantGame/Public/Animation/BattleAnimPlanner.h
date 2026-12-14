@@ -33,7 +33,7 @@ class ASCENDANTGAME_API FBattleAnimPlanner
 public:
 	void Reset(FBattleAnimMetricsQuery InMetricsQuery = nullptr);
 
-	void BeginChainStrike(const TArray<double>& InBeatTargetTimes);
+	void BeginChainStrike(const TArray<double>& InBeatTargetTimes, const TArray<EBattleAnimCue>& InBeatAnimCues = {});
 	void SyncChainStrike(double InDisplayTime, bool bInHitStop);
 	void NotifyBeatJudged(int32 InBeatIndex, EBeatResult InResult, double InDisplayTime);
 
@@ -104,6 +104,7 @@ private:
 
 	// Chain Strike beat-warping state
 	TArray<double> ChainBeatTargets;
+	TArray<EBattleAnimCue> ChainBeatCues;
 	double ChainDashEndTime = 0.25;
 	double CurrentWindupStartTime = 0.25;
 	int32 ActiveBeatIndex = 0;

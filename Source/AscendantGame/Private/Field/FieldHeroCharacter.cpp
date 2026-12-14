@@ -331,6 +331,10 @@ void AFieldHeroCharacter::InitializeHeroVisuals()
 void AFieldHeroCharacter::SetSprinting(bool bInSprinting)
 {
 	bSprinting = bInSprinting;
+	if (bSprinting)
+	{
+		ResetFieldIdleFidgetState();
+	}
 	UpdateMovementSpeed();
 }
 
@@ -339,6 +343,7 @@ void AFieldHeroCharacter::SetMovementFrozen(bool bInFrozen)
 	bMovementFrozen = bInFrozen;
 	if (bMovementFrozen)
 	{
+		ResetFieldIdleFidgetState();
 		if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
 		{
 			MoveComp->StopMovementImmediately();
@@ -434,6 +439,85 @@ FName AFieldHeroCharacter::GetAttachedWeaponSocketName() const
 	return WeaponMeshComp ? WeaponMeshComp->GetAttachSocketName() : NAME_None;
 }
 
+void AFieldHeroCharacter::ResetFieldIdleFidgetState()
+{
+	bPlayingFieldIdleFidget = false;
+	FieldIdleWaitSeconds = 0.0f;
+}
+
+UAnimSequence* AFieldHeroCharacter::ResolveStationaryFieldSequence(float InSafeDeltaSeconds)
+{
+	if (!LoadedAnimSet)
+	{
+		ResetFieldIdleFidgetState();
+		return nullptr;
+	}
+
+	UAnimSequence* FidgetClip = LoadedAnimSet->ResolveFieldIdleFidgetClip();
+	if (!FidgetClip)
+	{
+		ResetFieldIdleFidgetState();
+		return LoadedAnimSet->ResolveFieldIdleClip();
+	}
+
+	const float FidgetDuration = FidgetClip->GetPlayLength();
+	if (FidgetDuration <= 0.1f)
+	{
+		ResetFieldIdleFidgetState();
+		return LoadedAnimSet->ResolveFieldIdleClip();
+	}
+
+	if (bPlayingFieldIdleFidget)
+	{
+		if (ActiveAnimTimeSeconds >= (FidgetDuration - 0.05f))
+		{
+			ResetFieldIdleFidgetState();
+			return LoadedAnimSet->ResolveFieldIdleClip();
+		}
+		return FidgetClip;
+	}
+
+	FieldIdleWaitSeconds += InSafeDeltaSeconds;
+	if (FieldIdleWaitSeconds >= FieldIdleFidgetDelaySeconds)
+	{
+		bPlayingFieldIdleFidget = true;
+		return FidgetClip;
+	}
+	return LoadedAnimSet->ResolveFieldIdleClip();
+}
+
+void AFieldHeroCharacter::SetAnimSetForTesting(UCombatantAnimSet* InAnimSet)
+{
+	LoadedAnimSet = InAnimSet;
+	PreloadedClips.Reset();
+	ResetFieldIdleFidgetState();
+	ActiveAnimTimeSeconds = 0.0f;
+	PreviousAnimTimeSeconds = 0.0f;
+	AnimBlendAlpha = 1.0f;
+	ActiveAnimCue = EBattleAnimCue::Idle;
+	PreviousAnimCue = EBattleAnimCue::Idle;
+	if (LoadedAnimSet)
+	{
+		LoadedAnimSet->CollectPreloadedClips(PreloadedClips);
+		ActiveFieldSequence = LoadedAnimSet->ResolveFieldIdleClip();
+	}
+	else
+	{
+		ActiveFieldSequence = nullptr;
+	}
+	PreviousFieldSequence = ActiveFieldSequence;
+	if (bUsingSkeletalAnim && ActiveAnimInstance && LoadedAnimSet)
+	{
+		FieldActorHelpers::PushLocomotionSequencePose(
+			ActiveAnimInstance,
+			ActiveFieldSequence.Get(),
+			ActiveAnimTimeSeconds,
+			PreviousFieldSequence.Get(),
+			PreviousAnimTimeSeconds,
+			AnimBlendAlpha);
+	}
+}
+
 void AFieldHeroCharacter::UpdateSkeletalLocomotion(float DeltaSeconds)
 {
 	const float Speed2D = GetVelocity().Size2D();
@@ -441,16 +525,18 @@ void AFieldHeroCharacter::UpdateSkeletalLocomotion(float DeltaSeconds)
 	const EBattleAnimCue DesiredCue = bIsMoving
 		? EBattleAnimCue::RunForward
 		: EBattleAnimCue::Idle;
+	const float SafeDt = FMath::Max(0.0f, DeltaSeconds);
 
 	UAnimSequence* DesiredSeq = nullptr;
 	float PlayRate = 1.0f;
-	if (LoadedAnimSet)
+	if (!LoadedAnimSet)
 	{
-		if (!bIsMoving)
-		{
-			DesiredSeq = LoadedAnimSet->ResolveFieldIdleClip();
-		}
-		else if (Speed2D < WalkToRunSpeedThreshold)
+		ResetFieldIdleFidgetState();
+	}
+	else if (bIsMoving)
+	{
+		ResetFieldIdleFidgetState();
+		if (Speed2D < WalkToRunSpeedThreshold)
 		{
 			DesiredSeq = LoadedAnimSet->ResolveFieldWalkClip();
 			PlayRate = FMath::Clamp(Speed2D / 180.0f, 0.70f, 1.35f);
@@ -460,6 +546,15 @@ void AFieldHeroCharacter::UpdateSkeletalLocomotion(float DeltaSeconds)
 			DesiredSeq = LoadedAnimSet->ResolveFieldRunClip();
 			PlayRate = FMath::Clamp(Speed2D / 480.0f, 0.78f, 1.32f);
 		}
+	}
+	else if (bMovementFrozen)
+	{
+		ResetFieldIdleFidgetState();
+		DesiredSeq = LoadedAnimSet->ResolveFieldIdleClip();
+	}
+	else
+	{
+		DesiredSeq = ResolveStationaryFieldSequence(SafeDt);
 	}
 
 	if (DesiredCue != ActiveAnimCue)
@@ -477,7 +572,6 @@ void AFieldHeroCharacter::UpdateSkeletalLocomotion(float DeltaSeconds)
 		AnimBlendAlpha = 0.0f;
 	}
 
-	const float SafeDt = FMath::Max(0.0f, DeltaSeconds);
 	ActiveAnimTimeSeconds += SafeDt * PlayRate;
 	PreviousAnimTimeSeconds += SafeDt;
 	if (AnimBlendAlpha < 1.0f)

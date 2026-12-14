@@ -68,6 +68,7 @@ FBeatDefinition FBeatSpec::ToCore() const
 	Core.GoodWindow = GoodWindow;
 	Core.DamageMultiplier = DamageMultiplier;
 	Core.SpiritGain = SpiritGain;
+	Core.AnimCueTag = BattleAnimCueToTag(AnimCue);
 	return Core;
 }
 

@@ -111,6 +111,7 @@ struct FBeatDefinition
 	double GoodWindow = 0.12;
 	float DamageMultiplier = 1.0f;
 	int32 SpiritGain = 0;
+	FName AnimCueTag = NAME_None;
 };
 
 struct FChainStrikeDefinition

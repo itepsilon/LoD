@@ -1,7 +1,10 @@
+#include "Animation/AnimData/IAnimationDataController.h"
+#include "Animation/AnimSequence.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Data/CombatantAnimSet.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/GameInstance.h"
@@ -20,6 +23,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FrameRate.h"
+#include "UObject/Package.h"
 #include "AscendantGameTestFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -92,6 +97,27 @@ namespace
 			}
 		}
 	};
+
+	UAnimSequence* MakeTransientFieldClipWithDuration(const TCHAR* Name, USkeleton* InSkeleton, int32 FrameCount, int32 Fps = 30)
+	{
+		UAnimSequence* Clip = NewObject<UAnimSequence>(
+			GetTransientPackage(),
+			MakeUniqueObjectName(GetTransientPackage(), UAnimSequence::StaticClass(), Name));
+		if (InSkeleton)
+		{
+			Clip->SetSkeleton(InSkeleton);
+		}
+#if WITH_EDITOR
+		IAnimationDataController& Controller = Clip->GetController();
+		Controller.OpenBracket(FText::FromString(TEXT("TestClipSetup")), false);
+		Controller.InitializeModel();
+		Controller.SetFrameRate(FFrameRate(Fps, 1), false);
+		Controller.SetNumberOfFrames(FFrameNumber(FrameCount), false);
+		Controller.NotifyPopulated();
+		Controller.CloseBracket(false);
+#endif
+		return Clip;
+	}
 }
 
 BEGIN_DEFINE_SPEC(FFieldActorsSpec, "Ascendant.Game.Field.Actors", ASCENDANT_GAME_TEST_FLAGS)
@@ -422,6 +448,109 @@ void FFieldActorsSpec::Define()
 		Guardian->ExecuteInteract(nullptr);
 
 		TestWorld.Tick(0.033f);
+	});
+
+	It(TEXT("transitions Dart into FieldIdleFidget after 5.5s idle, returns to FieldIdle after clip ends, and interrupts immediately on movement"), [this]()
+	{
+		FScopedFieldActorsWorld TestWorld;
+		if (!TestTrue(TEXT("Created fidget test world"), TestWorld.Create()))
+		{
+			return;
+		}
+
+		AFieldHeroCharacter* Hero = TestWorld.World->SpawnActor<AFieldHeroCharacter>(
+			FFieldSanctumLayout::GetShrineSpawnLocation(),
+			FRotator::ZeroRotator);
+		if (!TestNotNull(TEXT("Hero spawned"), Hero))
+		{
+			return;
+		}
+
+		USkeleton* ClipSkeleton = Hero->GetResolvedSkeletalMesh() ? Hero->GetResolvedSkeletalMesh()->GetSkeleton() : nullptr;
+		if (!ClipSkeleton)
+		{
+			if (USkeletalMesh* FallbackSkel = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube")))
+			{
+				ClipSkeleton = FallbackSkel->GetSkeleton();
+			}
+		}
+		if (!TestNotNull(TEXT("Resolved test skeleton for transient clips"), ClipSkeleton))
+		{
+			return;
+		}
+
+		UCombatantAnimSet* AnimSet = NewObject<UCombatantAnimSet>(GetTransientPackage());
+		UAnimSequence* FieldIdleClip = MakeTransientFieldClipWithDuration(TEXT("TransientFieldIdle"), ClipSkeleton, 30);
+		UAnimSequence* FieldWalkClip = MakeTransientFieldClipWithDuration(TEXT("TransientFieldWalk"), ClipSkeleton, 30);
+		UAnimSequence* FieldRunClip = MakeTransientFieldClipWithDuration(TEXT("TransientFieldRun"), ClipSkeleton, 30);
+		UAnimSequence* FieldFidgetClip = MakeTransientFieldClipWithDuration(TEXT("TransientFieldIdleFidget"), ClipSkeleton, 60);
+		if (!TestTrue(TEXT("FieldIdleFidget clip duration > 1.5s"), FieldFidgetClip->GetPlayLength() > 1.5f))
+		{
+			return;
+		}
+
+		AnimSet->SetFieldClips(FieldIdleClip, FieldWalkClip, FieldRunClip, FieldFidgetClip);
+		Hero->SetAnimSetForTesting(AnimSet);
+
+		TestFalse(TEXT("Hero starts on FieldIdle rather than fidget"), Hero->IsPlayingFieldIdleFidget());
+		TestEqual(TEXT("Active sequence starts as FieldIdleClip"), Hero->GetActiveFieldSequence(), FieldIdleClip);
+
+		for (int32 Step = 0; Step < 54; ++Step)
+		{
+			TestWorld.Tick(0.1f);
+		}
+		TestFalse(TEXT("At 5.4s Hero has not entered FieldIdleFidget"), Hero->IsPlayingFieldIdleFidget());
+		TestEqual(TEXT("At 5.4s sequence is still FieldIdleClip"), Hero->GetActiveFieldSequence(), FieldIdleClip);
+
+		for (int32 Step = 0; Step < 2; ++Step)
+		{
+			TestWorld.Tick(0.1f);
+		}
+		TestTrue(TEXT("After 5.5s Hero enters FieldIdleFidget"), Hero->IsPlayingFieldIdleFidget());
+		TestEqual(TEXT("Active sequence switches to FieldIdleFidgetClip"), Hero->GetActiveFieldSequence(), FieldFidgetClip);
+
+		for (int32 Step = 0; Step < 22; ++Step)
+		{
+			TestWorld.Tick(0.1f);
+		}
+		TestFalse(TEXT("After fidget clip completes Hero exits FieldIdleFidget"), Hero->IsPlayingFieldIdleFidget());
+		TestEqual(TEXT("Active sequence returns to FieldIdleClip"), Hero->GetActiveFieldSequence(), FieldIdleClip);
+
+		for (int32 Step = 0; Step < 56; ++Step)
+		{
+			TestWorld.Tick(0.1f);
+		}
+		TestTrue(TEXT("Second idle wait triggers FieldIdleFidget"), Hero->IsPlayingFieldIdleFidget());
+		TestEqual(TEXT("Active sequence is FieldIdleFidgetClip before movement"), Hero->GetActiveFieldSequence(), FieldFidgetClip);
+
+		Hero->GetCharacterMovement()->Velocity = FVector(180.0, 0.0, 0.0);
+		TestWorld.Tick(0.05f);
+		TestFalse(TEXT("Movement immediately interrupts FieldIdleFidget"), Hero->IsPlayingFieldIdleFidget());
+		TestEqual(TEXT("Movement switches cue to RunForward"), Hero->GetActiveAnimCue(), EBattleAnimCue::RunForward);
+		TestEqual(TEXT("Movement switches sequence to FieldWalkClip"), Hero->GetActiveFieldSequence(), FieldWalkClip);
+
+		Hero->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+		TestWorld.Tick(0.05f);
+		for (int32 Step = 0; Step < 56; ++Step)
+		{
+			TestWorld.Tick(0.1f);
+		}
+		TestTrue(TEXT("Third idle wait triggers FieldIdleFidget"), Hero->IsPlayingFieldIdleFidget());
+		Hero->SetMovementFrozen(true);
+		TestFalse(TEXT("SetMovementFrozen(true) immediately clears FieldIdleFidget"), Hero->IsPlayingFieldIdleFidget());
+		TestWorld.Tick(0.05f);
+		TestEqual(TEXT("Frozen hero returns to FieldIdleClip"), Hero->GetActiveFieldSequence(), FieldIdleClip);
+
+		Hero->SetMovementFrozen(false);
+		for (int32 Step = 0; Step < 56; ++Step)
+		{
+			TestWorld.Tick(0.1f);
+		}
+		TestTrue(TEXT("Fourth idle wait triggers FieldIdleFidget"), Hero->IsPlayingFieldIdleFidget());
+		Hero->SetSprinting(true);
+		TestFalse(TEXT("SetSprinting(true) immediately clears FieldIdleFidget"), Hero->IsPlayingFieldIdleFidget());
+		TestWorld.Tick(0.05f);
+		TestEqual(TEXT("Sprinting hero returns to FieldIdleClip while stationary"), Hero->GetActiveFieldSequence(), FieldIdleClip);
 	});
 }
 

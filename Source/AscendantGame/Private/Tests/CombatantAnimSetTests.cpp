@@ -44,6 +44,11 @@ void FCombatantAnimSetSpec::Define()
 		TestFalse(TEXT("HitHeavy is one-shot"), IsLoopingBattleAnimCue(EBattleAnimCue::HitHeavy));
 		TestFalse(TEXT("AscendTransform is one-shot"), IsLoopingBattleAnimCue(EBattleAnimCue::AscendTransform));
 		TestFalse(TEXT("DefeatCollapse is one-shot"), IsLoopingBattleAnimCue(EBattleAnimCue::DefeatCollapse));
+		TestFalse(TEXT("SlashSpin is one-shot"), IsLoopingBattleAnimCue(EBattleAnimCue::SlashSpin));
+		TestFalse(TEXT("SlashThrust is one-shot"), IsLoopingBattleAnimCue(EBattleAnimCue::SlashThrust));
+		TestFalse(TEXT("SlashUppercut is one-shot"), IsLoopingBattleAnimCue(EBattleAnimCue::SlashUppercut));
+		TestFalse(TEXT("SlashLeapSlam is one-shot"), IsLoopingBattleAnimCue(EBattleAnimCue::SlashLeapSlam));
+		TestFalse(TEXT("SlashKick is one-shot"), IsLoopingBattleAnimCue(EBattleAnimCue::SlashKick));
 	});
 
 	It(TEXT("clamps ImpactNormalizedTime removes null slots and follows the fallback chain"), [this]()
@@ -134,6 +139,75 @@ void FCombatantAnimSetSpec::Define()
 		Enemy->SetVisualWeapon(nullptr, FName(TEXT("weapon_r")), FTransform::Identity, Tint);
 		TestEqual(TEXT("enemy resolves AnimSet"), Enemy->Visual.ResolveAnimSet(), AnimSet);
 		TestNull(TEXT("enemy weapon mesh unset"), Enemy->Visual.ResolveWeaponMesh());
+	});
+
+	It(TEXT("round-trips BattleAnimCue tags and maps Idle to NAME_None"), [this]()
+	{
+		TestEqual(TEXT("Idle converts to NAME_None"), BattleAnimCueToTag(EBattleAnimCue::Idle), FName(NAME_None));
+		TestEqual(TEXT("NAME_None converts to Idle"), BattleAnimCueFromTag(NAME_None), EBattleAnimCue::Idle);
+		TestEqual(TEXT("Unknown tag converts to Idle"), BattleAnimCueFromTag(FName(TEXT("UnknownCueTag"))), EBattleAnimCue::Idle);
+
+		const EBattleAnimCue RoundTripCues[] = {
+			EBattleAnimCue::SlashA,
+			EBattleAnimCue::SlashB,
+			EBattleAnimCue::StrikeFinisher,
+			EBattleAnimCue::DialSlash,
+			EBattleAnimCue::SlashSpin,
+			EBattleAnimCue::SlashThrust,
+			EBattleAnimCue::SlashUppercut,
+			EBattleAnimCue::SlashLeapSlam,
+			EBattleAnimCue::SlashKick
+		};
+		for (EBattleAnimCue Cue : RoundTripCues)
+		{
+			const FName Tag = BattleAnimCueToTag(Cue);
+			TestFalse(TEXT("Non-Idle cue tag is non-None"), Tag.IsNone());
+			TestEqual(TEXT("Cue tag round-trips back to enum"), BattleAnimCueFromTag(Tag), Cue);
+		}
+
+		FBeatSpec DefaultBeat;
+		TestEqual(TEXT("Default FBeatSpec AnimCue is Idle"), DefaultBeat.AnimCue, EBattleAnimCue::Idle);
+		TestEqual(TEXT("Default FBeatSpec ToCore AnimCueTag is NAME_None"), DefaultBeat.ToCore().AnimCueTag, FName(NAME_None));
+
+		FBeatSpec UppercutBeat;
+		UppercutBeat.AnimCue = EBattleAnimCue::SlashUppercut;
+		TestEqual(TEXT("SlashUppercut FBeatSpec ToCore populates AnimCueTag"), UppercutBeat.ToCore().AnimCueTag, FName(TEXT("SlashUppercut")));
+	});
+
+	It(TEXT("resolves fallback chain for new Addition cues and manages FieldIdleFidgetClip"), [this]()
+	{
+		UCombatantAnimSet* AnimSet = NewObject<UCombatantAnimSet>(GetTransientPackage());
+		UAnimSequence* IdleClip = MakeTransientAnimClip(TEXT("FieldIdleClip"));
+		UAnimSequence* WalkClip = MakeTransientAnimClip(TEXT("FieldWalkClip"));
+		UAnimSequence* RunClip = MakeTransientAnimClip(TEXT("FieldRunClip"));
+		UAnimSequence* FidgetClip = MakeTransientAnimClip(TEXT("FieldFidgetClip"));
+		UAnimSequence* SlashAClip = MakeTransientAnimClip(TEXT("AddSlashAClip"));
+		UAnimSequence* FinisherClip = MakeTransientAnimClip(TEXT("AddFinisherClip"));
+
+		AnimSet->SetClip(EBattleAnimCue::Idle, IdleClip, 0.50f);
+		AnimSet->SetClip(EBattleAnimCue::SlashA, SlashAClip, 0.42f);
+		AnimSet->SetClip(EBattleAnimCue::StrikeFinisher, FinisherClip, 0.48f);
+
+		float ImpactNorm = 0.0f;
+		TestEqual(TEXT("SlashLeapSlam falls back to StrikeFinisher"), AnimSet->ResolveClip(EBattleAnimCue::SlashLeapSlam, &ImpactNorm), FinisherClip);
+		TestNearlyEqual(TEXT("SlashLeapSlam preserves StrikeFinisher impact"), ImpactNorm, 0.48f, 1e-4f);
+		TestEqual(TEXT("SlashSpin falls back to SlashA"), AnimSet->ResolveClip(EBattleAnimCue::SlashSpin, &ImpactNorm), SlashAClip);
+		TestEqual(TEXT("SlashThrust falls back to SlashA"), AnimSet->ResolveClip(EBattleAnimCue::SlashThrust, &ImpactNorm), SlashAClip);
+		TestEqual(TEXT("SlashUppercut falls back to SlashA"), AnimSet->ResolveClip(EBattleAnimCue::SlashUppercut, &ImpactNorm), SlashAClip);
+		TestEqual(TEXT("SlashKick falls back to SlashA"), AnimSet->ResolveClip(EBattleAnimCue::SlashKick, &ImpactNorm), SlashAClip);
+
+		AnimSet->SetClip(EBattleAnimCue::StrikeFinisher, nullptr, 0.45f);
+		TestEqual(TEXT("SlashLeapSlam falls through to SlashA when StrikeFinisher is removed"), AnimSet->ResolveClip(EBattleAnimCue::SlashLeapSlam, &ImpactNorm), SlashAClip);
+
+		AnimSet->SetFieldClips(IdleClip, WalkClip, RunClip);
+		TestNull(TEXT("3-arg SetFieldClips leaves ResolveFieldIdleFidgetClip null without falling back to FieldIdle"), AnimSet->ResolveFieldIdleFidgetClip());
+
+		AnimSet->SetFieldClips(IdleClip, WalkClip, RunClip, FidgetClip);
+		TestEqual(TEXT("4-arg SetFieldClips resolves FieldIdleFidgetClip"), AnimSet->ResolveFieldIdleFidgetClip(), FidgetClip);
+
+		TArray<TObjectPtr<UAnimSequence>> Preloaded;
+		AnimSet->CollectPreloadedClips(Preloaded);
+		TestTrue(TEXT("CollectPreloadedClips includes FieldIdleFidgetClip"), Preloaded.Contains(FidgetClip));
 	});
 }
 

@@ -627,12 +627,15 @@ void ABattleCombatantActor::NotifyChainStrikeBegan(const FChainStrikeDefinition&
 		return;
 	}
 	TArray<double> BeatTargets;
+	TArray<EBattleAnimCue> BeatCues;
 	BeatTargets.Reserve(InChainDef.Beats.Num());
+	BeatCues.Reserve(InChainDef.Beats.Num());
 	for (const FBeatDefinition& Beat : InChainDef.Beats)
 	{
 		BeatTargets.Add(Beat.TargetTime);
+		BeatCues.Add(BattleAnimCueFromTag(Beat.AnimCueTag));
 	}
-	AnimPlanner.BeginChainStrike(BeatTargets);
+	AnimPlanner.BeginChainStrike(BeatTargets, BeatCues);
 	PushCurrentAnimPose();
 }
 
