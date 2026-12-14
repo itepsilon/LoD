@@ -36,10 +36,10 @@ SELES_SHOT_SPECS: tuple[tuple[str, tuple[float, float, float], tuple[float, floa
     ("01_SE_Gate_Arrival", (-3150.0, 3500.0, 290.0), (-1750.0, 2100.0, 160.0)),
     ("02_Bridge_To_Square", (-2050.0, 2400.0, 230.0), (-500.0, 700.0, 180.0)),
     ("03_Central_Square_Well", (-800.0, 950.0, 260.0), (-350.0, -1800.0, 220.0)),
-    ("04_Manor_And_Chest", (-1250.0, -900.0, 230.0), (-550.0, -2300.0, 280.0)),
+    ("04_Manor_And_Chest", (-960.0, -140.0, 210.0), (-740.0, -1720.0, 195.0)),
     ("05_Graveyard_AncientOak", (450.0, -1650.0, 210.0), (2550.0, -2650.0, 380.0)),
     ("06_Training_Yard_NorthGate", (2150.0, 50.0, 240.0), (3600.0, 100.0, 240.0)),
-    ("07_Creek_Waterfall_BurnSite", (900.0, 3250.0, 320.0), (2850.0, 3750.0, 360.0)),
+    ("07_Creek_Waterfall_BurnSite", (950.0, 3300.0, 320.0), (2900.0, 3800.0, 360.0)),
     ("08_BirdsEye_Overview", (-3900.0, 4100.0, 3600.0), (200.0, -150.0, 120.0)),
 )
 
@@ -98,14 +98,6 @@ def linear_to_srgb_u8(val: float) -> int:
     else:
         srgb = 1.055 * (clamped ** (1.0 / 2.4)) - 0.055
     return max(0, min(255, int(round(srgb * 255.0))))
-
-
-def srgb_u8_to_linear(val: int) -> float:
-    """Converts 8-bit sRGB integer [0..255] to normalized linear value [0..1]."""
-    c = max(0.0, min(1.0, float(val) / 255.0))
-    if c <= 0.04045:
-        return c / 12.92
-    return ((c + 0.055) / 1.055) ** 2.4
 
 
 def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:

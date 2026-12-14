@@ -397,11 +397,19 @@ void FSelesVillageLayoutSpec::Define()
 			{ FVector2D(1420.0, -3280.0), FVector2D(1420.0, -2340.0) },
 			{ FVector2D(1420.0, -1920.0), FVector2D(1420.0, -1720.0) },
 		};
+		constexpr int32 CuratedWildflowerCount = 22;
 		for (int32 Idx = 0; Idx < Layout.WildflowerBushes.Num(); ++Idx)
 		{
 			const FVector Loc = Layout.WildflowerBushes[Idx].GetLocation();
 			TestTrue(FString::Printf(TEXT("WildflowerBush_%d clear of SE Gate"), Idx), FVector::Dist2D(Loc, SeGatePos) >= 400.0 - 0.05);
 			TestTrue(FString::Printf(TEXT("WildflowerBush_%d clear of North Gate"), Idx), FVector::Dist2D(Loc, NorthGatePos) >= 400.0 - 0.05);
+			const double MinTreeClearanceCm = (Idx < CuratedWildflowerCount) ? 100.0 : 180.0;
+			for (const FVector& TreeLoc : AllTreeLocs)
+			{
+				TestTrue(
+					FString::Printf(TEXT("WildflowerBush_%d >= %.0f cm from forest tree trunks"), Idx, MinTreeClearanceCm),
+					FVector::Dist2D(Loc, TreeLoc) >= MinTreeClearanceCm - 0.05);
+			}
 			for (const TPair<FVector2D, FVector2D>& Seg : StoneWallSegments)
 			{
 				TestTrue(
@@ -425,6 +433,8 @@ void FSelesVillageLayoutSpec::Define()
 		{
 			const FVector Loc = Layout.SteppingStones[Idx].GetLocation();
 			TestTrue(FString::Printf(TEXT("SteppingStone_%d clear of Footbridge wooden deck"), Idx), FVector::Dist2D(Loc, FootbridgePos) >= 290.0 - 0.05);
+			TestTrue(FString::Printf(TEXT("SteppingStone_%d clear of SE Gate threshold (>= 150 cm)"), Idx), FVector::Dist2D(Loc, SeGatePos) >= 150.0 - 0.05);
+			TestTrue(FString::Printf(TEXT("SteppingStone_%d clear of North Gate threshold (>= 150 cm)"), Idx), FVector::Dist2D(Loc, NorthGatePos) >= 150.0 - 0.05);
 		}
 
 		VerifyTransformsFiniteAndInTerrain(TEXT("FallenLeaf"), Layout.FallenLeaves);
@@ -817,9 +827,18 @@ void FSelesVillageStageSpec::Define()
 		VerifyDressingCullAndDFL(TEXT("WildflowerBushesHISM"), Stage->GetWildflowerBushesHISM(), 5500, 7500);
 		VerifyDressingCullAndDFL(TEXT("CreekReedsHISM"), Stage->GetCreekReedsHISM(), 5500, 7500);
 		VerifyDressingCullAndDFL(TEXT("FallenLeavesHISM"), Stage->GetFallenLeavesHISM(), 4500, 6200);
-		TestFalse(TEXT("PineTreesHISM disables distance field lighting"), Stage->GetPineTreesHISM() && static_cast<bool>(Stage->GetPineTreesHISM()->bAffectDistanceFieldLighting));
-		TestFalse(TEXT("SpruceTreesHISM disables distance field lighting"), Stage->GetSpruceTreesHISM() && static_cast<bool>(Stage->GetSpruceTreesHISM()->bAffectDistanceFieldLighting));
-		TestFalse(TEXT("AutumnTreesHISM disables distance field lighting"), Stage->GetAutumnTreesHISM() && static_cast<bool>(Stage->GetAutumnTreesHISM()->bAffectDistanceFieldLighting));
+		const TPair<const TCHAR*, const UInstancedStaticMeshComponent*> TreeHISMs[] = {
+			{ TEXT("PineTreesHISM"), Stage->GetPineTreesHISM() },
+			{ TEXT("SpruceTreesHISM"), Stage->GetSpruceTreesHISM() },
+			{ TEXT("AutumnTreesHISM"), Stage->GetAutumnTreesHISM() },
+		};
+		for (const auto& Entry : TreeHISMs)
+		{
+			if (TestNotNull(Entry.Key, Entry.Value))
+			{
+				TestFalse(FString::Printf(TEXT("%s disables distance field lighting"), Entry.Key), static_cast<bool>(Entry.Value->bAffectDistanceFieldLighting));
+			}
+		}
 
 		if (const UVolumetricCloudComponent* Cloud = Stage->GetVolumetricCloud(); TestNotNull(TEXT("VolumetricCloud present"), Cloud))
 		{
@@ -1006,6 +1025,8 @@ void FSelesVillageStageSpec::Define()
 		}
 		if (const UPointLightComponent* SaveLight = Stage->GetSavePointLight())
 		{
+			TestTrue(TEXT("SavePointLight intensity finite after tick"), FMath::IsFinite(SaveLight->Intensity));
+			TestTrue(TEXT("SavePointLight intensity within 2600 +/- 700 after tick"), SaveLight->Intensity >= 1900.0f && SaveLight->Intensity <= 3300.0f);
 			TestFalse(TEXT("SavePointLight intensity pulses after 0.25s tick"), FMath::IsNearlyEqual(SaveLight->Intensity, SavePointBeforeLightIntensity, 1.0f));
 		}
 		if (const UStaticMeshComponent* Stardust = Stage->GetStardustGlintComp())

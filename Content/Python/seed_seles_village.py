@@ -678,7 +678,7 @@ def _seed_seles_terrain_master_material(textures: dict[str, dict[str, unreal.Tex
     mat_name = "M_Seles_TerrainMaster"
     full_path = f"{SELES_DEST_MAT}/{mat_name}"
     h = hashlib.sha256()
-    h.update(f"{MAT_RECIPE_VERSION}:terrain_master_v3".encode("utf-8"))
+    h.update(f"{MAT_RECIPE_VERSION}:terrain_master_v4".encode("utf-8"))
     for _, prefix in TERRAIN_LAYER_NAMES:
         h.update(_texture_set_digest(prefix).encode("utf-8"))
     digest = h.hexdigest()
@@ -826,8 +826,25 @@ def _seed_seles_terrain_master_material(textures: dict[str, dict[str, unreal.Tex
         -920,
         1660,
     )
-    slope_mask = _one_minus(mel, mat, slope_ramp, "", -740, 1660)
-    cliff_alpha = _bin_op(mel, mat, unreal.MaterialExpressionMax, vcol, "A", slope_mask, "", -560, 1580)
+    slope_mask_raw = _one_minus(mel, mat, slope_ramp, "", -740, 1660)
+    # Protect Cobble stairs & curbs (vcol.G=1.0, vcol.A=0.0, NormalZ~0) from slope CliffRock override
+    cobble_protect = _one_minus(
+        mel,
+        mat,
+        _clamp01(
+            mel,
+            mat,
+            _bin_op(mel, mat, unreal.MaterialExpressionMultiply, vcol, "G", 2.0, "", -920, 1480),
+            "",
+            -760,
+            1480,
+        ),
+        "",
+        -640,
+        1480,
+    )
+    slope_mask = _bin_op(mel, mat, unreal.MaterialExpressionMultiply, slope_mask_raw, "", cobble_protect, "", -580, 1660)
+    cliff_alpha = _bin_op(mel, mat, unreal.MaterialExpressionMax, vcol, "A", slope_mask, "", -440, 1580)
     cliff_height_r = _mask(mel, mat, layer_samples["CliffRock"][2], "", True, False, False, False, -560, 1740)
 
     dirt_mask = _height_blend_mask(vcol, "R", layer_samples["DirtRoad"][2], "R", -260, 1220)
@@ -1546,6 +1563,8 @@ def _seed_seles_pbr_material(
     mat_name = f"M_Seles_{suffix}"
     full_path = f"{SELES_DEST_MAT}/{mat_name}"
     digest = _texture_set_digest(prefix)
+    if mat_name == "M_Seles_WildflowerBush":
+        digest = hashlib.sha256(f"{digest}:sss_v2".encode("utf-8")).hexdigest()
 
     cached = _load_cached_asset(full_path, mat_name, digest, unreal.Material)
     if cached is not None:
@@ -1568,13 +1587,14 @@ def _seed_seles_pbr_material(
     if is_ground_foliage:
         mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
         mat.set_editor_property("two_sided", True)
+        sss_rgb = (0.36, 0.44, 0.24) if mat_name == "M_Seles_WildflowerBush" else (0.68, 0.76, 0.42)
         sss_col = _bin_op(
             mel,
             mat,
             unreal.MaterialExpressionMultiply,
             bc,
             "RGB",
-            _const3(mel, mat, (0.68, 0.76, 0.42), -680, -440),
+            _const3(mel, mat, sss_rgb, -680, -440),
             "",
             -440,
             -380,

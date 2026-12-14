@@ -888,6 +888,8 @@ def build_terrain(materials: list[bpy.types.Material], col: bpy.types.Collection
     grid_n = 200
     span_m = 132.0
     half_m = span_m * 0.5
+    stair_ax, stair_ay = 7.0, -18.5
+    stair_bx, stair_by = 13.5, -21.0
 
     verts = []
     max_w = [0.0, 0.0, 0.0, 0.0]
@@ -900,6 +902,12 @@ def build_terrain(materials: list[bpy.types.Material], col: bpy.types.Collection
         for j in range(grid_n + 1):
             y_ue = -half_m + span_m * (j / grid_n)
             z_ue = sample_terrain_height_m(x_ue, y_ue)
+            # Depress terrain grid strictly inside graveyard stair bed so solid steps/curbs never Z-fight
+            d_stair, t_stair = _dist_point_segment_2d(x_ue, y_ue, stair_ax, stair_ay, stair_bx, stair_by)
+            if d_stair <= 1.65 and 0.02 <= t_stair <= 0.98:
+                w_across = 1.0 - _smoothstep(1.38, 1.65, d_stair)
+                w_along = _smoothstep(0.02, 0.06, t_stair) * (1.0 - _smoothstep(0.94, 0.98, t_stair))
+                z_ue -= 0.45 * w_across * w_along
             v = bm.verts.new(ue_to_bl(x_ue, y_ue, z_ue))
             weights = compute_terrain_splat_weights(x_ue, y_ue)
             v[splat_layer] = weights
@@ -932,13 +940,13 @@ def build_terrain(materials: list[bpy.types.Material], col: bpy.types.Collection
         if f.normal.z < 0.0:
             f.normal_flip()
 
-    # Add sculpted stone stair treads along (+7.0, -18.5) -> (+13.5, -21.0) painted 100% Cobble (G=1.0)
-    ax, ay = 7.0, -18.5
-    bx, by = 13.5, -21.0
+    # Add 11 sculpted stone stair treads along (+7.0, -18.5) -> (+13.5, -21.0) painted 100% Cobble (G=1.0)
+    ax, ay = stair_ax, stair_ay
+    bx, by = stair_bx, stair_by
     dx, dy = bx - ax, by - ay
     yaw_ue = math.atan2(dy, dx)
     yaw_bl = -yaw_ue
-    num_steps = 12
+    num_steps = 11
     step_len = math.hypot(dx, dy) / num_steps
     stair_faces = []
     for s in range(num_steps):
@@ -946,28 +954,28 @@ def build_terrain(materials: list[bpy.types.Material], col: bpy.types.Collection
         sx = _lerp(ax, bx, t)
         sy = _lerp(ay, by, t)
         sz = sample_terrain_height_m(sx, sy)
-        # Clean stone tread visibly stepped along the 17.5 deg ramp
+        # Keep z_top at sz + 0.12 (identical footstep height) while extending 0.72 m down into the -0.45 m depressed bed
         faces = add_box(
             bm,
-            ue_to_bl(sx, sy, sz + 0.01),
-            (step_len * 1.12, 3.25, 0.22),
+            ue_to_bl(sx, sy, sz - 0.24),
+            (step_len * 1.14, 3.25, 0.72),
             rot_euler=(0.0, 0.0, yaw_bl),
             mat_idx=0,
             bevel=0.02,
             smooth=False,
         )
         stair_faces.extend(faces)
-    # Flanking low stone stair cheek curbs
+    # Flanking low stone stair cheek curbs extending cleanly into depressed bed (z_top = 1.50, height = 0.92 m)
     nx_u, ny_u = -dy / math.hypot(dx, dy), dx / math.hypot(dx, dy)
     for side in (-1.0, 1.0):
         cx_ue = 0.5 * (ax + bx) + side * 1.74 * nx_u
         cy_ue = 0.5 * (ay + by) + side * 1.74 * ny_u
-        cz_ue = 1.10 + 0.16
+        cz_ue = 1.04
         pitch_bl = math.atan2(2.20, math.hypot(dx, dy))
         faces = add_box(
             bm,
             ue_to_bl(cx_ue, cy_ue, cz_ue),
-            (math.hypot(dx, dy) + 0.5, 0.30, 0.48),
+            (math.hypot(dx, dy) + 0.5, 0.30, 0.92),
             rot_euler=(0.0, -pitch_bl, yaw_bl),
             mat_idx=0,
             bevel=0.02,

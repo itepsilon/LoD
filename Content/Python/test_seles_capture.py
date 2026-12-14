@@ -18,10 +18,10 @@ EXPECTED_SHOT_SPECS: tuple[tuple[str, tuple[float, float, float], tuple[float, f
     ("01_SE_Gate_Arrival", (-3150.0, 3500.0, 290.0), (-1750.0, 2100.0, 160.0)),
     ("02_Bridge_To_Square", (-2050.0, 2400.0, 230.0), (-500.0, 700.0, 180.0)),
     ("03_Central_Square_Well", (-800.0, 950.0, 260.0), (-350.0, -1800.0, 220.0)),
-    ("04_Manor_And_Chest", (-1250.0, -900.0, 230.0), (-550.0, -2300.0, 280.0)),
+    ("04_Manor_And_Chest", (-960.0, -140.0, 210.0), (-740.0, -1720.0, 195.0)),
     ("05_Graveyard_AncientOak", (450.0, -1650.0, 210.0), (2550.0, -2650.0, 380.0)),
     ("06_Training_Yard_NorthGate", (2150.0, 50.0, 240.0), (3600.0, 100.0, 240.0)),
-    ("07_Creek_Waterfall_BurnSite", (900.0, 3250.0, 320.0), (2850.0, 3750.0, 360.0)),
+    ("07_Creek_Waterfall_BurnSite", (950.0, 3300.0, 320.0), (2900.0, 3800.0, 360.0)),
     ("08_BirdsEye_Overview", (-3900.0, 4100.0, 3600.0), (200.0, -150.0, 120.0)),
 )
 
@@ -65,6 +65,7 @@ class TestSelesCaptureHelpers(unittest.TestCase):
         self.assertEqual(css.linear_to_srgb_u8(2.0), 255)
         mid = css.linear_to_srgb_u8(0.214041)
         self.assertTrue(126 <= mid <= 129, f"Expected mid-gray ~127, got {mid}")
+        self.assertFalse(hasattr(css, "srgb_u8_to_linear"), "Unused srgb_u8_to_linear helper should be removed")
 
     def test_png_roundtrip_and_validation_catches_dark_bright_and_flat_frames(self) -> None:
         w, h = 8, 6

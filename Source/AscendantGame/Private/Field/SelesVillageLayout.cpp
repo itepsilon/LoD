@@ -484,7 +484,10 @@ namespace
 		}
 		if (IsTooCloseToAny2D(XCm, YCm, Placement.SteppingStones, 120.0)
 			|| IsTooCloseToAny2D(XCm, YCm, Placement.ClutterProps, 240.0)
-			|| IsTooCloseToAny2D(XCm, YCm, Placement.WildflowerBushes, 175.0))
+			|| IsTooCloseToAny2D(XCm, YCm, Placement.WildflowerBushes, 175.0)
+			|| IsTooCloseToAny2D(XCm, YCm, Placement.PineTrees, 180.0)
+			|| IsTooCloseToAny2D(XCm, YCm, Placement.SpruceTrees, 180.0)
+			|| IsTooCloseToAny2D(XCm, YCm, Placement.AutumnTrees, 180.0))
 		{
 			return false;
 		}
@@ -1067,7 +1070,7 @@ FSelesVillagePlacement FSelesVillageLayout::BuildSelesAftermath()
 		}
 	}
 
-	// Curated sunny cottage flowerbeds + well outer apron + sunny meadow wildflower clusters (~65)
+	// Curated sunny cottage flowerbeds + well outer apron accents (random meadow wildflowers scatter after Step 11 with trunk clearance)
 	static constexpr FTreeSpecCm WildflowerCuratedSpecs[] = {
 		{ -1040.0, -1820.0, 0.94 }, { 220.0, -2450.0, 0.90 }, { -150.0, -2950.0, 0.96 }, { -950.0, -3020.0, 0.92 },
 		{ 150.0, -2050.0, 0.88 }, { 1120.0, -1200.0, 0.92 }, { 1680.0, -780.0, 0.95 }, { 1460.0, -180.0, 0.90 },
@@ -1088,19 +1091,6 @@ FSelesVillagePlacement FSelesVillageLayout::BuildSelesAftermath()
 			const double YawDeg = std::fmod(static_cast<double>(Idx) * 67.0, 360.0);
 			Out.WildflowerBushes.Add(MakeGroundedTransform(Spec.XCm, Spec.YCm, YawDeg, Spec.Scale));
 		}
-	}
-	constexpr int32 MaxWildflowerAttempts = 15000;
-	for (int32 Attempt = 0; Attempt < MaxWildflowerAttempts && Out.WildflowerBushes.Num() < TargetWildflowerCount; ++Attempt)
-	{
-		const double Wx = NextLcgRange(LcgState, -3400.0, 3500.0);
-		const double Wy = NextLcgRange(LcgState, -3300.0, 3400.0);
-		if (!IsWildflowerCandidateClear(Wx, Wy, Out))
-		{
-			continue;
-		}
-		const double WScale = NextLcgRange(LcgState, 0.84, 1.14);
-		const double WYaw = NextLcgRange(LcgState, 0.0, 360.0);
-		Out.WildflowerBushes.Add(MakeGroundedTransform(Wx, Wy, WYaw, WScale));
 	}
 
 	// Creek Reeds along both creek banks (~85)
@@ -1202,6 +1192,21 @@ FSelesVillagePlacement FSelesVillageLayout::BuildSelesAftermath()
 	AppendTrunkBlockersForTrees(Out.TreeTrunkBlockers, Out.PineTrees);
 	AppendTrunkBlockersForTrees(Out.TreeTrunkBlockers, Out.SpruceTrees);
 	AppendTrunkBlockersForTrees(Out.TreeTrunkBlockers, Out.AutumnTrees);
+
+	// Scatter remaining meadow WildflowerBushes after forest trees so none overlap tree trunks
+	constexpr int32 MaxWildflowerAttempts = 15000;
+	for (int32 Attempt = 0; Attempt < MaxWildflowerAttempts && Out.WildflowerBushes.Num() < TargetWildflowerCount; ++Attempt)
+	{
+		const double Wx = NextLcgRange(LcgState, -3400.0, 3500.0);
+		const double Wy = NextLcgRange(LcgState, -3300.0, 3400.0);
+		if (!IsWildflowerCandidateClear(Wx, Wy, Out))
+		{
+			continue;
+		}
+		const double WScale = NextLcgRange(LcgState, 0.84, 1.14);
+		const double WYaw = NextLcgRange(LcgState, 0.0, 360.0);
+		Out.WildflowerBushes.Add(MakeGroundedTransform(Wx, Wy, WYaw, WScale));
+	}
 
 	// 12. Golden-amber Fallen Leaves beneath Ancient Oak, across graveyard meadow, and under inner AutumnTrees (~55)
 	constexpr int32 TargetFallenLeafCount = 55;

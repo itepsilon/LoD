@@ -262,6 +262,45 @@ class TestSelesAssets(unittest.TestCase):
         mean_grass = sum(max(0.0, 1.0 - min(1.0, c[0] + c[1] + c[2] + c[3])) for c in colors) / len(colors)
         self.assertGreater(mean_grass, 0.15, f"Residual Grass mean too low: {mean_grass}")
 
+    def test_terrain_stair_bed_depressed_and_steps_cobble_painted(self) -> None:
+        import math
+
+        path = os.path.join(MESH_DIR, "SM_Seles_Terrain.glb")
+        self.assertTrue(os.path.isfile(path), f"Missing {path}")
+        gltf, blob = parse_glb(path)
+        prim = gltf["meshes"][0]["primitives"][0]
+        positions = read_accessor(gltf, blob, prim["attributes"]["POSITION"])
+        normals = read_accessor(gltf, blob, prim["attributes"]["NORMAL"])
+        colors = read_color_accessor(gltf, blob, prim["attributes"]["COLOR_0"])
+
+        ax, ay, bx, by = 7.0, -18.5, 13.5, -21.0
+        dx, dy = bx - ax, by - ay
+        l2 = dx * dx + dy * dy
+        bed_verts = 0
+        tread_zs: set[int] = set()
+        for p, n, c in zip(positions, normals, colors):
+            x_ue, z_ue, y_ue = p[0], p[1], p[2]
+            t = max(0.0, min(1.0, ((x_ue - ax) * dx + (y_ue - ay) * dy) / l2))
+            px, py = ax + t * dx, ay + t * dy
+            d = math.hypot(x_ue - px, y_ue - py)
+            if d <= 1.25 and 0.10 <= t <= 0.90 and 0.50 <= n[1] <= 0.985:
+                bed_verts += 1
+                self.assertLessEqual(
+                    z_ue,
+                    2.20 * t - 0.35,
+                    f"Terrain grid vertex inside stair footprint not depressed: t={t:.2f} d={d:.2f} z={z_ue:.3f}",
+                )
+            if 1.56 <= d <= 1.66 and 0.02 <= t <= 0.98 and n[1] > 0.998:
+                tread_zs.add(round(z_ue * 100.0))
+                self.assertGreater(c[1], 0.98, f"Stair tread missing Cobble G=1.0 vertex color: {c}")
+                self.assertLess(c[0] + c[2] + c[3], 0.05, f"Stair tread has non-Cobble splat weights: {c}")
+            if 1.58 <= d <= 1.91 and 0.02 <= t <= 0.98 and abs(n[1]) < 0.05:
+                self.assertGreater(c[1], 0.98, f"Stair cheek curb missing Cobble G=1.0 vertex color: {c}")
+                self.assertLess(c[0] + c[2] + c[3], 0.05, f"Stair cheek curb has non-Cobble splat weights: {c}")
+
+        self.assertGreaterEqual(bed_verts, 25, f"Expected >=25 depressed stair bed vertices, got {bed_verts}")
+        self.assertEqual(len(tread_zs), 11, f"Expected 11 distinct stone stair tread elevations, got {sorted(tread_zs)}")
+
     def test_world_pbr_textures_present(self) -> None:
         for prefix in WORLD_TEX_PREFIXES:
             for suffix in ("BC", "N", "ORM"):
