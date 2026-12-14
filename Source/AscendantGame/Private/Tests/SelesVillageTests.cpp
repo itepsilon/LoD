@@ -1250,7 +1250,7 @@ END_DEFINE_SPEC(FSelesVillageContentAssetsSpec)
 
 void FSelesVillageContentAssetsSpec::Define()
 {
-	It(TEXT("loads all 32 Seles meshes, vertex-blended terrain & AAA VFX/landmark materials, Niagara VFX, L_SelesVillage map, authored stage slots, and walkable line-trace collisions"), [this]()
+	It(TEXT("loads all 39 Seles meshes, vertex-blended terrain & AAA VFX/landmark materials, Niagara VFX, L_SelesVillage map, authored stage slots, and walkable line-trace collisions"), [this]()
 	{
 		struct FSelesMeshExpectation
 		{
@@ -1262,7 +1262,9 @@ void FSelesVillageContentAssetsSpec::Define()
 
 		static constexpr FSelesMeshExpectation ExpectedMeshes[] = {
 			{ TEXT("SM_Seles_Terrain"), 1, true, true },
+			{ TEXT("SM_Seles_VistaRing"), 1, true, false },
 			{ TEXT("SM_Seles_CreekWater"), 1, false, false },
+			{ TEXT("SM_Seles_Waterfall"), 1, false, false },
 			{ TEXT("SM_Seles_ManorHouse"), 1, true, true },
 			{ TEXT("SM_Seles_CottageIntact"), 1, true, true },
 			{ TEXT("SM_Seles_CottageShingled"), 1, true, true },
@@ -1270,6 +1272,7 @@ void FSelesVillageContentAssetsSpec::Define()
 			{ TEXT("SM_Seles_Well"), 1, true, true },
 			{ TEXT("SM_Seles_AncientTree"), 1, true, true },
 			{ TEXT("SM_Seles_PineTree"), 1, true, false },
+			{ TEXT("SM_Seles_SpruceTree"), 1, true, false },
 			{ TEXT("SM_Seles_AutumnTree"), 1, true, false },
 			{ TEXT("SM_Seles_CliffBoulder"), 1, true, true },
 			{ TEXT("SM_Seles_SavePoint"), 1, true, true },
@@ -1293,6 +1296,33 @@ void FSelesVillageContentAssetsSpec::Define()
 			{ TEXT("SM_Seles_StardustGlint"), 1, false, false },
 			{ TEXT("SM_Seles_GrassTuft"), 1, false, false },
 			{ TEXT("SM_Seles_FernBush"), 1, false, false },
+			{ TEXT("SM_Seles_WildflowerBush"), 1, false, false },
+			{ TEXT("SM_Seles_CreekReeds"), 1, false, false },
+			{ TEXT("SM_Seles_SteppingStone"), 1, true, false },
+			{ TEXT("SM_Seles_FallenLeaves"), 1, false, false },
+		};
+		static_assert(UE_ARRAY_COUNT(ExpectedMeshes) == 39, "Expected exactly 39 Seles StaticMeshes");
+
+		struct FSelesMeshSlot0MaterialExpectation
+		{
+			const TCHAR* MeshName;
+			const TCHAR* MaterialName;
+		};
+		static constexpr FSelesMeshSlot0MaterialExpectation ExpectedMeshSlot0Materials[] = {
+			{ TEXT("SM_Seles_Terrain"), TEXT("M_Seles_TerrainMaster") },
+			{ TEXT("SM_Seles_VistaRing"), TEXT("M_Seles_VistaMountains") },
+			{ TEXT("SM_Seles_CreekWater"), TEXT("M_Seles_Water") },
+			{ TEXT("SM_Seles_Waterfall"), TEXT("M_Seles_Waterfall") },
+			{ TEXT("SM_Seles_PineTree"), TEXT("M_Seles_PineTree") },
+			{ TEXT("SM_Seles_SpruceTree"), TEXT("M_Seles_SpruceTree") },
+			{ TEXT("SM_Seles_AutumnTree"), TEXT("M_Seles_AutumnTree") },
+			{ TEXT("SM_Seles_AncientTree"), TEXT("M_Seles_AncientTree") },
+			{ TEXT("SM_Seles_VillageClutter"), TEXT("M_Seles_VillageClutter") },
+			{ TEXT("SM_Seles_StoneWall"), TEXT("M_Seles_StoneWall") },
+			{ TEXT("SM_Seles_WildflowerBush"), TEXT("M_Seles_WildflowerBush") },
+			{ TEXT("SM_Seles_CreekReeds"), TEXT("M_Seles_CreekReeds") },
+			{ TEXT("SM_Seles_SteppingStone"), TEXT("M_Seles_Stone") },
+			{ TEXT("SM_Seles_FallenLeaves"), TEXT("M_Seles_FallenLeaves") },
 		};
 
 		for (const FSelesMeshExpectation& Spec : ExpectedMeshes)
@@ -1319,17 +1349,19 @@ void FSelesVillageContentAssetsSpec::Define()
 					TestTrue(
 						FString::Printf(TEXT("%s slot %d uses authored M_Seles_* material (%s)"), Spec.AssetName, SlotIdx, *SlotMat->GetName()),
 						SlotMat->GetName().StartsWith(TEXT("M_Seles_")));
-					if (FCString::Strcmp(Spec.AssetName, TEXT("SM_Seles_Terrain")) == 0 && SlotIdx == 0)
+					if (SlotIdx == 0)
 					{
-						TestEqual(TEXT("SM_Seles_Terrain uses M_Seles_TerrainMaster"), SlotMat->GetName(), FString(TEXT("M_Seles_TerrainMaster")));
-					}
-					else if (FCString::Strcmp(Spec.AssetName, TEXT("SM_Seles_PineTree")) == 0 && SlotIdx == 0)
-					{
-						TestEqual(TEXT("SM_Seles_PineTree uses M_Seles_PineTree"), SlotMat->GetName(), FString(TEXT("M_Seles_PineTree")));
-					}
-					else if (FCString::Strcmp(Spec.AssetName, TEXT("SM_Seles_AutumnTree")) == 0 && SlotIdx == 0)
-					{
-						TestEqual(TEXT("SM_Seles_AutumnTree uses M_Seles_AutumnTree"), SlotMat->GetName(), FString(TEXT("M_Seles_AutumnTree")));
+						for (const FSelesMeshSlot0MaterialExpectation& Slot0Spec : ExpectedMeshSlot0Materials)
+						{
+							if (FCString::Strcmp(Spec.AssetName, Slot0Spec.MeshName) == 0)
+							{
+								TestEqual(
+									FString::Printf(TEXT("%s uses %s"), Spec.AssetName, Slot0Spec.MaterialName),
+									SlotMat->GetName(),
+									FString(Slot0Spec.MaterialName));
+								break;
+							}
+						}
 					}
 				}
 			}
@@ -1355,49 +1387,59 @@ void FSelesVillageContentAssetsSpec::Define()
 			TestFalse(TEXT("T_Seles_VfxNoise is non-sRGB linear"), static_cast<bool>(VfxNoiseTex->SRGB));
 		}
 
-		// Verify all 33 Seles materials (vertex-blended TerrainMaster, foam Water, animated 3D VFX, wind-sway foliage, emissive landmarks, and PBR sets)
+		// Verify all 41 Seles materials (triplanar height-blended TerrainMaster, alpine VistaMountains, refractive Water, Waterfall, daylight VFX, subsurface foliage/trees, and PBR sets)
 		struct FSelesMatExpectation
 		{
 			const TCHAR* MatName;
 			EBlendMode ExpectedBlendMode;
 			bool bExpectUnlit;
 			bool bExpectTwoSided;
+			EMaterialShadingModel ExpectedShadingModel;
 		};
 		static constexpr FSelesMatExpectation ExpectedMaterials[] = {
-			{ TEXT("M_Seles_TerrainMaster"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_Water"), EBlendMode::BLEND_Translucent, false, true },
-			{ TEXT("M_Seles_SmokePlume"), EBlendMode::BLEND_Translucent, false, true },
-			{ TEXT("M_Seles_FireFlame"), EBlendMode::BLEND_Additive, true, true },
-			{ TEXT("M_Seles_Embers"), EBlendMode::BLEND_Additive, true, true },
-			{ TEXT("M_Seles_Stardust"), EBlendMode::BLEND_Additive, true, true },
-			{ TEXT("M_Seles_FoliageGrass"), EBlendMode::BLEND_Opaque, false, true },
-			{ TEXT("M_Seles_FoliageFern"), EBlendMode::BLEND_Opaque, false, true },
-			{ TEXT("M_Seles_SavePoint"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_Lantern"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_CharredWood"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_CottageShingled"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_PineTree"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_AutumnTree"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_CliffBoulder"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_TreasureChest"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_ArcheryTarget"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_CliffRock"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_Grass"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_DirtRoad"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_Cobble"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_ScorchedAsh"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_Wood"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_Stone"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_FoliagePine"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_FoliageAutumn"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_Manor"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_CottageIntact"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_CottageBurned"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_Well"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_AncientTree"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_Footbridge"), EBlendMode::BLEND_Opaque, false, false },
-			{ TEXT("M_Seles_TimberGate"), EBlendMode::BLEND_Opaque, false, false },
+			{ TEXT("M_Seles_TerrainMaster"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_VistaMountains"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_Water"), EBlendMode::BLEND_Translucent, false, true, MSM_DefaultLit },
+			{ TEXT("M_Seles_Waterfall"), EBlendMode::BLEND_Translucent, false, true, MSM_DefaultLit },
+			{ TEXT("M_Seles_SmokePlume"), EBlendMode::BLEND_Translucent, false, true, MSM_DefaultLit },
+			{ TEXT("M_Seles_FireFlame"), EBlendMode::BLEND_Additive, true, true, MSM_Unlit },
+			{ TEXT("M_Seles_Embers"), EBlendMode::BLEND_Additive, true, true, MSM_Unlit },
+			{ TEXT("M_Seles_Stardust"), EBlendMode::BLEND_Additive, true, true, MSM_Unlit },
+			{ TEXT("M_Seles_FoliageGrass"), EBlendMode::BLEND_Opaque, false, true, MSM_TwoSidedFoliage },
+			{ TEXT("M_Seles_FoliageFern"), EBlendMode::BLEND_Opaque, false, true, MSM_TwoSidedFoliage },
+			{ TEXT("M_Seles_WildflowerBush"), EBlendMode::BLEND_Opaque, false, true, MSM_TwoSidedFoliage },
+			{ TEXT("M_Seles_CreekReeds"), EBlendMode::BLEND_Opaque, false, true, MSM_TwoSidedFoliage },
+			{ TEXT("M_Seles_FallenLeaves"), EBlendMode::BLEND_Opaque, false, true, MSM_TwoSidedFoliage },
+			{ TEXT("M_Seles_SavePoint"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_Lantern"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_CharredWood"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_CottageShingled"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_PineTree"), EBlendMode::BLEND_Opaque, false, false, MSM_Subsurface },
+			{ TEXT("M_Seles_SpruceTree"), EBlendMode::BLEND_Opaque, false, false, MSM_Subsurface },
+			{ TEXT("M_Seles_AutumnTree"), EBlendMode::BLEND_Opaque, false, false, MSM_Subsurface },
+			{ TEXT("M_Seles_CliffBoulder"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_TreasureChest"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_ArcheryTarget"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_VillageClutter"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_StoneWall"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_CliffRock"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_Grass"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_DirtRoad"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_Cobble"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_ScorchedAsh"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_Wood"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_Stone"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_FoliagePine"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_FoliageAutumn"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_Manor"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_CottageIntact"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_CottageBurned"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_Well"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_AncientTree"), EBlendMode::BLEND_Opaque, false, false, MSM_Subsurface },
+			{ TEXT("M_Seles_Footbridge"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
+			{ TEXT("M_Seles_TimberGate"), EBlendMode::BLEND_Opaque, false, false, MSM_DefaultLit },
 		};
+		static_assert(UE_ARRAY_COUNT(ExpectedMaterials) == 41, "Expected exactly 41 Seles materials");
 		for (const FSelesMatExpectation& MatSpec : ExpectedMaterials)
 		{
 			const FString MatPkg = FString::Printf(TEXT("/Game/Environment/Seles/Materials/%s"), MatSpec.MatName);
@@ -1408,6 +1450,9 @@ void FSelesVillageContentAssetsSpec::Define()
 			{
 				TestEqual(FString::Printf(TEXT("%s blend mode"), MatSpec.MatName), Mat->GetBlendMode(), MatSpec.ExpectedBlendMode);
 				TestEqual(FString::Printf(TEXT("%s IsUnlit"), MatSpec.MatName), Mat->GetShadingModels().IsUnlit(), MatSpec.bExpectUnlit);
+				TestTrue(
+					FString::Printf(TEXT("%s ShadingModel"), MatSpec.MatName),
+					Mat->GetShadingModels().HasShadingModel(MatSpec.ExpectedShadingModel));
 				TestEqual(FString::Printf(TEXT("%s IsTwoSided"), MatSpec.MatName), Mat->IsTwoSided(), MatSpec.bExpectTwoSided);
 			}
 		}
@@ -1422,7 +1467,36 @@ void FSelesVillageContentAssetsSpec::Define()
 		TestNotNull(TEXT("NS_Seles_SmokePlume loaded"), SmokeSystem);
 		TestNotNull(TEXT("NS_Seles_Embers loaded"), EmberSystem);
 
-		// Verify /Game/Maps/L_SelesVillage exists, loads, configures SelesFieldGameMode, and pre-places ASelesVillageStage
+		auto VerifyAuthoredComp = [this](const TCHAR* Label, const UStaticMeshComponent* Comp, const TCHAR* ExpectedMeshName = nullptr)
+		{
+			if (!TestNotNull(Label, Comp))
+			{
+				return;
+			}
+			const UStaticMesh* Mesh = Comp->GetStaticMesh().Get();
+			if (TestNotNull(FString::Printf(TEXT("%s has StaticMesh"), Label), Mesh))
+			{
+				TestTrue(
+					FString::Printf(TEXT("%s uses authored SM_Seles_* mesh (%s)"), Label, *Mesh->GetName()),
+					Mesh->GetName().StartsWith(TEXT("SM_Seles_")));
+				if (ExpectedMeshName)
+				{
+					TestEqual(
+						FString::Printf(TEXT("%s uses expected mesh %s"), Label, ExpectedMeshName),
+						Mesh->GetName(),
+						FString(ExpectedMeshName));
+				}
+			}
+			TestEqual(FString::Printf(TEXT("%s has zero fallback material overrides"), Label), Comp->GetNumOverrideMaterials(), 0);
+			if (const UMaterialInterface* Mat0 = Comp->GetMaterial(0); TestNotNull(FString::Printf(TEXT("%s slot 0 material valid"), Label), Mat0))
+			{
+				TestTrue(
+					FString::Printf(TEXT("%s slot 0 is authored M_Seles_* (%s)"), Label, *Mat0->GetName()),
+					Mat0->GetName().StartsWith(TEXT("M_Seles_")));
+			}
+		};
+
+		// Verify /Game/Maps/L_SelesVillage exists, loads, configures SelesFieldGameMode, and pre-places ASelesVillageStage with authored new components
 		TestTrue(TEXT("L_SelesVillage package exists"), FPackageName::DoesPackageExist(TEXT("/Game/Maps/L_SelesVillage")));
 		const UWorld* SelesMapWorld = LoadObject<UWorld>(nullptr, TEXT("/Game/Maps/L_SelesVillage.L_SelesVillage"));
 		if (TestNotNull(TEXT("L_SelesVillage UWorld loaded"), SelesMapWorld))
@@ -1437,14 +1511,36 @@ void FSelesVillageContentAssetsSpec::Define()
 			if (TestNotNull(TEXT("L_SelesVillage PersistentLevel valid"), SelesMapWorld->PersistentLevel.Get()))
 			{
 				int32 MapStageCount = 0;
+				const ASelesVillageStage* MapStage = nullptr;
 				for (const AActor* Actor : SelesMapWorld->PersistentLevel->Actors)
 				{
-					if (Actor && Actor->IsA<ASelesVillageStage>())
+					if (const ASelesVillageStage* CandidateStage = Cast<ASelesVillageStage>(Actor))
 					{
 						++MapStageCount;
+						if (!MapStage)
+						{
+							MapStage = CandidateStage;
+						}
 					}
 				}
 				TestEqual(TEXT("L_SelesVillage pre-places exactly one ASelesVillageStage"), MapStageCount, 1);
+				if (TestNotNull(TEXT("L_SelesVillage pre-placed ASelesVillageStage valid"), MapStage))
+				{
+					VerifyAuthoredComp(TEXT("MapStage.TerrainComp"), MapStage->GetTerrainComp(), TEXT("SM_Seles_Terrain"));
+					VerifyAuthoredComp(TEXT("MapStage.VistaRingComp"), MapStage->GetVistaRingComp(), TEXT("SM_Seles_VistaRing"));
+					VerifyAuthoredComp(TEXT("MapStage.WaterComp"), MapStage->GetWaterComp(), TEXT("SM_Seles_CreekWater"));
+					VerifyAuthoredComp(TEXT("MapStage.WaterfallComp"), MapStage->GetWaterfallComp(), TEXT("SM_Seles_Waterfall"));
+					VerifyAuthoredComp(TEXT("MapStage.SpruceTreesHISM"), MapStage->GetSpruceTreesHISM(), TEXT("SM_Seles_SpruceTree"));
+					VerifyAuthoredComp(TEXT("MapStage.WildflowerBushesHISM"), MapStage->GetWildflowerBushesHISM(), TEXT("SM_Seles_WildflowerBush"));
+					VerifyAuthoredComp(TEXT("MapStage.CreekReedsHISM"), MapStage->GetCreekReedsHISM(), TEXT("SM_Seles_CreekReeds"));
+					VerifyAuthoredComp(TEXT("MapStage.SteppingStonesHISM"), MapStage->GetSteppingStonesHISM(), TEXT("SM_Seles_SteppingStone"));
+					VerifyAuthoredComp(TEXT("MapStage.FallenLeavesHISM"), MapStage->GetFallenLeavesHISM(), TEXT("SM_Seles_FallenLeaves"));
+					TestTrue(TEXT("MapStage.SpruceTreesHISM has instances"), MapStage->GetSpruceTreesHISM() && MapStage->GetSpruceTreesHISM()->GetInstanceCount() > 0);
+					TestTrue(TEXT("MapStage.WildflowerBushesHISM has instances"), MapStage->GetWildflowerBushesHISM() && MapStage->GetWildflowerBushesHISM()->GetInstanceCount() > 0);
+					TestTrue(TEXT("MapStage.CreekReedsHISM has instances"), MapStage->GetCreekReedsHISM() && MapStage->GetCreekReedsHISM()->GetInstanceCount() > 0);
+					TestTrue(TEXT("MapStage.SteppingStonesHISM has instances"), MapStage->GetSteppingStonesHISM() && MapStage->GetSteppingStonesHISM()->GetInstanceCount() > 0);
+					TestTrue(TEXT("MapStage.FallenLeavesHISM has instances"), MapStage->GetFallenLeavesHISM() && MapStage->GetFallenLeavesHISM()->GetInstanceCount() > 0);
+				}
 			}
 		}
 
@@ -1464,30 +1560,10 @@ void FSelesVillageContentAssetsSpec::Define()
 
 		TestTrue(TEXT("ASelesVillageStage IsUsingAuthoredMeshes() is true"), Stage->IsUsingAuthoredMeshes());
 
-		auto VerifyAuthoredComp = [this](const TCHAR* Label, const UStaticMeshComponent* Comp)
-		{
-			if (!TestNotNull(Label, Comp))
-			{
-				return;
-			}
-			const UStaticMesh* Mesh = Comp->GetStaticMesh().Get();
-			if (TestNotNull(FString::Printf(TEXT("%s has StaticMesh"), Label), Mesh))
-			{
-				TestTrue(
-					FString::Printf(TEXT("%s uses authored SM_Seles_* mesh (%s)"), Label, *Mesh->GetName()),
-					Mesh->GetName().StartsWith(TEXT("SM_Seles_")));
-			}
-			TestEqual(FString::Printf(TEXT("%s has zero fallback material overrides"), Label), Comp->GetNumOverrideMaterials(), 0);
-			if (const UMaterialInterface* Mat0 = Comp->GetMaterial(0); TestNotNull(FString::Printf(TEXT("%s slot 0 material valid"), Label), Mat0))
-			{
-				TestTrue(
-					FString::Printf(TEXT("%s slot 0 is authored M_Seles_* (%s)"), Label, *Mat0->GetName()),
-					Mat0->GetName().StartsWith(TEXT("M_Seles_")));
-			}
-		};
-
-		VerifyAuthoredComp(TEXT("TerrainComp"), Stage->GetTerrainComp());
-		VerifyAuthoredComp(TEXT("WaterComp"), Stage->GetWaterComp());
+		VerifyAuthoredComp(TEXT("TerrainComp"), Stage->GetTerrainComp(), TEXT("SM_Seles_Terrain"));
+		VerifyAuthoredComp(TEXT("VistaRingComp"), Stage->GetVistaRingComp(), TEXT("SM_Seles_VistaRing"));
+		VerifyAuthoredComp(TEXT("WaterComp"), Stage->GetWaterComp(), TEXT("SM_Seles_CreekWater"));
+		VerifyAuthoredComp(TEXT("WaterfallComp"), Stage->GetWaterfallComp(), TEXT("SM_Seles_Waterfall"));
 		VerifyAuthoredComp(TEXT("ManorComp"), Stage->GetManorComp());
 		VerifyAuthoredComp(TEXT("WellComp"), Stage->GetWellComp());
 		VerifyAuthoredComp(TEXT("AncientTreeComp"), Stage->GetAncientTreeComp());
@@ -1501,11 +1577,16 @@ void FSelesVillageContentAssetsSpec::Define()
 		VerifyAuthoredComp(TEXT("ShingledCottagesHISM"), Stage->GetShingledCottagesHISM());
 		VerifyAuthoredComp(TEXT("BurnedCottagesHISM"), Stage->GetBurnedCottagesHISM());
 		VerifyAuthoredComp(TEXT("TimberGatesHISM"), Stage->GetTimberGatesHISM());
-		VerifyAuthoredComp(TEXT("PineTreesHISM"), Stage->GetPineTreesHISM());
-		VerifyAuthoredComp(TEXT("AutumnTreesHISM"), Stage->GetAutumnTreesHISM());
-		VerifyAuthoredComp(TEXT("CliffBouldersHISM"), Stage->GetCliffBouldersHISM());
-		VerifyAuthoredComp(TEXT("GrassTuftsHISM"), Stage->GetGrassTuftsHISM());
-		VerifyAuthoredComp(TEXT("FernBushesHISM"), Stage->GetFernBushesHISM());
+		VerifyAuthoredComp(TEXT("PineTreesHISM"), Stage->GetPineTreesHISM(), TEXT("SM_Seles_PineTree"));
+		VerifyAuthoredComp(TEXT("SpruceTreesHISM"), Stage->GetSpruceTreesHISM(), TEXT("SM_Seles_SpruceTree"));
+		VerifyAuthoredComp(TEXT("AutumnTreesHISM"), Stage->GetAutumnTreesHISM(), TEXT("SM_Seles_AutumnTree"));
+		VerifyAuthoredComp(TEXT("CliffBouldersHISM"), Stage->GetCliffBouldersHISM(), TEXT("SM_Seles_CliffBoulder"));
+		VerifyAuthoredComp(TEXT("GrassTuftsHISM"), Stage->GetGrassTuftsHISM(), TEXT("SM_Seles_GrassTuft"));
+		VerifyAuthoredComp(TEXT("FernBushesHISM"), Stage->GetFernBushesHISM(), TEXT("SM_Seles_FernBush"));
+		VerifyAuthoredComp(TEXT("WildflowerBushesHISM"), Stage->GetWildflowerBushesHISM(), TEXT("SM_Seles_WildflowerBush"));
+		VerifyAuthoredComp(TEXT("CreekReedsHISM"), Stage->GetCreekReedsHISM(), TEXT("SM_Seles_CreekReeds"));
+		VerifyAuthoredComp(TEXT("SteppingStonesHISM"), Stage->GetSteppingStonesHISM(), TEXT("SM_Seles_SteppingStone"));
+		VerifyAuthoredComp(TEXT("FallenLeavesHISM"), Stage->GetFallenLeavesHISM(), TEXT("SM_Seles_FallenLeaves"));
 		VerifyAuthoredComp(TEXT("CharredDebrisHISM"), Stage->GetCharredDebrisHISM());
 		VerifyAuthoredComp(TEXT("SplitRailFencesHISM"), Stage->GetSplitRailFencesHISM());
 		VerifyAuthoredComp(TEXT("PalisadeFencesHISM"), Stage->GetPalisadeFencesHISM());
