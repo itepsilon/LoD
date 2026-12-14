@@ -18,6 +18,7 @@ import argparse
 import math
 import os
 import sys
+import tempfile
 import time
 
 import bmesh
@@ -57,11 +58,11 @@ RIGHT_FINGER_CURLS: dict[str, float] = {
 RODIN_NATIVE_CLIPS: dict[str, dict] = {
     "Idle": {
         "source": "human_000040",  # energetic fighting-bounce offensive idle
-        "frame_sequence": list(range(282, 319)) + list(range(1, 33)),  # seamless 69-frame (2.27s) rhythmic spring loop
+        "frame_sequence": list(range(293, 319)) + list(range(1, 34)),  # low-seam 59-frame (1.93s) rhythmic spring loop
         "loop": True,
         "zero_xy_drift": True,
         "xy_scale": 0.35,          # subtle athletic weight transfer without sliding feet
-        "z_amp_scale": 1.40,       # crisp ~2.9 cm continuous rhythmic knee bounce
+        "z_amp_scale": 1.45,       # crisp ~2.8 cm continuous rhythmic knee bounce
         "yaw_deg": -18.0,          # ~20 deg bladed swordsman stance (left crimson pauldron forward)
         "level_shoulders": 0.85,
         "level_clavicles": 0.65,
@@ -70,19 +71,19 @@ RODIN_NATIVE_CLIPS: dict[str, dict] = {
         "thigh_r_yaw_deg": 6.0,
         "foot_r_yaw_deg": 8.0,
         "left_arm_override": {
-            "blend": 0.86,
-            "upperarm_l": (36.0, -18.0, 16.0),
-            "lowerarm_l": (64.0, 0.0, 22.0),
+            "blend": 0.88,
+            "upperarm_l": (36.0, -22.0, -14.0),
+            "lowerarm_l": (58.0, 0.0, -8.0),
             "hand_l": (0.0, 0.0, 0.0),
         },
         "right_arm_override": {
-            "blend": 0.88,
-            "upperarm_r": (16.0, 22.0, -16.0),
-            "lowerarm_r": (46.0, 0.0, -10.0),
-            "hand_r": (-4.0, 6.0, 0.0),
+            "blend": 0.90,
+            "upperarm_r": (18.0, 22.0, 12.0),
+            "lowerarm_r": (38.0, 0.0, 10.0),
+            "hand_r": (-6.0, 8.0, 0.0),
         },
         "curl_left_guard": True,
-        "weapon_r_ue": (-104.0, -10.0, 6.0),
+        "weapon_r_ue": (-116.0, -42.0, 32.0),
     },
     "AscendedIdle": {
         "source": "human_000091",  # wide planted bladed Dragoon power stance (65 cm footing, zero drift)
@@ -141,10 +142,11 @@ RODIN_NATIVE_CLIPS: dict[str, dict] = {
     },
     "VictoryLoop": {
         "source": "human_000015",  # stationary cheering/triumph window (zero XY walk-in drift)
-        "trim_frames": (266, 312), # 47-frame (1.53s) wide triumph bounce
+        "trim_frames": (279, 312), # 34-frame (1.10s) low-seam wide triumph bounce
         "loop": True,
         "zero_xy_drift": True,
         "xy_scale": 0.25,
+        "z_offset_cm": 2.6,        # keep grounded bounce boots clear of floor >= 0 cm
         "yaw_deg": 0.0,
         "level_shoulders": 0.85,
         "level_clavicles": 0.65,
@@ -271,7 +273,7 @@ RODIN_FIELD_CLIPS: dict[str, dict] = {
         "zero_xy_drift": True,
         "xy_scale": 0.30,
         "z_amp_scale": 0.55,       # lively ~2.2 cm buoyant young-warrior rhythm (not hyper hop!)
-        "z_offset_cm": -1.0,
+        "z_offset_cm": -0.5,
         "leg_bend_deg": 5.0,       # soft springy athletic knee bend keeping boots grounded
         "yaw_deg": -15.0,          # square hips cleanly forward
         "level_shoulders": 0.94,   # level shL-shR within <= 2 cm
@@ -1260,19 +1262,30 @@ def build_native_mocap_action(
             nx, ny = 0.0, 0.0
         sampled.append((pel_rest.transposed() @ Vector((nx, ny, nz)), rots))
 
-    # Seamless loop closure for looping clips
-    if spec.get("loop", False) and len(sampled) >= 6:
+    # Seamless multi-frame smoothstep residual loop closure (preserves natural bounce while guaranteeing 0.0 cm seam!)
+    if spec.get("loop", False) and len(sampled) >= 8:
         loc0, rot0 = sampled[0]
-        for back, w_close in ((3, 0.20), (2, 0.55), (1, 1.0)):
-            loc_i, rot_i = sampled[-back]
-            new_loc = loc_i.lerp(loc0, w_close)
+        loc_end, rot_end = sampled[-1]
+        delta_loc = loc0 - loc_end
+        delta_rot: dict[str, Quaternion] = {}
+        for bn, q_end in rot_end.items():
+            q0 = rot0[bn]
+            if q_end.dot(q0) < 0.0:
+                q0 = -q0
+            delta_rot[bn] = (q_end.inverted() @ q0).normalized()
+        k_blend = min(14, max(8, len(sampled) // 4))
+        start_idx = len(sampled) - k_blend
+        q_ident = Quaternion((1.0, 0.0, 0.0, 0.0))
+        for idx in range(start_idx, len(sampled)):
+            t = (idx - start_idx) / max(1, k_blend - 1)
+            w_close = t * t * (3.0 - 2.0 * t)
+            loc_i, rot_i = sampled[idx]
+            new_loc = loc_i + delta_loc * w_close
             new_rot = {}
             for bn, q in rot_i.items():
-                q0 = rot0[bn]
-                if q.dot(q0) < 0.0:
-                    q0 = -q0
-                new_rot[bn] = q.slerp(q0, w_close).normalized()
-            sampled[-back] = (new_loc, new_rot)
+                dq = q_ident.slerp(delta_rot[bn], w_close)
+                new_rot[bn] = (q @ dq).normalized()
+            sampled[idx] = (new_loc, new_rot)
 
     # Ensure quaternion sign continuity across frames
     for i in range(1, len(sampled)):
@@ -1282,10 +1295,10 @@ def build_native_mocap_action(
             if cur_r[bn].dot(prev_r[bn]) < 0.0:
                 cur_r[bn] = -cur_r[bn]
 
-    # Write keyframes onto out_act (frames 1..n_frames at 30 fps)
+    # Write keyframes onto out_act (frames 0..n_frames-1 at 30 fps so glTF times[0] == 0.0)
     set_action(arm, out_act)
     for fi, (pel_loc, rots) in enumerate(sampled):
-        frame = fi + 1
+        frame = fi
         arm.pose.bones["pelvis"].location = pel_loc
         for bn, q in rots.items():
             arm.pose.bones[bn].rotation_quaternion = q
@@ -1353,7 +1366,7 @@ def build_field_idle_fidget_action(
     prev_rots: dict[str, Quaternion] = {}
     for fi in range(n_frames):
         u = fi / (n_frames - 1)
-        frame = fi + 1
+        frame = fi
 
         # Reset strictly to FieldIdle frame 0 base pose
         arm.pose.bones["pelvis"].location = base_pel_loc.copy()
@@ -1366,8 +1379,8 @@ def build_field_idle_fidget_action(
         head_yaw = interp_scalar(glance_keys, u) * w_pose
 
         if w_pose > 1e-4:
-            # 1. Confident weight shift onto left hip (+X UE) + slight hip cock
-            pel_shift_bl = Vector((0.032 * w_pose, 0.0, (-0.015 * w_pose) - 0.005 * tap))
+            # 1. Confident weight shift onto left hip (+X UE) keeping planted left boot grounded above z=0
+            pel_shift_bl = Vector((0.030 * w_pose, 0.0, 0.002 * w_pose))
             arm.pose.bones["pelvis"].location = base_pel_loc + pel_rest.transposed() @ pel_shift_bl
             set_bone_world_delta(arm, "pelvis", bone_world_delta("pelvis") @ ue_euler_to_bl_rot3(0.0, -4.5 * w_pose, -7.0 * w_pose), blend=1.0)
             bpy.context.view_layer.update()
@@ -1454,7 +1467,7 @@ def build_combat_action_on_ue5(arm: bpy.types.Object, cue: str) -> bpy.types.Act
     prev_rots: dict[str, Quaternion] = {}
     for fi in range(num_frames):
         u = fi / (num_frames - 1)
-        frame = fi + 1
+        frame = fi
         for pb in arm.pose.bones:
             pb.location = (0.0, 0.0, 0.0)
             pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
@@ -1641,38 +1654,39 @@ def render_previews(
         ("Anim_FieldIdleFidget", 0.31, (-0.95, -2.85, 1.02), (88, 0, -18), "weapon_back", "s1_field_fidget"),
         ("Anim_FieldWalk", 0.25, (-2.2, -2.4, 1.02), (88, 0, -42), "weapon_back", "s1_field_walk"),
         ("Anim_FieldRun", 0.22, (-2.8, -1.3, 1.02), (88, 0, -65), "weapon_back", "s2_field_run"),
-        ("Anim_Idle", 0.30, (-2.1, -2.5, 1.05), (86, 0, -39), "weapon_r", "s2_battle_idle"),
-        ("Anim_SlashSpin", 0.48, (-3.3, -2.3, 1.15), (85, 0, -56), "weapon_r", "s2_slash_spin"),
+        ("Anim_Idle", 0.30, (-2.55, -2.95, 1.15), (86, 0, -39), "weapon_r", "s2_battle_idle"),
+        ("Anim_SlashSpin", 0.40, (-3.55, -2.65, 1.22), (84, 0, -52), "weapon_r", "s2_slash_spin"),
         ("Anim_SlashThrust", 0.42, (-3.9, -0.75, 1.12), (86, 0, -88), "weapon_r", "s2_slash_thrust"),
         ("Anim_SlashUppercut", 0.46, (-3.0, -3.0, 1.35), (84, 0, -42), "weapon_r", "s3_slash_uppercut"),
         ("Anim_SlashLeapSlam", 0.32, (-3.7, -3.7, 1.72), (84, 0, -42), "weapon_r", "s3_slash_leap_slam"),
         ("Anim_SlashKick", 0.44, (-3.8, -0.25, 1.12), (86, 0, -88), "weapon_r", "s3_slash_kick"),
         ("Anim_DefendLoop", 0.50, (-2.2, -2.5, 1.05), (85, 0, -38), "weapon_r", "s3_defend"),
     ]
-    paths = []
-    for act_name, u, loc, rot, attach_bone, tag in shots:
-        act = bpy.data.actions[act_name]
-        set_action(arm, act)
-        f0, f1 = act.frame_range
-        scene.frame_set(int(round(f0 + u * (f1 - f0))))
-        bpy.context.view_layer.update()
-        sword.matrix_world = arm.matrix_world @ arm.pose.bones[attach_bone].matrix @ sword_local_fix
-        bpy.context.view_layer.update()
-        cam.location = loc
-        cam.rotation_euler = tuple(np.radians(rot))
-        p = os.path.join(out_dir, f"{tag}.png")
-        scene.render.filepath = p
-        bpy.ops.render.render(write_still=True)
-        paths.append(p)
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        paths = []
+        for act_name, u, loc, rot, attach_bone, tag in shots:
+            act = bpy.data.actions[act_name]
+            set_action(arm, act)
+            f0, f1 = act.frame_range
+            scene.frame_set(int(round(f0 + u * (f1 - f0))))
+            bpy.context.view_layer.update()
+            sword.matrix_world = arm.matrix_world @ arm.pose.bones[attach_bone].matrix @ sword_local_fix
+            bpy.context.view_layer.update()
+            cam.location = loc
+            cam.rotation_euler = tuple(np.radians(rot))
+            p = os.path.join(tmp_dir, f"{tag}.png")
+            scene.render.filepath = p
+            bpy.ops.render.render(write_still=True)
+            paths.append(p)
 
-    imgs = []
-    for p in paths:
-        im = bpy.data.images.load(p)
-        w, h = im.size
-        px = np.empty(w * h * 4, dtype=np.float32)
-        im.pixels.foreach_get(px)
-        imgs.append(px.reshape(h, w, 4))
-        bpy.data.images.remove(im)
+        imgs = []
+        for p in paths:
+            im = bpy.data.images.load(p)
+            w, h = im.size
+            px = np.empty(w * h * 4, dtype=np.float32)
+            im.pixels.foreach_get(px)
+            imgs.append(px.reshape(h, w, 4))
+            bpy.data.images.remove(im)
     row1 = np.concatenate(imgs[0:4], axis=1)
     row2 = np.concatenate(imgs[4:8], axis=1)
     row3 = np.concatenate(imgs[8:12], axis=1)
@@ -1814,7 +1828,7 @@ def main() -> None:
     )
     log(f"exported {glb_path} ({os.path.getsize(glb_path) / (1024*1024):.1f} MB)")
 
-    # 7. Render crisp face portrait + 10-panel showcase
+    # 7. Render crisp face portrait + 12-panel showcase
     render_previews(arm, mesh, args.preview_dir)
 
     # 8. Save editable Dart_UE5.blend
