@@ -639,7 +639,7 @@ void AFieldPlayerController::StepFieldWorld(float InDeltaSeconds)
 		return;
 	}
 
-	if (const UWorld* World = GetWorld(); World && World->GetAuthGameMode<ASelesFieldGameMode>() != nullptr)
+	if (IsSelesFieldWorld(GetWorld()))
 	{
 		const FVector HeroLoc = Hero->GetActorLocation();
 		if (!FSelesVillageLayout::IsLocationWithinPlayableBounds(HeroLoc))
@@ -647,6 +647,7 @@ void AFieldPlayerController::StepFieldWorld(float InDeltaSeconds)
 			TeleportControlledHero(
 				FSelesVillageLayout::GetVillageSpawnLocation(),
 				FSelesVillageLayout::GetVillageSpawnYaw());
+			NearestInteractable = nullptr;
 		}
 		ThreatModel.SetZone(0, false, 0.0f);
 		ThreatModel.Reset(0.0f, 0.0f);
@@ -1223,7 +1224,8 @@ void AFieldPlayerController::TeleportControlledHero(const FVector& InLocation, f
 				MoveComp->StopMovementImmediately();
 			}
 		}
-		SetControlRotation(FRotator(-10.0, InYaw, 0.0));
+		const double ControlPitch = IsSelesFieldWorld(GetWorld()) ? -12.0 : -10.0;
+		SetControlRotation(FRotator(ControlPitch, InYaw, 0.0));
 		PrevHeroLocation = ControlledPawn->GetActorLocation();
 		bHasPrevHeroLocation = true;
 	}
