@@ -1,13 +1,14 @@
-"""Builds Dart's UE5 Manny/Quinn 90-bone SkeletalMesh + 19 Animations + 4K Crisp-Face PBR Atlas.
+"""Builds Dart's UE5 Manny/Quinn 91-bone SkeletalMesh + 28 Animations + 4K Crisp-Face PBR Atlas.
 
 Inputs:
-  --rodin-fbx     : Hyper3D Rodin UE5 FBX export (89-bone UE5 Manny rig + neural shell skinning + 10 native mocap clips)
-  --rodin-tex-dir : Original Rodin 2048px PBR texture folder (texture_diffuse/normal/roughness/metallic.png)
-  --face-albedo   : Orthographic front-aligned crisp JRPG face albedo (T_Dart_FaceOrtho_Src.jpg)
+  --rodin-fbx       : Hyper3D Rodin UE5 FBX export (89-bone UE5 Manny rig + neural shell skinning + 10 native mocap clips)
+  --extra-rodin-fbx : Additional Rodin UE5 warrior mocap FBX packs (repeatable)
+  --rodin-tex-dir   : Original Rodin 2048px PBR texture folder (texture_diffuse/normal/roughness/metallic.png)
+  --face-albedo     : Orthographic front-aligned crisp JRPG face albedo (T_Dart_FaceOrtho_Src.jpg)
 
 Outputs (into Content/SourceArt/Dart/):
   - Textures/T_Dart_Atlas_{BC,N,ORM}.png (4096² split-atlas: 3072² body + 942² dedicated crisp face tile)
-  - Dart_UE5.glb                         (50k-tri 6-slot mesh, 90 UE5 Manny bones incl. weapon_r, all 19 Anim_* clips)
+  - Dart_UE5.glb                         (50k-tri 6-slot mesh, 91 UE5 Manny bones incl. weapon_r/weapon_back, all 28 Anim_* clips)
   - Dart_UE5.blend                       (editable Blender master file)
   - Previews/Dart_UE5_{face,showcase}.png
 """
@@ -52,29 +53,148 @@ RIGHT_FINGER_CURLS: dict[str, float] = {
     "thumb_01_r": 32.0, "thumb_02_r": 42.0, "thumb_03_r": 26.0,
 }
 
-# Mapping of Dart's locomotion/reaction cues to Rodin's native UE5 mocap Actions
+# Mapping of Dart's locomotion/stance/reaction cues to Rodin's native UE5 mocap Actions
 RODIN_NATIVE_CLIPS: dict[str, dict] = {
     "Idle": {
-        "source": "human_000093",  # calm masculine standing idle
-        "trim_frames": (1, 91),    # clean 3.0s loop
+        "source": "human_000040",  # energetic fighting-bounce offensive idle
+        "frame_sequence": list(range(282, 319)) + list(range(1, 33)),  # seamless 69-frame (2.27s) rhythmic spring loop
         "loop": True,
-        "yaw_deg": -10.0,          # square hips slightly out of Rodin's +18 deg contrapposto twist
-        "level_shoulders": 0.95,   # level shL-shR from +5.7cm -> ~0.0cm!
-        "level_clavicles": 0.70,   # prevent left clavicle shrug / right clavicle droop
-        "thigh_l_yaw_deg": -12.0,  # align left knee forward
-        "foot_l_yaw_deg": -46.0,   # counter Rodin's +41 deg rest left-foot turnout (+71 deg in Idle -> +12 deg)
+        "zero_xy_drift": True,
+        "xy_scale": 0.35,          # subtle athletic weight transfer without sliding feet
+        "z_amp_scale": 1.40,       # crisp ~2.9 cm continuous rhythmic knee bounce
+        "yaw_deg": -18.0,          # ~20 deg bladed swordsman stance (left crimson pauldron forward)
+        "level_shoulders": 0.85,
+        "level_clavicles": 0.65,
+        "thigh_l_yaw_deg": -8.0,
+        "foot_l_yaw_deg": -14.0,
+        "thigh_r_yaw_deg": 6.0,
+        "foot_r_yaw_deg": 8.0,
+        "left_arm_override": {
+            "blend": 0.86,
+            "upperarm_l": (36.0, -18.0, 16.0),
+            "lowerarm_l": (64.0, 0.0, 22.0),
+            "hand_l": (0.0, 0.0, 0.0),
+        },
         "right_arm_override": {
-            "blend": 0.92,
-            "upperarm_r": (5.0, 9.0, -5.0),
-            "lowerarm_r": (20.0, 0.0, -5.0),
+            "blend": 0.88,
+            "upperarm_r": (16.0, 22.0, -16.0),
+            "lowerarm_r": (46.0, 0.0, -10.0),
+            "hand_r": (-4.0, 6.0, 0.0),
+        },
+        "curl_left_guard": True,
+        "weapon_r_ue": (-104.0, -10.0, 6.0),
+    },
+    "AscendedIdle": {
+        "source": "human_000091",  # wide planted bladed Dragoon power stance (65 cm footing, zero drift)
+        "trim_frames": (1, 60),    # 1.97s loop
+        "loop": True,
+        "zero_xy_drift": True,
+        "z_offset_cm": 4.5,        # subtle Dragoon power levitation
+        "z_amp_scale": 4.0,        # ~1.6 cm luminous breathing hover
+        "yaw_deg": 18.0,
+        "spine_pitch_deg": 7.0,    # proud open Dragoon chest
+        "head_pitch_deg": -5.0,
+        "level_shoulders": 0.85,
+        "level_clavicles": 0.60,
+        "left_arm_override": {
+            "blend": 0.90,
+            "upperarm_l": (44.0, -34.0, 14.0),
+            "lowerarm_l": (52.0, 0.0, 18.0),
+            "hand_l": (0.0, 0.0, 0.0),
+        },
+        "right_arm_override": {
+            "blend": 0.90,
+            "upperarm_r": (38.0, 34.0, -14.0),
+            "lowerarm_r": (34.0, 0.0, -12.0),
             "hand_r": (0.0, 0.0, 0.0),
         },
-        "weapon_r_ue": (-132.0, 26.0, 0.0),
+        "curl_left_guard": True,
+        "weapon_r_ue": (-86.0, 16.0, -8.0),
+    },
+    "DefendLoop": {
+        "source": "human_000091",  # wide planted bladed fighter stance (zero drift)
+        "trim_frames": (1, 60),
+        "loop": True,
+        "zero_xy_drift": True,
+        "z_offset_cm": -4.0,
+        "z_amp_scale": 3.5,        # ~1.4 cm braced guard breath
+        "leg_bend_deg": 10.0,      # deepen athletic low guard bend keeping boots planted
+        "yaw_deg": 16.0,
+        "spine_pitch_deg": -12.0,
+        "head_pitch_deg": 12.0,
+        "level_shoulders": 0.85,
+        "level_clavicles": 0.60,
+        "left_arm_override": {
+            "blend": 0.92,
+            "upperarm_l": (56.0, 12.0, 22.0),
+            "lowerarm_l": (68.0, 0.0, 22.0),
+            "hand_l": (0.0, 0.0, 0.0),
+        },
+        "right_arm_override": {
+            "blend": 0.92,
+            "upperarm_r": (62.0, -8.0, -18.0),
+            "lowerarm_r": (68.0, 0.0, -24.0),
+            "hand_r": (0.0, 0.0, 0.0),
+        },
+        "curl_left_guard": True,
+        "weapon_r_ue": (-56.0, 56.0, 28.0),
+    },
+    "VictoryLoop": {
+        "source": "human_000015",  # stationary cheering/triumph window (zero XY walk-in drift)
+        "trim_frames": (266, 312), # 47-frame (1.53s) wide triumph bounce
+        "loop": True,
+        "zero_xy_drift": True,
+        "xy_scale": 0.25,
+        "yaw_deg": 0.0,
+        "level_shoulders": 0.85,
+        "level_clavicles": 0.65,
+        "thigh_l_yaw_deg": -8.0,
+        "foot_l_yaw_deg": -28.0,
+        "left_arm_override": {
+            "blend": 0.80,
+            "upperarm_l": (22.0, -22.0, 12.0),
+            "lowerarm_l": (56.0, 0.0, 16.0),
+            "hand_l": (0.0, 0.0, 0.0),
+        },
+        "right_arm_override": {
+            "blend": 0.92,
+            "upperarm_r": (136.0, -18.0, -8.0),
+            "lowerarm_r": (20.0, 0.0, -8.0),
+            "hand_r": (0.0, 0.0, 0.0),
+        },
+        "curl_left_guard": True,
+        "weapon_r_ue": (-124.0, 14.0, 0.0),
+    },
+    "SlashKick": {
+        "source": "human_000059",  # Rodin standing melee high kick (foot_r.z ~ 149 cm @ f19 = 0.44!)
+        "trim_frames": (1, 44),
+        "resample_count": 30,      # crisp 0.97s combat Addition tempo with peak right at u=0.44
+        "loop": False,
+        "zero_xy_drift": True,
+        "xy_anchor": "start",
+        "xy_scale": 0.30,          # compact +16 cm kick balance shift with 0 cm net XY drift
+        "pin_end_xy": True,
+        "yaw_deg": 0.0,
+        "left_arm_override": {
+            "blend": 0.82,
+            "upperarm_l": (44.0, -26.0, 18.0),
+            "lowerarm_l": (64.0, 0.0, 16.0),
+            "hand_l": (0.0, 0.0, 0.0),
+        },
+        "right_arm_override": {
+            "blend": 0.88,
+            "upperarm_r": (-34.0, 34.0, 18.0),
+            "lowerarm_r": (24.0, 0.0, -10.0),
+            "hand_r": (0.0, 0.0, 0.0),
+        },
+        "curl_left_guard": True,
+        "weapon_r_ue": (44.0, 22.0, -8.0),
     },
     "RunForward": {
         "source": "human_000200",  # masculine athletic forward run loop (2.53s) — Battle sword-in-hand charge
         "trim_frames": None,
         "loop": True,
+        "zero_xy_drift": True,
         "yaw_deg": -11.0,          # remove Rodin's constant +12 deg contrapposto hip yaw bias
         "level_shoulders": 0.85,   # eliminate +4.5cm left-high shoulder bias (keep subtle symmetric +-1.5cm bob)
         "level_clavicles": 0.65,
@@ -142,25 +262,45 @@ RODIN_NATIVE_CLIPS: dict[str, dict] = {
     },
 }
 
-# Field exploration clips (unarmed natural arm swing, sword sheathed diagonally on `weapon_back`!)
+# Field exploration clips (unarmed natural arm poise, sword sheathed diagonally on `weapon_back`!)
 RODIN_FIELD_CLIPS: dict[str, dict] = {
     "FieldIdle": {
-        "source": "human_000093",  # calm masculine standing idle, both arms relaxed
-        "trim_frames": (1, 91),
+        "source": "human_000025",  # upbeat buoyant young-warrior idle (42..47 cm athletic stance, 2.93s)
+        "trim_frames": (1, 89),
         "loop": True,
-        "yaw_deg": -10.0,
-        "level_shoulders": 0.95,
-        "level_clavicles": 0.70,
-        "thigh_l_yaw_deg": -12.0,
-        "foot_l_yaw_deg": -46.0,
-        "right_arm_override": None,
+        "zero_xy_drift": True,
+        "xy_scale": 0.30,
+        "z_amp_scale": 0.55,       # lively ~2.2 cm buoyant young-warrior rhythm (not hyper hop!)
+        "z_offset_cm": -1.0,
+        "leg_bend_deg": 5.0,       # soft springy athletic knee bend keeping boots grounded
+        "yaw_deg": -15.0,          # square hips cleanly forward
+        "level_shoulders": 0.94,   # level shL-shR within <= 2 cm
+        "level_clavicles": 0.72,
+        "thigh_l_yaw_deg": -10.0,
+        "foot_l_yaw_deg": -24.0,   # counter +54 deg raw left-foot turnout -> ~+5 deg
+        "thigh_r_yaw_deg": 8.0,
+        "foot_r_yaw_deg": 24.0,    # counter -24 deg raw right-foot turnout -> ~-7 deg
+        "left_arm_override": {
+            "blend": 0.72,
+            "upperarm_l": (6.0, -14.0, 6.0),
+            "lowerarm_l": (26.0, 0.0, 8.0),
+            "hand_l": (0.0, 0.0, 0.0),
+        },
+        "right_arm_override": {
+            "blend": 0.72,
+            "upperarm_r": (6.0, 14.0, -6.0),
+            "lowerarm_r": (26.0, 0.0, -8.0),
+            "hand_r": (0.0, 0.0, 0.0),
+        },
         "curl_right_fist": False,
+        "curl_natural_hands": True,
         "weapon_r_ue": (-132.0, 26.0, 0.0),
     },
     "FieldWalk": {
         "source": "human_000089",  # natural masculine walking cycle (1.03s, zero hip sway, wide stance)
         "trim_frames": None,
         "loop": True,
+        "zero_xy_drift": True,
         "yaw_deg": -8.0,
         "level_shoulders": 0.65,
         "level_clavicles": 0.50,
@@ -168,19 +308,24 @@ RODIN_FIELD_CLIPS: dict[str, dict] = {
         "foot_l_yaw_deg": -36.0,
         "right_arm_override": None,
         "curl_right_fist": False,
+        "curl_natural_hands": True,
         "weapon_r_ue": (-132.0, 26.0, 0.0),
     },
     "FieldRun": {
         "source": "human_000200",  # masculine athletic forward run loop (2.53s), both arms pumping freely
         "trim_frames": None,
         "loop": True,
+        "zero_xy_drift": True,
         "yaw_deg": -11.0,
+        "spine_pitch_deg": -5.0,   # crisp +5 deg athletic forward sprint lean!
+        "head_pitch_deg": 4.0,     # eyes level forward along trail
         "level_shoulders": 0.85,
         "level_clavicles": 0.65,
         "thigh_l_yaw_deg": -10.0,
         "foot_l_yaw_deg": -34.0,
         "right_arm_override": None,
         "curl_right_fist": False,
+        "curl_natural_hands": True,
         "weapon_r_ue": (-132.0, 26.0, 0.0),
     },
 }
@@ -893,22 +1038,39 @@ def set_bone_world_delta(
         pb.rotation_quaternion = cur.slerp(q_target, blend).normalized()
 
 
-def apply_curled_right_fist(arm: bpy.types.Object) -> None:
-    """Curls all 5 UE5 Manny right-hand fingers cleanly around the broadblade grip!"""
-    # Compute palm inward curl axis in world space from current hand_r orientation:
-    # At rest, palm faces +X (inward toward right thigh) and fingers extend along -Z, so curling fingers
-    # into palm rotates around local thumb-to-pinky / forward axis (~hand_r local +Z in Manny)!
+def apply_curled_right_fist(arm: bpy.types.Object, scale: float = 1.0) -> None:
+    """Curls all 5 UE5 Manny right-hand fingers cleanly around the broadblade grip (or softer when scale < 1)."""
     for fname, deg in RIGHT_FINGER_CURLS.items():
         pb = arm.pose.bones.get(fname)
         if pb is None:
             continue
-        # In UE5 Manny right hand, finger flexion curls around local -Z; thumb opposes inward over fingers!
+        d = deg * scale
         if fname.startswith("thumb_01"):
-            pb.rotation_quaternion = Euler((math.radians(-14.0), math.radians(-22.0), math.radians(deg * 0.8)), "XYZ").to_quaternion()
+            pb.rotation_quaternion = Euler((math.radians(-14.0 * scale), math.radians(-22.0 * scale), math.radians(d * 0.8)), "XYZ").to_quaternion()
         elif fname.startswith("thumb_"):
-            pb.rotation_quaternion = Euler((0.0, math.radians(-12.0), math.radians(deg * 0.7)), "XYZ").to_quaternion()
+            pb.rotation_quaternion = Euler((0.0, math.radians(-12.0 * scale), math.radians(d * 0.7)), "XYZ").to_quaternion()
         else:
-            pb.rotation_quaternion = Euler((0.0, 0.0, math.radians(-deg)), "XYZ").to_quaternion()
+            pb.rotation_quaternion = Euler((0.0, 0.0, math.radians(-d)), "XYZ").to_quaternion()
+
+
+def apply_curled_left_guard_hand(arm: bpy.types.Object, scale: float = 0.42) -> None:
+    """Applies a relaxed athletic semi-curl to left-hand fingers for guard/field poise (never rigid flat paddle)."""
+    for fname, deg in RIGHT_FINGER_CURLS.items():
+        l_name = fname[:-2] + "_l"
+        pb = arm.pose.bones.get(l_name)
+        if pb is None:
+            continue
+        d = deg * scale
+        if l_name.startswith("thumb_01"):
+            q = Euler((math.radians(-10.0 * scale), math.radians(16.0 * scale), math.radians(d * 0.6)), "XYZ").to_quaternion()
+        elif l_name.startswith("thumb_"):
+            q = Euler((0.0, math.radians(8.0 * scale), math.radians(d * 0.5)), "XYZ").to_quaternion()
+        else:
+            q = Euler((0.0, 0.0, math.radians(-d)), "XYZ").to_quaternion()
+        cur = pb.rotation_quaternion.normalized()
+        if cur.dot(q) < 0.0:
+            q = -q
+        pb.rotation_quaternion = cur.slerp(q, min(1.0, scale + 0.25)).normalized()
 
 
 def keyframe_all_pose_bones(arm: bpy.types.Object, frame: int) -> None:
@@ -924,14 +1086,22 @@ def build_native_mocap_action(
     spec: dict,
     src_actions: dict[str, bpy.types.Action],
 ) -> bpy.types.Action:
-    """Bakes a Rodin native UE5 mocap Action into Anim_<cue>, preserving all 89 UE5 bones + adding sword carry & curled fist."""
+    """Bakes a Rodin native UE5 mocap Action into Anim_<cue>, preserving all 91 UE5 bones + warrior posture layering."""
     src_act = src_actions[spec["source"]]
     sf0, sf1 = int(round(src_act.frame_range[0])), int(round(src_act.frame_range[1]))
-    if spec.get("trim_frames"):
-        t0, t1 = spec["trim_frames"]
-        sf0, sf1 = max(sf0, t0), min(sf1, t1)
+    if spec.get("frame_sequence"):
+        raw_seq = [float(f) for f in spec["frame_sequence"]]
+    else:
+        if spec.get("trim_frames"):
+            t0, t1 = spec["trim_frames"]
+            sf0, sf1 = max(sf0, t0), min(sf1, t1)
+        if spec.get("resample_count"):
+            cnt = int(spec["resample_count"])
+            raw_seq = [sf0 + (sf1 - sf0) * (k / max(1, cnt - 1)) for k in range(cnt)]
+        else:
+            raw_seq = [float(f) for f in range(sf0, sf1 + 1)]
 
-    n_frames = sf1 - sf0 + 1
+    n_frames = len(raw_seq)
     out_act = bpy.data.actions.new(name=f"Anim_{cue}")
     out_act.use_fake_user = True
 
@@ -939,34 +1109,36 @@ def build_native_mocap_action(
     r_yaw = Matrix.Rotation(math.radians(yaw_deg), 3, "Z") if abs(yaw_deg) > 1e-3 else Matrix.Identity(3)
     level_sh = float(spec.get("level_shoulders", 0.0))
     level_cl = float(spec.get("level_clavicles", 0.0))
-    thigh_l_yaw = float(spec.get("thigh_l_yaw_deg", 0.0))
-    foot_l_yaw = float(spec.get("foot_l_yaw_deg", 0.0))
-    arm_ov = spec.get("right_arm_override")
+    spine_pitch = float(spec.get("spine_pitch_deg", 0.0))
+    head_pitch = float(spec.get("head_pitch_deg", 0.0))
+    leg_bend = float(spec.get("leg_bend_deg", 0.0))
     weapon_rot_ue = ue_euler_to_bl_rot3(*spec.get("weapon_r_ue", (-130.0, 10.0, 0.0)))
+    pel_rest = arm.data.bones["pelvis"].matrix_local.to_3x3().normalized()
 
     def bone_world_delta(bname: str) -> Matrix:
         brest = arm.data.bones[bname].matrix_local.to_3x3().normalized()
         return arm.pose.bones[bname].matrix.to_3x3().normalized() @ brest.transposed()
 
     # Sample every frame from Rodin's native UE5 action
-    sampled: list[tuple[Vector, dict[str, Quaternion]]] = []
+    sampled_world: list[tuple[Vector, dict[str, Quaternion]]] = []
     scene = bpy.context.scene
     set_action(arm, src_act)
-    for fi in range(n_frames):
-        scene.frame_set(sf0 + fi)
+    for f_float in raw_seq:
+        f_int = int(math.floor(f_float))
+        f_sub = float(f_float - f_int)
+        scene.frame_set(f_int, subframe=f_sub)
         bpy.context.view_layer.update()
 
         # 1. Optional facing/contrapposto yaw adjustment on pelvis world rotation & translation
         if abs(yaw_deg) > 1e-3:
             pel_pb = arm.pose.bones["pelvis"]
-            pel_rest = arm.data.bones["pelvis"].matrix_local.to_3x3().normalized()
             pel_w = bone_world_delta("pelvis")
             set_bone_world_delta(arm, "pelvis", r_yaw @ pel_w, blend=1.0)
             loc_w = pel_rest @ pel_pb.location
             pel_pb.location = pel_rest.transposed() @ (r_yaw @ loc_w)
             bpy.context.view_layer.update()
 
-        # 2. Level clavicles gently while PRESERVING upperarm_l/r world orientations (so left arm never swings behind back!)
+        # 2. Level clavicles gently while PRESERVING upperarm_l/r world orientations
         if level_cl > 1e-3:
             ua_l_w = bone_world_delta("upperarm_l")
             ua_r_w = bone_world_delta("upperarm_r")
@@ -978,71 +1150,119 @@ def build_native_mocap_action(
             set_bone_world_delta(arm, "upperarm_r", ua_r_w, blend=1.0)
             bpy.context.view_layer.update()
 
-        # 3. Level shoulder line (shL.z == shR.z!) across spine while keeping head upright
+        # 3. Level shoulder line (shL.z == shR.z) across spine while keeping head upright
         if level_sh > 1e-3:
             ul = arm.pose.bones["upperarm_l"].head
             ur = arm.pose.bones["upperarm_r"].head
             sh_w = max(0.10, math.hypot(ul.x - ur.x, ul.y - ur.y))
-            sh_roll = math.atan2(ul.z - ur.z, sh_w)  # +rad = left shoulder higher than right
+            sh_roll = math.atan2(ul.z - ur.z, sh_w)
             fix_rad = sh_roll * level_sh
             if abs(fix_rad) > 1e-4:
-                # +rad around Blender world +Y lowers +X (left shoulder) and raises -X (right shoulder)
                 for sp_bone, frac in (("spine_01", 0.45), ("spine_03", 0.35), ("spine_05", 0.20)):
                     r_fix = Matrix.Rotation(fix_rad * frac, 3, "Y")
                     set_bone_world_delta(arm, sp_bone, r_fix @ bone_world_delta(sp_bone), blend=1.0)
                     bpy.context.view_layer.update()
-                # Keep head upright and level (cancel spine roll on head)
                 set_bone_world_delta(arm, "head", Matrix.Rotation(-fix_rad, 3, "Y") @ bone_world_delta("head"), blend=1.0)
                 bpy.context.view_layer.update()
 
-        # 4. Straighten Rodin's +41 deg rest contrapposto left-foot turnout so both feet track forward!
-        if abs(thigh_l_yaw) > 1e-3:
-            r_tl = Matrix.Rotation(math.radians(thigh_l_yaw), 3, "Z")
-            set_bone_world_delta(arm, "thigh_l", r_tl @ bone_world_delta("thigh_l"), blend=1.0)
-            bpy.context.view_layer.update()
-        if abs(foot_l_yaw) > 1e-3:
-            r_fl = Matrix.Rotation(math.radians(foot_l_yaw), 3, "Z")
-            set_bone_world_delta(arm, "foot_l", r_fl @ bone_world_delta("foot_l"), blend=1.0)
+        # 4. Optional spine athletic sprint/power pitch + counter head pitch
+        if abs(spine_pitch) > 1e-3:
+            for sp_bone, frac in (("spine_01", 0.45), ("spine_03", 0.35), ("spine_05", 0.20)):
+                set_bone_world_delta(arm, sp_bone, bone_world_delta(sp_bone) @ ue_euler_to_bl_rot3(spine_pitch * frac, 0.0, 0.0), blend=1.0)
+                bpy.context.view_layer.update()
+            hp = head_pitch if abs(head_pitch) > 1e-3 else -spine_pitch * 0.85
+            set_bone_world_delta(arm, "head", bone_world_delta("head") @ ue_euler_to_bl_rot3(hp, 0.0, 0.0), blend=1.0)
             bpy.context.view_layer.update()
 
-        # 5. Optional smooth right-arm broadsword carry blend (keeps organic torso/left-arm/legs 100% Rodin!)
-        if arm_ov is not None:
+        # 5. Straighten Rodin contrapposto left/right turnout + optional soft knee bend
+        for side in ("l", "r"):
+            th_yaw = float(spec.get(f"thigh_{side}_yaw_deg", 0.0))
+            ft_yaw = float(spec.get(f"foot_{side}_yaw_deg", 0.0))
+            if abs(th_yaw) > 1e-3:
+                r_th = Matrix.Rotation(math.radians(th_yaw), 3, "Z")
+                set_bone_world_delta(arm, f"thigh_{side}", r_th @ bone_world_delta(f"thigh_{side}"), blend=1.0)
+                bpy.context.view_layer.update()
+            if abs(leg_bend) > 1e-3:
+                set_bone_world_delta(arm, f"thigh_{side}", bone_world_delta(f"thigh_{side}") @ ue_euler_to_bl_rot3(leg_bend, 0.0, 0.0), blend=1.0)
+                bpy.context.view_layer.update()
+                set_bone_world_delta(arm, f"calf_{side}", bone_world_delta(f"calf_{side}") @ ue_euler_to_bl_rot3(-2.0 * leg_bend, 0.0, 0.0), blend=1.0)
+                bpy.context.view_layer.update()
+                set_bone_world_delta(arm, f"foot_{side}", bone_world_delta(f"foot_{side}") @ ue_euler_to_bl_rot3(leg_bend, 0.0, 0.0), blend=1.0)
+                bpy.context.view_layer.update()
+            if abs(ft_yaw) > 1e-3:
+                r_ft = Matrix.Rotation(math.radians(ft_yaw), 3, "Z")
+                set_bone_world_delta(arm, f"foot_{side}", r_ft @ bone_world_delta(f"foot_{side}"), blend=1.0)
+                bpy.context.view_layer.update()
+
+        # 6. Smooth right/left arm posture overrides (keeps organic Rodin weight & breathing!)
+        for side, arm_key in (("l", "left_arm_override"), ("r", "right_arm_override")):
+            arm_ov = spec.get(arm_key)
+            if arm_ov is None:
+                continue
             alpha = float(arm_ov.get("blend", 0.88))
-            sp_delta = bone_world_delta("spine_05")
-            acc = sp_delta
-            for rbone in ("upperarm_r", "lowerarm_r", "hand_r"):
-                if rbone in arm_ov:
-                    acc = acc @ ue_euler_to_bl_rot3(*arm_ov[rbone])
-                    set_bone_world_delta(arm, rbone, acc, blend=alpha)
+            acc = bone_world_delta("spine_05")
+            for bprefix in ("upperarm", "lowerarm", "hand"):
+                bname = f"{bprefix}_{side}"
+                if bname in arm_ov:
+                    acc = acc @ ue_euler_to_bl_rot3(*arm_ov[bname])
+                    set_bone_world_delta(arm, bname, acc, blend=alpha)
                     bpy.context.view_layer.update()
-            for tw in ("upperarm_twist_01_r", "upperarm_twist_02_r", "lowerarm_twist_01_r", "lowerarm_twist_02_r"):
+            for tw in (f"upperarm_twist_01_{side}", f"upperarm_twist_02_{side}", f"lowerarm_twist_01_{side}", f"lowerarm_twist_02_{side}"):
                 if tw in arm.pose.bones:
                     arm.pose.bones[tw].rotation_quaternion = arm.pose.bones[tw].rotation_quaternion.slerp(Quaternion((1, 0, 0, 0)), alpha * 0.75)
 
-        # Curl right-hand fingers snugly around the broadblade grip (battle clips only; keep natural hands in Field!)
+        # 7. Finger grip curls (battle sword fist + guard semi-curl, or natural hero semi-curl in Field)
         if spec.get("curl_right_fist", True):
-            apply_curled_right_fist(arm)
+            apply_curled_right_fist(arm, scale=1.0)
+            if spec.get("curl_left_guard", False):
+                apply_curled_left_guard_hand(arm, scale=0.48)
+            bpy.context.view_layer.update()
+        elif spec.get("curl_natural_hands", False):
+            apply_curled_right_fist(arm, scale=0.35)
+            apply_curled_left_guard_hand(arm, scale=0.35)
             bpy.context.view_layer.update()
 
         # Keep weapon_back rigidly locked to spine_03 rest offset
         if "weapon_back" in arm.pose.bones:
             arm.pose.bones["weapon_back"].rotation_quaternion = Quaternion((1.0, 0.0, 0.0, 0.0))
 
-        # Orient weapon_r cleanly relative to hand_r's current world delta!
+        # Orient weapon_r cleanly relative to hand_r's current world delta
         hr_rest = arm.data.bones["hand_r"].matrix_local.to_3x3().normalized()
         hr_delta = arm.pose.bones["hand_r"].matrix.to_3x3().normalized() @ hr_rest.transposed()
         set_bone_world_delta(arm, "weapon_r", hr_delta @ weapon_rot_ue, blend=1.0)
         bpy.context.view_layer.update()
 
-        # Snapshot all bone rotations + pelvis location
-        pel_loc = arm.pose.bones["pelvis"].location.copy()
+        # Snapshot world-space pelvis delta (meters) + all bone local quaternions
+        pel_world_m = pel_rest @ arm.pose.bones["pelvis"].location
         rots = {pb.name: pb.rotation_quaternion.copy().normalized() for pb in arm.pose.bones}
-        sampled.append((pel_loc, rots))
+        sampled_world.append((pel_world_m, rots))
+
+    # Post-process pelvis XY centering & vertical bounce shaping in world meters
+    anchor_xy = (sampled_world[0][0].x, sampled_world[0][0].y) if spec.get("xy_anchor") == "start" else (
+        sum(pw.x for pw, _ in sampled_world) / len(sampled_world),
+        sum(pw.y for pw, _ in sampled_world) / len(sampled_world),
+    )
+    mean_z = sum(pw.z for pw, _ in sampled_world) / len(sampled_world)
+    zero_xy = bool(spec.get("zero_xy_drift", False))
+    xy_scale = float(spec.get("xy_scale", 1.0))
+    z_amp_scale = float(spec.get("z_amp_scale", 1.0))
+    z_off_m = float(spec.get("z_offset_cm", 0.0)) * 0.01
+
+    sampled: list[tuple[Vector, dict[str, Quaternion]]] = []
+    for fi, (pw, rots) in enumerate(sampled_world):
+        if zero_xy:
+            nx = (pw.x - anchor_xy[0]) * xy_scale
+            ny = (pw.y - anchor_xy[1]) * xy_scale
+        else:
+            nx, ny = pw.x, pw.y
+        nz = mean_z + (pw.z - mean_z) * z_amp_scale + z_off_m
+        if spec.get("pin_end_xy", False) and (fi == 0 or fi == len(sampled_world) - 1):
+            nx, ny = 0.0, 0.0
+        sampled.append((pel_rest.transposed() @ Vector((nx, ny, nz)), rots))
 
     # Seamless loop closure for looping clips
     if spec.get("loop", False) and len(sampled) >= 6:
         loc0, rot0 = sampled[0]
-        # Blend last 3 frames smoothly into frame 0
         for back, w_close in ((3, 0.20), (2, 0.55), (1, 1.0)):
             loc_i, rot_i = sampled[-back]
             new_loc = loc_i.lerp(loc0, w_close)
@@ -1072,6 +1292,139 @@ def build_native_mocap_action(
         keyframe_all_pose_bones(arm, frame)
 
     log(f"baked native UE5 mocap Anim_{cue:16s} <- {spec['source']} ({n_frames} frames, {(n_frames-1)/30.0:.2f}s)")
+    return out_act
+
+
+def _smoothstep(edge0: float, edge1: float, x: float) -> float:
+    t = max(0.0, min(1.0, (x - edge0) / max(1e-6, edge1 - edge0)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def build_field_idle_fidget_action(
+    arm: bpy.types.Object,
+    field_idle_act: bpy.types.Action,
+) -> bpy.types.Action:
+    """Authors ~3.2s one-shot Anim_FieldIdleFidget starting/ending seamlessly on Anim_FieldIdle frame 0.
+
+    Mid-clip choreography: shifts weight onto left hip, rests left armored hand on hip, taps right boot
+    impatiently twice on the ground, glances eagerly left and right, then returns cleanly to FieldIdle@0.
+    """
+    n_frames = 97  # 3.20s at 30 fps
+    scene = bpy.context.scene
+    set_action(arm, field_idle_act)
+    scene.frame_set(int(round(field_idle_act.frame_range[0])))
+    bpy.context.view_layer.update()
+
+    base_pel_loc = arm.pose.bones["pelvis"].location.copy()
+    base_rots = {pb.name: pb.rotation_quaternion.copy().normalized() for pb in arm.pose.bones}
+    pel_rest = arm.data.bones["pelvis"].matrix_local.to_3x3().normalized()
+
+    def bone_world_delta(bname: str) -> Matrix:
+        brest = arm.data.bones[bname].matrix_local.to_3x3().normalized()
+        return arm.pose.bones[bname].matrix.to_3x3().normalized() @ brest.transposed()
+
+    out_act = bpy.data.actions.new(name="Anim_FieldIdleFidget")
+    out_act.use_fake_user = True
+    set_action(arm, out_act)
+
+    glance_keys = [
+        (0.00, 0.0), (0.18, 0.0), (0.31, 24.0), (0.43, 20.0),
+        (0.57, -26.0), (0.69, -22.0), (0.83, 0.0), (1.00, 0.0),
+    ]
+
+    def interp_scalar(keys: list[tuple[float, float]], u: float) -> float:
+        for i in range(len(keys) - 1):
+            t0, v0 = keys[i]
+            t1, v1 = keys[i + 1]
+            if t0 <= u <= t1:
+                return v0 + (v1 - v0) * _smoothstep(t0, t1, u)
+        return keys[-1][1]
+
+    def boot_tap_pulse(u: float) -> float:
+        # Two crisp lift-and-tap pulses peaking at u=0.31 and u=0.55
+        p = 0.0
+        for t_start, t_peak, t_end in ((0.24, 0.31, 0.39), (0.48, 0.55, 0.63)):
+            if t_start <= u <= t_peak:
+                p = max(p, _smoothstep(t_start, t_peak, u))
+            elif t_peak < u <= t_end:
+                p = max(p, 1.0 - _smoothstep(t_peak, t_end, u))
+        return p
+
+    prev_rots: dict[str, Quaternion] = {}
+    for fi in range(n_frames):
+        u = fi / (n_frames - 1)
+        frame = fi + 1
+
+        # Reset strictly to FieldIdle frame 0 base pose
+        arm.pose.bones["pelvis"].location = base_pel_loc.copy()
+        for bn, q in base_rots.items():
+            arm.pose.bones[bn].rotation_quaternion = q.copy()
+        bpy.context.view_layer.update()
+
+        w_pose = _smoothstep(0.02, 0.16, u) * (1.0 - _smoothstep(0.80, 0.98, u))
+        tap = boot_tap_pulse(u) * w_pose
+        head_yaw = interp_scalar(glance_keys, u) * w_pose
+
+        if w_pose > 1e-4:
+            # 1. Confident weight shift onto left hip (+X UE) + slight hip cock
+            pel_shift_bl = Vector((0.032 * w_pose, 0.0, (-0.015 * w_pose) - 0.005 * tap))
+            arm.pose.bones["pelvis"].location = base_pel_loc + pel_rest.transposed() @ pel_shift_bl
+            set_bone_world_delta(arm, "pelvis", bone_world_delta("pelvis") @ ue_euler_to_bl_rot3(0.0, -4.5 * w_pose, -7.0 * w_pose), blend=1.0)
+            bpy.context.view_layer.update()
+
+            # Counter-balance torso upright + subtle chest turn
+            set_bone_world_delta(arm, "spine_01", bone_world_delta("spine_01") @ ue_euler_to_bl_rot3(0.0, 4.0 * w_pose, 5.0 * w_pose), blend=1.0)
+            bpy.context.view_layer.update()
+
+            # 2. Eager left & right head glance
+            set_bone_world_delta(arm, "neck_01", bone_world_delta("neck_01") @ ue_euler_to_bl_rot3(-2.0 * w_pose, 0.0, head_yaw * 0.35), blend=1.0)
+            bpy.context.view_layer.update()
+            set_bone_world_delta(arm, "head", bone_world_delta("head") @ ue_euler_to_bl_rot3(-3.0 * w_pose, 0.0, head_yaw * 0.65), blend=1.0)
+            bpy.context.view_layer.update()
+
+            # 3. Left armored hand resting confidently on left hip + right hand loosely poised
+            sp5 = bone_world_delta("spine_05")
+            acc_l = sp5 @ ue_euler_to_bl_rot3(-22.0, -34.0, 14.0)
+            set_bone_world_delta(arm, "upperarm_l", acc_l, blend=w_pose * 0.92)
+            bpy.context.view_layer.update()
+            acc_l = bone_world_delta("upperarm_l") @ ue_euler_to_bl_rot3(78.0, 0.0, 62.0)
+            set_bone_world_delta(arm, "lowerarm_l", acc_l, blend=w_pose * 0.92)
+            bpy.context.view_layer.update()
+            acc_l = bone_world_delta("lowerarm_l") @ ue_euler_to_bl_rot3(0.0, 22.0, -12.0)
+            set_bone_world_delta(arm, "hand_l", acc_l, blend=w_pose * 0.90)
+            bpy.context.view_layer.update()
+
+            acc_r = sp5 @ ue_euler_to_bl_rot3(10.0, 20.0, -10.0)
+            set_bone_world_delta(arm, "upperarm_r", acc_r, blend=w_pose * 0.78)
+            bpy.context.view_layer.update()
+            acc_r = bone_world_delta("upperarm_r") @ ue_euler_to_bl_rot3(36.0, 0.0, -12.0)
+            set_bone_world_delta(arm, "lowerarm_r", acc_r, blend=w_pose * 0.78)
+            bpy.context.view_layer.update()
+
+            # 4. Two impatient right-boot taps (thigh + knee + ankle lift & tap!)
+            r_hip_lift = 3.0 * w_pose + 10.0 * tap
+            r_knee_bend = -6.0 * w_pose - 20.0 * tap
+            r_ankle_flex = 3.0 * w_pose + 24.0 * tap
+            set_bone_world_delta(arm, "thigh_r", bone_world_delta("thigh_r") @ ue_euler_to_bl_rot3(r_hip_lift, 0.0, 0.0), blend=1.0)
+            bpy.context.view_layer.update()
+            set_bone_world_delta(arm, "calf_r", bone_world_delta("calf_r") @ ue_euler_to_bl_rot3(r_knee_bend, 0.0, 0.0), blend=1.0)
+            bpy.context.view_layer.update()
+            set_bone_world_delta(arm, "foot_r", bone_world_delta("foot_r") @ ue_euler_to_bl_rot3(r_ankle_flex, 0.0, 0.0), blend=1.0)
+            bpy.context.view_layer.update()
+
+        if "weapon_back" in arm.pose.bones:
+            arm.pose.bones["weapon_back"].rotation_quaternion = Quaternion((1.0, 0.0, 0.0, 0.0))
+
+        for pb in arm.pose.bones:
+            q = pb.rotation_quaternion.normalized()
+            if pb.name in prev_rots and q.dot(prev_rots[pb.name]) < 0.0:
+                q = -q
+            pb.rotation_quaternion = q
+            prev_rots[pb.name] = q.copy()
+
+        keyframe_all_pose_bones(arm, frame)
+
+    log(f"authored Anim_FieldIdleFidget ({n_frames} frames, {(n_frames - 1) / 30.0:.2f}s)")
     return out_act
 
 
@@ -1136,7 +1489,7 @@ def build_combat_action_on_ue5(arm: bpy.types.Object, cue: str) -> bpy.types.Act
         set_bone_world_delta(arm, "head", w_hd)
         bpy.context.view_layer.update()
 
-        # Left & Right Arms (keep clavicles subtle 15% of upperarm pitch so pauldrons/deltoids move naturally!)
+        # Left & Right Arms (24% clavicle follow for athletic pauldron/deltoid sweep + natural left guard semi-curl!)
         for side in ("l", "r"):
             ua = f"upperarm_{side}"
             la = f"lowerarm_{side}"
@@ -1144,8 +1497,7 @@ def build_combat_action_on_ue5(arm: bpy.types.Object, cue: str) -> bpy.types.Act
             ue_u = sbs._pose_value(rot_tracks[ua], u) if ua in rot_tracks else (0.0, 0.0, 0.0)
             ue_l = sbs._pose_value(rot_tracks[la], u) if la in rot_tracks else (0.0, 0.0, 0.0)
             ue_h = sbs._pose_value(rot_tracks[ha], u) if ha in rot_tracks else (0.0, 0.0, 0.0)
-            # Subtle 12% clavicle follow for organic shoulder lift
-            w_cl = acc_sp @ ue_euler_to_bl_rot3(ue_u[0] * 0.12, ue_u[1] * 0.12, ue_u[2] * 0.12)
+            w_cl = acc_sp @ ue_euler_to_bl_rot3(ue_u[0] * 0.24, ue_u[1] * 0.24, ue_u[2] * 0.24)
             set_bone_world_delta(arm, f"clavicle_{side}", w_cl)
             bpy.context.view_layer.update()
             w_ua = acc_sp @ ue_euler_to_bl_rot3(*ue_u)
@@ -1158,8 +1510,9 @@ def build_combat_action_on_ue5(arm: bpy.types.Object, cue: str) -> bpy.types.Act
             set_bone_world_delta(arm, ha, w_ha)
             bpy.context.view_layer.update()
 
-        # Curl right-hand fingers snugly around broadblade + set weapon_r!
-        apply_curled_right_fist(arm)
+        # Curl right-hand fingers snugly around broadblade + left guard fingers naturally + set weapon_r!
+        apply_curled_right_fist(arm, scale=1.0)
+        apply_curled_left_guard_hand(arm, scale=0.45)
         bpy.context.view_layer.update()
         we_e = sbs._pose_value(rot_tracks["weapon_r"], u) if "weapon_r" in rot_tracks else (-84.0, 0.0, 0.0)
         hr_rest = arm.data.bones["hand_r"].matrix_local.to_3x3().normalized()
@@ -1167,7 +1520,7 @@ def build_combat_action_on_ue5(arm: bpy.types.Object, cue: str) -> bpy.types.Act
         set_bone_world_delta(arm, "weapon_r", hr_delta @ ue_euler_to_bl_rot3(*we_e))
         bpy.context.view_layer.update()
 
-        # Legs (thigh, calf, foot) — include left-foot contrapposto straightening (-8 thigh, -26 foot)
+        # Legs (thigh, calf, foot) — include Rodin left-foot contrapposto straightening (-6 thigh, -36 foot)
         for side in ("l", "r"):
             th, ca, ft = f"thigh_{side}", f"calf_{side}", f"foot_{side}"
             et = sbs._pose_value(rot_tracks[th], u) if th in rot_tracks else (0.0, 0.0, 0.0)
@@ -1175,7 +1528,7 @@ def build_combat_action_on_ue5(arm: bpy.types.Object, cue: str) -> bpy.types.Act
             ef = sbs._pose_value(rot_tracks[ft], u) if ft in rot_tracks else (0.0, 0.0, 0.0)
             w_th = w_deltas["pelvis"] @ ue_euler_to_bl_rot3(*et)
             if side == "l":
-                w_th = Matrix.Rotation(math.radians(-8.0), 3, "Z") @ w_th
+                w_th = w_deltas["pelvis"] @ Matrix.Rotation(math.radians(-6.0), 3, "Z") @ ue_euler_to_bl_rot3(*et)
             set_bone_world_delta(arm, th, w_th)
             bpy.context.view_layer.update()
             w_ca = w_th @ ue_euler_to_bl_rot3(*ec)
@@ -1183,7 +1536,7 @@ def build_combat_action_on_ue5(arm: bpy.types.Object, cue: str) -> bpy.types.Act
             bpy.context.view_layer.update()
             w_ft = w_ca @ ue_euler_to_bl_rot3(*ef)
             if side == "l":
-                w_ft = Matrix.Rotation(math.radians(-26.0), 3, "Z") @ w_ft
+                w_ft = w_ca @ Matrix.Rotation(math.radians(-36.0), 3, "Z") @ ue_euler_to_bl_rot3(*ef)
             set_bone_world_delta(arm, ft, w_ft)
             bpy.context.view_layer.update()
 
@@ -1277,22 +1630,24 @@ def render_previews(
     scene.render.filepath = os.path.join(out_dir, "Dart_UE5_face.png")
     bpy.ops.render.render(write_still=True)
 
-    # 2. 10-panel Full-Body + Sword Showcase (exact UE weapon_r / weapon_back orientation!)
+    # 2. 12-panel Full-Body + Sword Showcase (4x3 grid: Field Stand/Fidget/Walk/Run, Battle Ready + 5 Additions + Defend)
     sword.hide_render = False
     sword_local_fix = Matrix.Rotation(math.radians(-90.0), 4, "X")
     cam.data.lens = 45
     scene.render.resolution_x, scene.render.resolution_y = 520, 720
     shots = [
-        ("Anim_FieldIdle", 0.30, (-0.35, -3.0, 1.02), (88, 0, -6), "weapon_back", "s1_field_idle_front"),
-        ("Anim_FieldIdle", 0.30, (0.35, 3.0, 1.08), (88, 0, 174), "weapon_back", "s1_field_idle_back"),
-        ("Anim_FieldWalk", 0.25, (-2.2, -2.4, 1.02), (88, 0, -42), "weapon_back", "s1_field_walk_3q"),
-        ("Anim_FieldRun", 0.22, (-2.8, -1.3, 1.02), (88, 0, -65), "weapon_back", "s1_field_run_side"),
-        ("Anim_RunForward", 0.22, (-2.2, -2.4, 1.02), (88, 0, -42), "weapon_r", "s1_battle_run_3q"),
+        ("Anim_FieldIdle", 0.25, (-0.35, -3.0, 1.02), (88, 0, -6), "weapon_back", "s1_field_idle_front"),
+        ("Anim_FieldIdle", 0.25, (0.35, 3.0, 1.08), (88, 0, 174), "weapon_back", "s1_field_idle_back"),
+        ("Anim_FieldIdleFidget", 0.31, (-0.95, -2.85, 1.02), (88, 0, -18), "weapon_back", "s1_field_fidget"),
+        ("Anim_FieldWalk", 0.25, (-2.2, -2.4, 1.02), (88, 0, -42), "weapon_back", "s1_field_walk"),
+        ("Anim_FieldRun", 0.22, (-2.8, -1.3, 1.02), (88, 0, -65), "weapon_back", "s2_field_run"),
         ("Anim_Idle", 0.30, (-2.1, -2.5, 1.05), (86, 0, -39), "weapon_r", "s2_battle_idle"),
-        ("Anim_SlashA", 0.45, (-2.3, -2.6, 1.10), (85, 0, -41), "weapon_r", "s2_slashA"),
-        ("Anim_SlashB", 0.45, (-2.3, -2.6, 1.10), (85, 0, -41), "weapon_r", "s2_slashB"),
-        ("Anim_StrikeFinisher", 0.48, (-2.5, -2.8, 1.10), (85, 0, -41), "weapon_r", "s2_finSlam"),
-        ("Anim_DefendLoop", 0.50, (-2.2, -2.5, 1.08), (85, 0, -41), "weapon_r", "s2_defend"),
+        ("Anim_SlashSpin", 0.48, (-3.3, -2.3, 1.15), (85, 0, -56), "weapon_r", "s2_slash_spin"),
+        ("Anim_SlashThrust", 0.42, (-3.9, -0.75, 1.12), (86, 0, -88), "weapon_r", "s2_slash_thrust"),
+        ("Anim_SlashUppercut", 0.46, (-3.0, -3.0, 1.35), (84, 0, -42), "weapon_r", "s3_slash_uppercut"),
+        ("Anim_SlashLeapSlam", 0.32, (-3.7, -3.7, 1.72), (84, 0, -42), "weapon_r", "s3_slash_leap_slam"),
+        ("Anim_SlashKick", 0.44, (-3.8, -0.25, 1.12), (86, 0, -88), "weapon_r", "s3_slash_kick"),
+        ("Anim_DefendLoop", 0.50, (-2.2, -2.5, 1.05), (85, 0, -38), "weapon_r", "s3_defend"),
     ]
     paths = []
     for act_name, u, loc, rot, attach_bone, tag in shots:
@@ -1318,9 +1673,10 @@ def render_previews(
         im.pixels.foreach_get(px)
         imgs.append(px.reshape(h, w, 4))
         bpy.data.images.remove(im)
-    row1 = np.concatenate(imgs[:5], axis=1)
-    row2 = np.concatenate(imgs[5:], axis=1)
-    sheet = np.concatenate([row2, row1], axis=0)
+    row1 = np.concatenate(imgs[0:4], axis=1)
+    row2 = np.concatenate(imgs[4:8], axis=1)
+    row3 = np.concatenate(imgs[8:12], axis=1)
+    sheet = np.concatenate([row3, row2, row1], axis=0)
     out_im = bpy.data.images.new("ue5_showcase", sheet.shape[1], sheet.shape[0], alpha=True)
     out_im.pixels.foreach_set(sheet.ravel())
     out_im.filepath_raw = os.path.join(out_dir, "Dart_UE5_showcase.png")
@@ -1396,23 +1752,26 @@ def main() -> None:
             src_actions[base_short] = a
     log(f"loaded Rodin native UE5 actions ({len(src_actions)}): {sorted(src_actions)}")
 
-    # Build ALL 19 battle Anim_<cue> Actions + 3 Field exploration clips cleanly on the 91-bone UE5 Manny skeleton!
+    # Build ALL 24 battle Anim_<cue> Actions + 4 Field exploration clips cleanly on the 91-bone UE5 Manny skeleton!
     final_actions: list[bpy.types.Action] = []
-    for cue in sbs.HUMANOID_CUES:
+    for cue in sbs.DART_BATTLE_CUES:
         if cue in RODIN_NATIVE_CLIPS:
             final_actions.append(build_native_mocap_action(arm, cue, RODIN_NATIVE_CLIPS[cue], src_actions))
         else:
             final_actions.append(build_combat_action_on_ue5(arm, cue))
-    for field_cue, field_spec in RODIN_FIELD_CLIPS.items():
-        final_actions.append(build_native_mocap_action(arm, field_cue, field_spec, src_actions))
+    field_idle_act = build_native_mocap_action(arm, "FieldIdle", RODIN_FIELD_CLIPS["FieldIdle"], src_actions)
+    final_actions.append(field_idle_act)
+    final_actions.append(build_field_idle_fidget_action(arm, field_idle_act))
+    for field_cue in ("FieldWalk", "FieldRun"):
+        final_actions.append(build_native_mocap_action(arm, field_cue, RODIN_FIELD_CLIPS[field_cue], src_actions))
 
-    # Remove raw Rodin source actions so ONLY the 19 Anim_* clips are exported into Dart_UE5.glb!
+    # Remove raw Rodin source actions so ONLY the 28 Anim_* clips are exported into Dart_UE5.glb!
     final_set = set(final_actions)
     for act in list(bpy.data.actions):
         if act not in final_set:
             bpy.data.actions.remove(act)
 
-    # Push each of the 19 Anim_* actions into NLA tracks (needed for deterministic glTF multi-action export!)
+    # Push each of the 28 Anim_* actions into NLA tracks (needed for deterministic glTF multi-action export!)
     set_action(arm, None)
     for track in list(arm.animation_data.nla_tracks):
         arm.animation_data.nla_tracks.remove(track)
@@ -1429,7 +1788,7 @@ def main() -> None:
     bpy.context.view_layer.update()
     assert abs(arm.scale.x - 1.0) < 1e-4, f"Expected unit arm scale, got {arm.scale}"
 
-    # 6. Export Dart_UE5.glb (unit scale, 90 UE5 Manny bones incl. weapon_r, 6 slots, all 19 Anim_* clips!)
+    # 6. Export Dart_UE5.glb (unit scale, 91 UE5 Manny bones incl. weapon_r/weapon_back, 6 slots, all 28 Anim_* clips!)
     glb_path = os.path.join(args.out_dir, "Dart_UE5.glb")
     activate(mesh, [arm])
     bpy.ops.export_scene.gltf(

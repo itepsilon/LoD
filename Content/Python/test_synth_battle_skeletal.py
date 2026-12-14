@@ -295,14 +295,27 @@ class TestSynthBattleSkeletal(unittest.TestCase):
 
             expected_anim_counts = {
                 "Humanoid": len(synth_battle_skeletal.HUMANOID_CUES),
-                "Dart": len(synth_battle_skeletal.HUMANOID_CUES),
+                "Dart": len(synth_battle_skeletal.DART_BATTLE_CUES),
                 "Brute": len(synth_battle_skeletal.BRUTE_CUES),
                 "Wisp": len(synth_battle_skeletal.WISP_CUES),
             }
             self.assertEqual(expected_anim_counts["Humanoid"], 19)
-            self.assertEqual(expected_anim_counts["Dart"], 19)
+            self.assertEqual(expected_anim_counts["Dart"], 24)
             self.assertEqual(expected_anim_counts["Brute"], 11)
             self.assertEqual(expected_anim_counts["Wisp"], 10)
+            self.assertEqual(
+                synth_battle_skeletal.DART_ADDITION_CUES,
+                ["SlashSpin", "SlashThrust", "SlashUppercut", "SlashLeapSlam", "SlashKick"],
+            )
+            self.assertEqual(
+                synth_battle_skeletal.DART_FIELD_CUES,
+                ["FieldIdle", "FieldIdleFidget", "FieldWalk", "FieldRun"],
+            )
+            self.assertAlmostEqual(synth_battle_skeletal.IMPACT_NORMALIZED_TIMES["SlashSpin"], 0.48)
+            self.assertAlmostEqual(synth_battle_skeletal.IMPACT_NORMALIZED_TIMES["SlashThrust"], 0.42)
+            self.assertAlmostEqual(synth_battle_skeletal.IMPACT_NORMALIZED_TIMES["SlashUppercut"], 0.46)
+            self.assertAlmostEqual(synth_battle_skeletal.IMPACT_NORMALIZED_TIMES["SlashLeapSlam"], 0.52)
+            self.assertAlmostEqual(synth_battle_skeletal.IMPACT_NORMALIZED_TIMES["SlashKick"], 0.44)
 
             for archetype, expected_clips in expected_anim_counts.items():
                 gltf, blob = parse_glb(paths[archetype])
@@ -454,6 +467,22 @@ class TestSynthBattleSkeletal(unittest.TestCase):
                         )
                         self.assertLess(foot_pos[2], calf_pos[2], f"{archetype} RunForward@{u} {side} foot above knee")
 
+            # Verify Dart's 5 new Addition cues on the pure-Python Dart.glb fallback rig
+            dart_gltf, dart_blob = parse_glb(paths["Dart"])
+            for cue, norm_t in (("SlashThrust", 0.42), ("SlashUppercut", 0.46), ("SlashLeapSlam", 0.52)):
+                p = evaluate_glb_pose_ue(dart_gltf, dart_blob, f"Anim_{cue}", norm_t)
+                wr_pos, wr_rot = p["weapon_r"]
+                off = ue_quat_rotate_vec(wr_rot, (0.0, 0.0, 80.0))
+                tip = (wr_pos[0] + off[0], wr_pos[1] + off[1], wr_pos[2] + off[2])
+                self.assertGreater(p["hand_r"][0][1], 15.0, f"Dart {cue}@{norm_t} hand_r not forward")
+                self.assertGreater(tip[1], 35.0, f"Dart {cue}@{norm_t} blade tip not forward: {tip}")
+                self.assertGreater(tip[2], 5.0, f"Dart {cue}@{norm_t} blade clipped floor: {tip}")
+            leap_peak = max(evaluate_glb_pose_ue(dart_gltf, dart_blob, "Anim_SlashLeapSlam", k / 16.0)["pelvis"][0][2] for k in range(17))
+            leap_start = evaluate_glb_pose_ue(dart_gltf, dart_blob, "Anim_SlashLeapSlam", 0.0)["pelvis"][0][2]
+            self.assertGreaterEqual(leap_peak - leap_start, 28.0, "Dart SlashLeapSlam pure-Python peak lift < 28 cm")
+            kick_peak = max(evaluate_glb_pose_ue(dart_gltf, dart_blob, "Anim_SlashKick", k / 16.0)["foot_r"][0][2] for k in range(4, 12))
+            self.assertGreaterEqual(kick_peak, 45.0, f"Dart SlashKick pure-Python foot_r height < 45 cm: {kick_peak:.1f}")
+
             for archetype in ("Humanoid", "Dart", "Brute", "Wisp"):
                 gltf, blob = parse_glb(paths[archetype])
                 for cue, norm_t in (("HitLight", 0.30), ("HitHeavy", 0.35)):
@@ -598,9 +627,11 @@ class TestSynthBattleSkeletal(unittest.TestCase):
         self.assertLessEqual(min_y, 0.02)
         self.assertGreater(max_y, 1.80)
 
-        # All 19 expected Battle Anim_* clips + 3 unarmed Field clips present with positive durations
+        # All 24 expected Battle Anim_* clips + 4 unarmed Field clips present with positive durations
         anims = {a["name"]: a for a in gltf["animations"]}
-        for cue in list(synth_battle_skeletal.HUMANOID_CUES) + ["FieldIdle", "FieldWalk", "FieldRun"]:
+        expected_cues = list(synth_battle_skeletal.DART_BATTLE_CUES) + list(synth_battle_skeletal.DART_FIELD_CUES)
+        self.assertEqual(len(expected_cues), 28)
+        for cue in expected_cues:
             aname = f"Anim_{cue}"
             self.assertIn(aname, anims, f"Missing UE5 animation {aname}")
             anim = anims[aname]
@@ -701,6 +732,121 @@ class TestSynthBattleSkeletal(unittest.TestCase):
         _w, _h, rgba = capture_seles_shots.read_png_rgba(orm_png)
         min_ao_u8 = min(rgba[0::4])
         self.assertGreaterEqual(min_ao_u8, 121, f"Expected AO floor >= 0.48 (122/255), got {min_ao_u8}/255")
+
+    def test_dart_ue5_energetic_stances_fidget_and_additions(self) -> None:
+        dart_ue5_glb = os.path.normpath(
+            os.path.join(SCRIPT_DIR, "..", "SourceArt", "Dart", "Dart_UE5.glb")
+        )
+        if not os.path.isfile(dart_ue5_glb):
+            self.skipTest("Dart_UE5.glb not present")
+        gltf, blob = parse_glb(dart_ue5_glb)
+
+        anims = {a["name"]: a for a in gltf["animations"]}
+        expected_28 = [f"Anim_{c}" for c in synth_battle_skeletal.DART_BATTLE_CUES + synth_battle_skeletal.DART_FIELD_CUES]
+        self.assertEqual(len(expected_28), 28)
+        for aname in expected_28:
+            self.assertIn(aname, anims, f"Missing clip {aname} in Dart_UE5.glb")
+
+        def blade_tip_ue(pose: dict, length_cm: float = 114.0) -> tuple[float, float, float]:
+            wr_pos, wr_rot = pose["weapon_r"]
+            off = ue_quat_rotate_vec(wr_rot, (0.0, 0.0, length_cm))
+            return (wr_pos[0] + off[0], wr_pos[1] + off[1], wr_pos[2] + off[2])
+
+        def dist3(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
+            return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2)
+
+        def anim_duration(aname: str) -> float:
+            anim = anims[aname]
+            samp = anim["samplers"][anim["channels"][0]["sampler"]]
+            return float(read_accessor(gltf, blob, samp["input"])[-1])
+
+        def quat_yaw_deg(q: tuple[float, float, float, float]) -> float:
+            fwd = ue_quat_rotate_vec(q, (0.0, 1.0, 0.0))
+            return math.degrees(math.atan2(fwd[0], fwd[1]))
+
+        # 1. Energetic Anim_FieldIdle kinematics
+        fid_poses = [evaluate_glb_pose_ue(gltf, blob, "Anim_FieldIdle", k / 24.0) for k in range(25)]
+        fid_gaps = [
+            math.hypot(p["foot_l"][0][0] - p["foot_r"][0][0], p["foot_l"][0][1] - p["foot_r"][0][1])
+            for p in fid_poses
+        ]
+        fid_pelz = [p["pelvis"][0][2] for p in fid_poses]
+        self.assertGreaterEqual(sum(fid_gaps) / len(fid_gaps), 30.0, f"FieldIdle foot separation too narrow: {fid_gaps[:5]}")
+        self.assertGreaterEqual(max(fid_pelz) - min(fid_pelz), 1.0, f"FieldIdle lacks energetic bounce: {min(fid_pelz):.2f}..{max(fid_pelz):.2f}")
+        for idx, p in enumerate(fid_poses):
+            sh_diff = abs(p["upperarm_l"][0][2] - p["upperarm_r"][0][2])
+            self.assertLessEqual(sh_diff, 4.0, f"FieldIdle@{idx} shoulder tilt {sh_diff:.2f} cm > 4.0")
+            for bname in ("ball_l", "ball_r", "foot_l", "foot_r"):
+                self.assertGreaterEqual(p[bname][0][2], -3.0, f"FieldIdle@{idx} {bname} clipped floor: {p[bname][0]}")
+
+        # 2. Energetic Anim_Idle (Battle Ready) kinematics
+        idl_poses = [evaluate_glb_pose_ue(gltf, blob, "Anim_Idle", k / 24.0) for k in range(25)]
+        idl_gaps = [
+            math.hypot(p["foot_l"][0][0] - p["foot_r"][0][0], p["foot_l"][0][1] - p["foot_r"][0][1])
+            for p in idl_poses
+        ]
+        idl_pelz = [p["pelvis"][0][2] for p in idl_poses]
+        idl_tipz = [blade_tip_ue(p)[2] for p in idl_poses]
+        self.assertGreaterEqual(sum(idl_gaps) / len(idl_gaps), 36.0, f"Battle Idle foot separation too narrow: {idl_gaps[:5]}")
+        self.assertGreaterEqual(max(idl_pelz) - min(idl_pelz), 1.8, f"Battle Idle lacks rhythmic bounce: {min(idl_pelz):.2f}..{max(idl_pelz):.2f}")
+        self.assertGreaterEqual(min(idl_tipz), 18.0, f"Battle Idle broadblade tip too low: minZ={min(idl_tipz):.1f}")
+
+        # 3. Anim_FieldIdleFidget kinematics: >= 2.2s, starts/ends cleanly on FieldIdle@0, distinct mid-clip arm/boot-tap
+        self.assertGreaterEqual(anim_duration("Anim_FieldIdleFidget"), 2.2)
+        fid0 = fid_poses[0]
+        fidget_poses = [evaluate_glb_pose_ue(gltf, blob, "Anim_FieldIdleFidget", k / 30.0) for k in range(31)]
+        for end_idx in (0, -1):
+            for bname in ("pelvis", "hand_l", "hand_r", "foot_l", "foot_r"):
+                self.assertLessEqual(
+                    dist3(fidget_poses[end_idx][bname][0], fid0[bname][0]),
+                    3.0,
+                    f"FieldIdleFidget end({end_idx}) {bname} does not close smoothly onto FieldIdle@0",
+                )
+        max_arm_diff = max(
+            max(dist3(p["hand_l"][0], fid0["hand_l"][0]), dist3(p["hand_r"][0], fid0["hand_r"][0]))
+            for p in fidget_poses
+        )
+        foot_r_zs = [p["foot_r"][0][2] for p in fidget_poses]
+        self.assertGreaterEqual(max_arm_diff, 12.0, f"FieldIdleFidget arms barely move: max_diff={max_arm_diff:.1f}")
+        self.assertGreaterEqual(max(foot_r_zs) - min(foot_r_zs), 2.5, f"FieldIdleFidget lacks boot-tap lift: {min(foot_r_zs):.1f}..{max(foot_r_zs):.1f}")
+
+        # 4. Addition choreography invariants
+        leap_poses = [evaluate_glb_pose_ue(gltf, blob, "Anim_SlashLeapSlam", k / 24.0) for k in range(25)]
+        leap_pelz = [p["pelvis"][0][2] for p in leap_poses]
+        self.assertGreaterEqual(
+            max(leap_pelz) - leap_pelz[0],
+            28.0,
+            f"SlashLeapSlam lift too small: start={leap_pelz[0]:.1f} peak={max(leap_pelz):.1f}",
+        )
+
+        spin_poses = [evaluate_glb_pose_ue(gltf, blob, "Anim_SlashSpin", k / 32.0) for k in range(33)]
+        yaws = [quat_yaw_deg(p["pelvis"][1]) for p in spin_poses]
+        total_yaw_sweep = 0.0
+        for a, b in zip(yaws, yaws[1:]):
+            delta = (b - a + 180.0) % 360.0 - 180.0
+            total_yaw_sweep += abs(delta)
+        self.assertGreaterEqual(total_yaw_sweep, 180.0, f"SlashSpin yaw sweep too small: {total_yaw_sweep:.1f} deg")
+
+        kick_poses = [evaluate_glb_pose_ue(gltf, blob, "Anim_SlashKick", k / 24.0) for k in range(25)]
+        kick_impact_peak = max(
+            max(p["foot_r"][0][2], p["foot_l"][0][2])
+            for k, p in enumerate(kick_poses)
+            if 0.30 <= k / 24.0 <= 0.58
+        )
+        self.assertGreaterEqual(kick_impact_peak, 45.0, f"SlashKick foot height too low at impact: {kick_impact_peak:.1f} cm")
+
+        thrust_imp = evaluate_glb_pose_ue(gltf, blob, "Anim_SlashThrust", 0.42)
+        upper_wind = evaluate_glb_pose_ue(gltf, blob, "Anim_SlashUppercut", 0.20)
+        upper_imp = evaluate_glb_pose_ue(gltf, blob, "Anim_SlashUppercut", 0.46)
+        thrust_tip = blade_tip_ue(thrust_imp)
+        upper_wind_tip = blade_tip_ue(upper_wind)
+        upper_imp_tip = blade_tip_ue(upper_imp)
+        self.assertGreater(thrust_imp["hand_r"][0][1], 20.0, f"SlashThrust hand_r not forward: {thrust_imp['hand_r'][0]}")
+        self.assertGreater(thrust_tip[1], 65.0, f"SlashThrust blade tip not forward: {thrust_tip}")
+        self.assertGreater(thrust_tip[2], 15.0, f"SlashThrust blade tip floor clearance: {thrust_tip}")
+        self.assertGreater(upper_imp["hand_r"][0][1], 15.0, f"SlashUppercut hand_r not forward: {upper_imp['hand_r'][0]}")
+        self.assertGreater(upper_imp_tip[2] - upper_wind_tip[2], 35.0, f"SlashUppercut did not rise cleanly: wind={upper_wind_tip} imp={upper_imp_tip}")
+        self.assertGreaterEqual(dist3(thrust_tip, upper_imp_tip), 30.0, "SlashThrust and SlashUppercut impact poses not distinct")
 
 
 if __name__ == "__main__":
