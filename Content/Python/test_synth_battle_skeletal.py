@@ -627,6 +627,81 @@ class TestSynthBattleSkeletal(unittest.TestCase):
         self.assertGreater(run_tip[1], wr_pos[1] + 25.0, f"Battle RunForward sword should point forward, not reverse-grip back: wr={wr_pos} tip={run_tip}")
         self.assertGreater(run_tip[2], 15.0, f"Battle RunForward sword tip must stay clear of floor: {run_tip}")
 
+    def test_dart_ue5_neck_face_and_ao_quality(self) -> None:
+        prep_py = os.path.normpath(
+            os.path.join(SCRIPT_DIR, "..", "SourceArt", "Dart", "prepare_dart_ue5_from_rodin.py")
+        )
+        with open(prep_py, encoding="utf-8") as f:
+            prep_src = f.read()
+        self.assertIn('"--extra-rodin-fbx"', prep_src)
+        self.assertIn('action="append"', prep_src)
+
+        dart_ue5_glb = os.path.normpath(
+            os.path.join(SCRIPT_DIR, "..", "SourceArt", "Dart", "Dart_UE5.glb")
+        )
+        orm_png = os.path.normpath(
+            os.path.join(SCRIPT_DIR, "..", "SourceArt", "Dart", "Textures", "T_Dart_Atlas_ORM.png")
+        )
+        if not os.path.isfile(dart_ue5_glb) or not os.path.isfile(orm_png):
+            self.skipTest("Dart_UE5.glb or T_Dart_Atlas_ORM.png not present")
+
+        gltf, blob = parse_glb(dart_ue5_glb)
+        prims = gltf["meshes"][0]["primitives"]
+        mat_names = [gltf["materials"][p["material"]]["name"] for p in prims]
+
+        def prim_for(slot_substring: str) -> dict:
+            for p, m in zip(prims, mat_names):
+                if slot_substring in m:
+                    return p
+            raise AssertionError(f"Missing slot {slot_substring} in {mat_names}")
+
+        # 1. HeadbandRed must NOT grab front face/lips/chin/neck triangles (154 <= z < 168.5 cm)
+        band_prim = prim_for("HeadbandRed")
+        band_pos = [ue_convert_vec3(p) for p in read_accessor(gltf, blob, band_prim["attributes"]["POSITION"])]
+        band_idx = read_accessor(gltf, blob, band_prim["indices"])
+        bad_band = []
+        for t in range(0, len(band_idx), 3):
+            vs = [band_pos[band_idx[t + k]] for k in range(3)]
+            cx = sum(v[0] for v in vs) / 3.0
+            cy = sum(v[1] for v in vs) / 3.0
+            cz = sum(v[2] for v in vs) / 3.0
+            if 154.0 <= cz < 168.5 and cy > -6.0 and abs(cx) < 8.0:
+                bad_band.append((round(cx, 2), round(cy, 2), round(cz, 2)))
+        self.assertEqual(bad_band, [], f"Misclassified HeadbandRed tris on front face/neck: {bad_band[:5]}")
+
+        # 2. DarkCloth collar wraps smoothly above 158 cm (up to ~162 cm) without hard 158 cm slice
+        dark_prim = prim_for("DarkCloth")
+        dark_pos = [ue_convert_vec3(p) for p in read_accessor(gltf, blob, dark_prim["attributes"]["POSITION"])]
+        dark_idx = read_accessor(gltf, blob, dark_prim["indices"])
+        collar_above_158 = 0
+        for t in range(0, len(dark_idx), 3):
+            vs = [dark_pos[dark_idx[t + k]] for k in range(3)]
+            cx = sum(v[0] for v in vs) / 3.0
+            cz = sum(v[2] for v in vs) / 3.0
+            if 158.2 <= cz <= 163.0 and abs(cx) < 12.0:
+                collar_above_158 += 1
+        self.assertGreater(collar_above_158, 20, f"Expected DarkCloth collar tris in 158.2..163 cm, got {collar_above_158}")
+
+        # 3. Skin face-tile UVs cover crisp front face (>= 159.5 cm) without projecting lower-neck collar (< 159.0 cm)
+        skin_prim = prim_for("Skin")
+        skin_pos = [ue_convert_vec3(p) for p in read_accessor(gltf, blob, skin_prim["attributes"]["POSITION"])]
+        skin_uvs = read_accessor(gltf, blob, skin_prim["attributes"]["TEXCOORD_0"])
+        skin_idx = read_accessor(gltf, blob, skin_prim["indices"])
+        low_neck_in_face_tile = []
+        for t in range(0, len(skin_idx), 3):
+            idxs = [skin_idx[t + k] for k in range(3)]
+            cz = sum(skin_pos[i][2] for i in idxs) / 3.0
+            min_u = min(skin_uvs[i][0] for i in idxs)
+            if cz < 159.0 and min_u >= 0.75:
+                low_neck_in_face_tile.append(round(cz, 2))
+        self.assertEqual(low_neck_in_face_tile, [], f"Lower-neck tris < 159 cm mapped onto face tile: {low_neck_in_face_tile[:5]}")
+
+        # 4. 4K ORM AO floor lifted from 0.38 to 0.48 (min uint8 R >= 121)
+        import capture_seles_shots
+        _w, _h, rgba = capture_seles_shots.read_png_rgba(orm_png)
+        min_ao_u8 = min(rgba[0::4])
+        self.assertGreaterEqual(min_ao_u8, 121, f"Expected AO floor >= 0.48 (122/255), got {min_ao_u8}/255")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -263,6 +263,65 @@ def _resize_bilinear(img_arr: np.ndarray, out_h: int, out_w: int) -> np.ndarray:
     return out[..., 0] if squeeze else out
 
 
+def resolve_rodin_tex_dir(rodin_tex_dir: str) -> str:
+    """Resolves either a direct texture folder or a Rodin export parent containing textured_export/."""
+    if os.path.isfile(os.path.join(rodin_tex_dir, "texture_diffuse.png")):
+        return rodin_tex_dir
+    sub = os.path.join(rodin_tex_dir, "textured_export")
+    if os.path.isfile(os.path.join(sub, "texture_diffuse.png")):
+        return sub
+    return rodin_tex_dir
+
+
+def normalize_imported_actions(actions: list[bpy.types.Action], scale_f: float) -> None:
+    """Strips non-pose fcurves and scales pose.bones location fcurves from Rodin cm into meters."""
+    for act in actions:
+        for fc in list(act.fcurves):
+            if not fc.data_path.startswith("pose.bones"):
+                act.fcurves.remove(fc)
+            elif abs(scale_f - 1.0) > 1e-4 and fc.data_path.endswith("location"):
+                for kp in fc.keyframe_points:
+                    kp.co[1] *= scale_f
+                    kp.handle_left[1] *= scale_f
+                    kp.handle_right[1] *= scale_f
+
+
+def load_extra_rodin_actions(extra_fbx_paths: list[str]) -> None:
+    """Imports additional Rodin UE5 FBX clips temporarily, normalizes their Actions, and cleans up temp objects."""
+    for extra_path in extra_fbx_paths:
+        before_objs = set(bpy.data.objects)
+        before_acts = set(bpy.data.actions)
+        before_meshes = set(bpy.data.meshes)
+        before_arms = set(bpy.data.armatures)
+        before_mats = set(bpy.data.materials)
+        before_cams = set(bpy.data.cameras)
+        before_lights = set(bpy.data.lights)
+
+        bpy.ops.import_scene.fbx(filepath=extra_path, automatic_bone_orientation=False)
+
+        new_objs = [o for o in bpy.data.objects if o not in before_objs]
+        new_arms = [o for o in new_objs if o.type == "ARMATURE"]
+        scale_f = float(new_arms[0].scale.x) if new_arms else 0.01
+        new_acts = [a for a in bpy.data.actions if a not in before_acts]
+        normalize_imported_actions(new_acts, scale_f)
+
+        for o in new_objs:
+            bpy.data.objects.remove(o, do_unlink=True)
+        for coll, before_set in (
+            (bpy.data.meshes, before_meshes),
+            (bpy.data.armatures, before_arms),
+            (bpy.data.materials, before_mats),
+            (bpy.data.cameras, before_cams),
+            (bpy.data.lights, before_lights),
+        ):
+            for db in [item for item in coll if item not in before_set]:
+                if db.users == 0:
+                    coll.remove(db)
+
+        short_names = sorted(a.name.split("|")[-1] for a in new_acts)
+        log(f"loaded {len(new_acts)} extra Rodin UE5 actions (scale={scale_f:.4f}) from {os.path.basename(extra_path)}: {short_names}")
+
+
 # ----------------------------------------------------------------------------- Step 1: Normalize UE5 Armature Scale (0.01 -> 1.0) & Add weapon_r
 
 def normalize_armature_scale_and_add_weapon_bone(
@@ -302,15 +361,7 @@ def normalize_armature_scale_and_add_weapon_bone(
 
         # 3. Strip object-level scale/location/rotation fcurves (which would snap arm.scale back to 0.01!)
         #    and scale every pose bone location fcurve in every imported Action by 0.01.
-        for act in bpy.data.actions:
-            for fc in list(act.fcurves):
-                if not fc.data_path.startswith("pose.bones"):
-                    act.fcurves.remove(fc)
-                elif fc.data_path.endswith("location"):
-                    for kp in fc.keyframe_points:
-                        kp.co[1] *= scale_f
-                        kp.handle_left[1] *= scale_f
-                        kp.handle_right[1] *= scale_f
+        normalize_imported_actions(list(bpy.data.actions), scale_f)
         arm.scale = (1.0, 1.0, 1.0)
         bpy.context.view_layer.update()
         co = np.array([v.co[:] for v in mesh.data.vertices], dtype=np.float64)
@@ -461,19 +512,30 @@ def assign_six_slots_and_remap_face_uvs(
         vm = int(np.clip(uvs[:, 1].mean(), 0.0, 0.9999) * (bh - 1))
         r, g, b = float(bc[vm, um, 0]), float(bc[vm, um, 1]), float(bc[vm, um, 2])
         is_red = (r > 0.14) and (r > g * 1.45) and (r > b * 1.45)
+        is_true_red = (r > 0.18) and (r > g * 1.85) and (r > b * 1.85)
+        is_dark_collar = (r + g + b) < 0.42 and (r - b) < 0.08
+        is_warm_skin = (r > b * 1.15) and ((r + g + b) >= 0.42)
         is_bright_warm = (r > 0.30) and (g > 0.18) and (r > b * 1.35)
         is_brown = (r > 0.12) and (r > b * 1.25) and (g > b * 1.05) and not is_red
 
         if z > 154.0:
-            if is_red or (y < -10.0 and z < 176.0 and r > g * 1.25):
-                slot_idx = 2  # HeadbandRed
-            elif z > 173.5 or (y < -1.5 and z > 161.0) or (abs(x) > 7.8 and z > 160.0):
-                slot_idx = 1  # HairBlonde
-            elif z < 158.0 and (r + g + b) < 0.65:
-                slot_idx = 4  # DarkCloth collar
+            if (z >= 169.0 and is_true_red) or (y < -8.0 and z < 176.0 and (is_true_red or r > g * 1.35)):
+                slot_idx = 2  # HeadbandRed (forehead band >= 169 cm or trailing back tails)
+            elif z <= 162.5 and y >= -8.0 and is_true_red:
+                slot_idx = 0  # CrimsonArmor (upper chestplate / left pauldron collar)
+            elif (
+                z > 173.5
+                or (y < -1.5 and z > 161.0)
+                or (abs(x) > 7.8 and z > 160.0)
+                or (z > 168.0 and y > 11.3 and abs(x) > 2.5)
+                or (z > 165.5 and y > 12.2 and abs(x) > 3.0)
+            ):
+                slot_idx = 1  # HairBlonde (crown, back/sides, and front protruding bangs)
+            elif z <= 162.5 and is_dark_collar and not is_warm_skin and not (z > 159.2 and abs(x) < 3.2 and y > 6.0):
+                slot_idx = 4  # DarkCloth collar (strict dark low-saturation charcoal fabric)
             else:
                 slot_idx = 3  # Skin (face/neck/ears)
-        elif y < -10.0 and z > 125.0 and abs(x) < 18.0 and (is_red or r > g * 1.3):
+        elif y < -10.0 and z > 125.0 and abs(x) < 18.0 and (is_true_red or r > g * 1.3):
             slot_idx = 2  # Trailing HeadbandRed tails
         elif x < -15.5 and 80.0 <= z <= 162.0:
             if z > 104.0:
@@ -492,7 +554,10 @@ def assign_six_slots_and_remap_face_uvs(
             else:
                 slot_idx = 3
         elif 106.0 <= z <= 154.0:
-            slot_idx = 0 if is_red else 4
+            if z >= 150.0 and abs(x) < 12.0 and y > -2.0 and is_warm_skin and not is_true_red:
+                slot_idx = 3  # Warm neck skin dipping cleanly into collar opening
+            else:
+                slot_idx = 0 if is_red else 4
         elif 85.0 <= z < 106.0:
             slot_idx = 5 if (is_brown or is_bright_warm) else 4
         elif 38.0 <= z < 60.0 and y > 0.0 and is_red:
@@ -503,21 +568,8 @@ def assign_six_slots_and_remap_face_uvs(
             slot_idx = 5 if (40.0 <= z <= 58.0 and is_brown) else 4
 
         poly.material_index = slot_idx
-        counts[slot_idx] += 1
 
-        # Identify front-facing face skin polygons for the dedicated 942x942 crisp Face Tile!
-        c_bl = verts_bl[list(poly.vertices)].mean(axis=0)
-        if (
-            slot_idx == 3
-            and 1.582 <= c_bl[2] <= 1.745
-            and c_bl[1] < -0.022
-            and abs(c_bl[0] - FACE_CAM_X) < 0.074
-            and poly.normal.y < 0.05
-        ):
-            face_poly_mask[pi] = True
-
-    # Topological hole-fill on face_poly_mask: include any tiny overhang/crease triangle
-    # (e.g. under brow ridge or nostrils) surrounded by >= 2 face polygons so zero gaps occur!
+    # Build edge adjacency once for both neck/collar smoothing and face hole-fill
     edge_to_polys: dict[tuple[int, int], list[int]] = {}
     for pi, poly in enumerate(me.polygons):
         vs = list(poly.vertices)
@@ -525,10 +577,57 @@ def assign_six_slots_and_remap_face_uvs(
             a, b = vs[k], vs[(k + 1) % len(vs)]
             key = (a, b) if a < b else (b, a)
             edge_to_polys.setdefault(key, []).append(pi)
+
+    # 2 passes of majority-neighbor topological smoothing across Slot_3_Skin <-> Slot_4_DarkCloth (150..164 cm)
+    for _pass in range(2):
+        cur_mats = [p.material_index for p in me.polygons]
+        for pi, poly in enumerate(me.polygons):
+            cur_m = cur_mats[pi]
+            if cur_m not in (3, 4):
+                continue
+            cz = float(verts_ue[list(poly.vertices), 2].mean())
+            if not (150.0 <= cz <= 164.0):
+                continue
+            vs = list(poly.vertices)
+            nbrs: set[int] = set()
+            for k in range(len(vs)):
+                a, b = vs[k], vs[(k + 1) % len(vs)]
+                key = (a, b) if a < b else (b, a)
+                for np_i in edge_to_polys.get(key, ()):
+                    if np_i != pi:
+                        nbrs.add(np_i)
+            n_skin = sum(1 for npi in nbrs if cur_mats[npi] == 3)
+            n_dark = sum(1 for npi in nbrs if cur_mats[npi] == 4)
+            if cur_m == 3 and n_dark >= 2 and n_dark > n_skin:
+                poly.material_index = 4
+            elif cur_m == 4 and n_skin >= 2 and n_skin > n_dark:
+                poly.material_index = 3
+
+    for p in me.polygons:
+        counts[p.material_index] += 1
+
+    # Identify front-facing face skin polygons (chin/jaw/cheeks/brows only; exclude recessed neck so zero collar sawtooth occurs!)
+    for pi, poly in enumerate(me.polygons):
+        c_bl = verts_bl[list(poly.vertices)].mean(axis=0)
+        if (
+            poly.material_index == 3
+            and 1.604 <= c_bl[2] <= 1.745
+            and c_bl[1] < -0.028
+            and not (c_bl[2] < 1.618 and c_bl[1] > -0.065)
+            and abs(c_bl[0] - FACE_CAM_X) < 0.066
+            and poly.normal.y < 0.05
+        ):
+            face_poly_mask[pi] = True
+
+    # Topological hole-fill on face_poly_mask: include any tiny overhang/crease triangle
+    # (e.g. under brow ridge or nostrils) surrounded by >= 2 face polygons so zero gaps occur!
     for _pass in range(2):
         to_add = []
         for pi, poly in enumerate(me.polygons):
             if face_poly_mask[pi] or poly.material_index != 3:
+                continue
+            c_bl = verts_bl[list(poly.vertices)].mean(axis=0)
+            if c_bl[2] < 1.604 or (c_bl[2] < 1.618 and c_bl[1] > -0.065):
                 continue
             vs = list(poly.vertices)
             nbr_in = 0
@@ -612,14 +711,32 @@ def build_4k_split_atlas(
         face_bc = np.clip(face_bc * gain[None, None, :], 0.0, 1.0)
         log(f"matched enhanced face skin tone to Rodin cheek RGB: gain={gain.round(3)}")
 
-    # 1. Assemble 4096² BaseColor atlas
+    # 1. Assemble 4096² BaseColor atlas with smooth elliptical cosine feathering into Rodin's skin tone
+    base_skin = np.median(
+        face_bc[int(0.30 * fh_src):int(0.40 * fh_src), int(0.36 * fw_src):int(0.44 * fw_src)].reshape(-1, 3),
+        axis=0,
+    ).astype(np.float32)
     bc_atlas = np.full((size, size, 3), 0.15, dtype=np.float32)
     bc_atlas[:body_px, :body_px] = _resize_bilinear(body_bc, body_px, body_px)
     # Fill face margin slightly wider than [fv0:fv1, fu0:fu1] so mipmaps never bleed dark grey across seam!
     face_resized = _resize_bilinear(face_bc, fh, fw)
+    yy_px, xx_px = np.mgrid[0:fh, 0:fw]
+    u_tile = (xx_px + 0.5) / float(fw)
+    v_tile = (yy_px + 0.5) / float(fh)
+    # Elliptical face mask centered over chin/cheeks/eyes: preserves 100% sharpness across eyes, brows, nose & lips,
+    # while feathering the outer 18 px oval jawline/chin margin smoothly into Rodin's color-matched skin tone!
+    d_oval = np.sqrt(((u_tile - 0.50) / 0.265) ** 2 + ((v_tile - 0.435) / 0.245) ** 2)
+    feather_d = 18.0 / (0.245 * float(min(fh, fw)))
+    t_oval = np.clip((1.0 - d_oval) / feather_d, 0.0, 1.0)
+    alpha_face = (0.5 - 0.5 * np.cos(math.pi * t_oval)).astype(np.float32)
+    # Suppress any stray dark collar/hair specks in the lower jawline band (v < 0.28) so zero dark triangles bleed onto chin/neck
+    lower_dark = (v_tile < 0.28) & (face_resized.sum(axis=-1) < 0.52)
+    alpha_face = np.where(lower_dark, 0.0, alpha_face)[..., None]
+    face_blended = face_resized * alpha_face + base_skin[None, None, :] * (1.0 - alpha_face)
+
     pad = 24
-    bc_atlas[max(0, fv0 - pad):min(size, fv1 + pad), max(0, fu0 - pad):min(size, fu1 + pad)] = np.median(cheek.reshape(-1, 3), axis=0)
-    bc_atlas[fv0:fv1, fu0:fu1] = face_resized
+    bc_atlas[max(0, fv0 - pad):min(size, fv1 + pad), max(0, fu0 - pad):min(size, fu1 + pad)] = base_skin
+    bc_atlas[fv0:fv1, fu0:fu1] = face_blended
 
     # 2. Assemble 4096² Tangent Normal Atlas cleanly (zero Cycles cage ray-intersection artifacts!):
     #    - Body quadrant [0..3072, 0..3072]: Rodin's clean original studio-baked tangent normal map!
@@ -671,9 +788,9 @@ def build_4k_split_atlas(
     for p, mi in zip(low.data.polygons, saved_mat_indices):
         p.material_index = mi
 
-    # 4. Assemble 4096² ORM: R = AO, G = Roughness, B = Metallic
+    # 4. Assemble 4096² ORM: R = AO (0.48 floor for luminous crevices), G = Roughness, B = Metallic
     orm_atlas = np.zeros((size, size, 3), dtype=np.float32)
-    orm_atlas[..., 0] = np.clip(0.38 + 0.62 * ao_4k, 0.0, 1.0)
+    orm_atlas[..., 0] = np.clip(0.48 + 0.52 * ao_4k, 0.0, 1.0)
     orm_atlas[..., 1] = 0.55
     orm_atlas[:body_px, :body_px, 1] = np.clip(_resize_bilinear(body_rgh, body_px, body_px), 0.14, 0.96)
     orm_atlas[:body_px, :body_px, 2] = np.clip(_resize_bilinear(body_met, body_px, body_px), 0.0, 1.0)
@@ -1222,6 +1339,7 @@ def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     ap = argparse.ArgumentParser()
     ap.add_argument("--rodin-fbx", required=True)
+    ap.add_argument("--extra-rodin-fbx", action="append", default=[])
     ap.add_argument("--rodin-tex-dir", required=True)
     ap.add_argument("--face-albedo", default=os.path.join(HERE, "Textures", "T_Dart_FaceOrtho_Src.jpg"))
     ap.add_argument("--out-dir", default=HERE)
@@ -1229,6 +1347,7 @@ def main() -> None:
     ap.add_argument("--target-tris", type=int, default=50000)
     ap.add_argument("--reuse-textures", action="store_true")
     args = ap.parse_args(argv)
+    rodin_tex_dir = resolve_rodin_tex_dir(args.rodin_tex_dir)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.fbx(filepath=args.rodin_fbx, automatic_bone_orientation=False)
@@ -1254,7 +1373,7 @@ def main() -> None:
     decimate_preserving_face(mesh, target_tris=args.target_tris)
 
     # 3. Assign the 6 DART_MATERIAL_SLOTS + remap front face UVs into the 942x942 crisp Face Tile
-    assign_six_slots_and_remap_face_uvs(mesh, os.path.join(args.rodin_tex_dir, "texture_diffuse.png"))
+    assign_six_slots_and_remap_face_uvs(mesh, os.path.join(rodin_tex_dir, "texture_diffuse.png"))
 
     # 4. Build 4096² split-atlas PBR textures (BC/N/ORM)
     tex_dir = os.path.join(args.out_dir, "Textures")
@@ -1262,13 +1381,20 @@ def main() -> None:
         tex_paths = {k: os.path.join(tex_dir, f"T_Dart_Atlas_{k}.png") for k in ("BC", "N", "ORM")}
         log("reusing existing 4096² T_Dart_Atlas_{BC,N,ORM}.png")
     else:
-        tex_paths = build_4k_split_atlas(mesh, high, args.rodin_tex_dir, args.face_albedo, tex_dir, size=4096)
+        tex_paths = build_4k_split_atlas(mesh, high, rodin_tex_dir, args.face_albedo, tex_dir, size=4096)
     bpy.data.objects.remove(high, do_unlink=True)
     wire_materials(mesh, tex_paths)
 
-    # 5. Collect Rodin's 10 native UE5 Actions by short name
-    src_actions = {a.name.split("|")[-1]: a for a in list(bpy.data.actions)}
-    log(f"loaded Rodin native UE5 actions: {sorted(src_actions)}")
+    # 5. Load any extra Rodin UE5 FBX mocap packs & collect all native UE5 Actions by short name
+    if args.extra_rodin_fbx:
+        load_extra_rodin_actions(args.extra_rodin_fbx)
+    src_actions: dict[str, bpy.types.Action] = {}
+    for a in list(bpy.data.actions):
+        raw_short = a.name.split("|")[-1]
+        base_short = raw_short.split(".")[0] if "." in raw_short and raw_short.split(".")[-1].isdigit() else raw_short
+        if base_short not in src_actions:
+            src_actions[base_short] = a
+    log(f"loaded Rodin native UE5 actions ({len(src_actions)}): {sorted(src_actions)}")
 
     # Build ALL 19 battle Anim_<cue> Actions + 3 Field exploration clips cleanly on the 91-bone UE5 Manny skeleton!
     final_actions: list[bpy.types.Action] = []
