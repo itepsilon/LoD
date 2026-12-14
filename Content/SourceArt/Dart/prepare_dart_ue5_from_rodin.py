@@ -127,18 +127,18 @@ RODIN_NATIVE_CLIPS: dict[str, dict] = {
         "level_clavicles": 0.60,
         "left_arm_override": {
             "blend": 0.92,
-            "upperarm_l": (56.0, 12.0, 22.0),
-            "lowerarm_l": (68.0, 0.0, 22.0),
+            "upperarm_l": (54.0, 14.0, 24.0),
+            "lowerarm_l": (66.0, 0.0, 26.0),
             "hand_l": (0.0, 0.0, 0.0),
         },
         "right_arm_override": {
             "blend": 0.92,
-            "upperarm_r": (62.0, -8.0, -18.0),
+            "upperarm_r": (48.0, -4.0, -20.0),
             "lowerarm_r": (68.0, 0.0, -24.0),
             "hand_r": (0.0, 0.0, 0.0),
         },
         "curl_left_guard": True,
-        "weapon_r_ue": (-56.0, 56.0, 28.0),
+        "weapon_r_ue": (-118.0, -18.0, -28.0),
     },
     "VictoryLoop": {
         "source": "human_000015",  # stationary cheering/triumph window (zero XY walk-in drift)

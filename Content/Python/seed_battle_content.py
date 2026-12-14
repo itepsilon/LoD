@@ -813,7 +813,7 @@ def seed_character_pbr_material(
     return mat
 
 
-DART_MAT_RECIPE_VERSION = "dart_mat_v2"
+DART_MAT_RECIPE_VERSION = "dart_mat_v3"
 
 DART_MATERIAL_RECIPES: dict[str, dict[str, object]] = {
     "CrimsonArmor": {
@@ -828,9 +828,9 @@ DART_MATERIAL_RECIPES: dict[str, dict[str, object]] = {
     "HairBlonde": {
         "shading_model": unreal.MaterialShadingModel.MSM_SUBSURFACE,
         "roughness_range": (0.32, 0.58),
-        "specular": 0.62,
-        "subsurface_tint": (0.78, 0.62, 0.26),
-        "subsurface_opacity": 0.65,
+        "specular": 0.50,
+        "subsurface_tint": (0.62, 0.48, 0.18),
+        "subsurface_opacity": 0.80,
     },
     "HeadbandRed": {
         "shading_model": unreal.MaterialShadingModel.MSM_DEFAULT_LIT,
@@ -840,10 +840,11 @@ DART_MATERIAL_RECIPES: dict[str, dict[str, object]] = {
     },
     "Skin": {
         "shading_model": unreal.MaterialShadingModel.MSM_SUBSURFACE,
+        "base_color": (0.88, 0.84, 0.81),
         "roughness_range": None,  # Preserve eye glossiness from ORM.G
-        "specular": 0.48,
-        "subsurface_tint": (0.85, 0.34, 0.24),
-        "subsurface_opacity": 0.72,
+        "specular": 0.34,
+        "subsurface_tint": (0.56, 0.20, 0.14),
+        "subsurface_opacity": 0.88,
     },
     "DarkCloth": {
         "shading_model": unreal.MaterialShadingModel.MSM_DEFAULT_LIT,
@@ -1000,7 +1001,8 @@ def seed_dart_slot_material(
     orm = tex_param("ORMTex", textures["ORM"], unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, -1120, 140)
     nrm = tex_param("NormalTex", textures["N"], unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, -1120, 520)
 
-    base_col = vec_param("BaseColor", (1.0, 1.0, 1.0), -880, -340)
+    base_rgb: tuple[float, float, float] = recipe.get("base_color", (1.0, 1.0, 1.0))  # type: ignore[assignment]
+    base_col = vec_param("BaseColor", base_rgb, -880, -340)
     base_tint = vec_param("BaseColorTint", (1.0, 1.0, 1.0), -880, -180)
     tint_mul = _mat_bin_op(mel, mat, unreal.MaterialExpressionMultiply, base_col, "RGB", base_tint, "RGB", -640, -280)
     bc_tinted = _mat_bin_op(mel, mat, unreal.MaterialExpressionMultiply, bc, "RGB", tint_mul, "", -440, -300)
