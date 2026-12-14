@@ -23,8 +23,8 @@ class UVolumetricCloudComponent;
 
 /**
  * 3D Seles Village Raid Aftermath field stage builder driven by FSelesVillagePlacement.
- * Preserves authored PBR materials on imported SM_Seles_* meshes and provides dusk lighting
- * with Volumetric Clouds/Fog/Godrays, animated fire/smoke/embers, LoD landmarks, and dressing HISMs.
+ * Preserves authored PBR materials on imported SM_Seles_* meshes and provides bright golden late-afternoon
+ * lighting with Volumetric Clouds/Fog/Godrays, animated fire/smoke/embers, LoD landmarks, and dressing HISMs.
  */
 UCLASS()
 class ASCENDANTGAME_API ASelesVillageStage : public AActor
@@ -40,7 +40,9 @@ public:
 	void BuildFromLayout(const FSelesVillagePlacement& InPlacement);
 
 	const UStaticMeshComponent* GetTerrainComp() const { return TerrainComp.Get(); }
+	const UStaticMeshComponent* GetVistaRingComp() const { return VistaRingComp.Get(); }
 	const UStaticMeshComponent* GetWaterComp() const { return WaterComp.Get(); }
+	const UStaticMeshComponent* GetWaterfallComp() const { return WaterfallComp.Get(); }
 	const UStaticMeshComponent* GetManorComp() const { return ManorComp.Get(); }
 	const UStaticMeshComponent* GetWellComp() const { return WellComp.Get(); }
 	const UStaticMeshComponent* GetAncientTreeComp() const { return AncientTreeComp.Get(); }
@@ -57,10 +59,15 @@ public:
 	const UInstancedStaticMeshComponent* GetBurnedCottagesHISM() const { return BurnedCottagesHISM.Get(); }
 	const UInstancedStaticMeshComponent* GetTimberGatesHISM() const { return TimberGatesHISM.Get(); }
 	const UInstancedStaticMeshComponent* GetPineTreesHISM() const { return PineTreesHISM.Get(); }
+	const UInstancedStaticMeshComponent* GetSpruceTreesHISM() const { return SpruceTreesHISM.Get(); }
 	const UInstancedStaticMeshComponent* GetAutumnTreesHISM() const { return AutumnTreesHISM.Get(); }
 	const UInstancedStaticMeshComponent* GetCliffBouldersHISM() const { return CliffBouldersHISM.Get(); }
 	const UInstancedStaticMeshComponent* GetGrassTuftsHISM() const { return GrassTuftsHISM.Get(); }
 	const UInstancedStaticMeshComponent* GetFernBushesHISM() const { return FernBushesHISM.Get(); }
+	const UInstancedStaticMeshComponent* GetWildflowerBushesHISM() const { return WildflowerBushesHISM.Get(); }
+	const UInstancedStaticMeshComponent* GetCreekReedsHISM() const { return CreekReedsHISM.Get(); }
+	const UInstancedStaticMeshComponent* GetSteppingStonesHISM() const { return SteppingStonesHISM.Get(); }
+	const UInstancedStaticMeshComponent* GetFallenLeavesHISM() const { return FallenLeavesHISM.Get(); }
 	const UInstancedStaticMeshComponent* GetCharredDebrisHISM() const { return CharredDebrisHISM.Get(); }
 	const UInstancedStaticMeshComponent* GetSplitRailFencesHISM() const { return SplitRailFencesHISM.Get(); }
 	const UInstancedStaticMeshComponent* GetPalisadeFencesHISM() const { return PalisadeFencesHISM.Get(); }
@@ -122,7 +129,13 @@ private:
 	TObjectPtr<UStaticMeshComponent> TerrainComp;
 
 	UPROPERTY(VisibleAnywhere, Category="Field|Stage")
+	TObjectPtr<UStaticMeshComponent> VistaRingComp;
+
+	UPROPERTY(VisibleAnywhere, Category="Field|Stage")
 	TObjectPtr<UStaticMeshComponent> WaterComp;
+
+	UPROPERTY(VisibleAnywhere, Category="Field|Stage")
+	TObjectPtr<UStaticMeshComponent> WaterfallComp;
 
 	UPROPERTY(VisibleAnywhere, Category="Field|Stage")
 	TObjectPtr<UStaticMeshComponent> ManorComp;
@@ -176,6 +189,9 @@ private:
 	TObjectPtr<UInstancedStaticMeshComponent> PineTreesHISM;
 
 	UPROPERTY(VisibleAnywhere, Category="Field|Stage")
+	TObjectPtr<UInstancedStaticMeshComponent> SpruceTreesHISM;
+
+	UPROPERTY(VisibleAnywhere, Category="Field|Stage")
 	TObjectPtr<UInstancedStaticMeshComponent> AutumnTreesHISM;
 
 	UPROPERTY(VisibleAnywhere, Category="Field|Stage")
@@ -186,6 +202,18 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category="Field|Stage")
 	TObjectPtr<UInstancedStaticMeshComponent> FernBushesHISM;
+
+	UPROPERTY(VisibleAnywhere, Category="Field|Stage")
+	TObjectPtr<UInstancedStaticMeshComponent> WildflowerBushesHISM;
+
+	UPROPERTY(VisibleAnywhere, Category="Field|Stage")
+	TObjectPtr<UInstancedStaticMeshComponent> CreekReedsHISM;
+
+	UPROPERTY(VisibleAnywhere, Category="Field|Stage")
+	TObjectPtr<UInstancedStaticMeshComponent> SteppingStonesHISM;
+
+	UPROPERTY(VisibleAnywhere, Category="Field|Stage")
+	TObjectPtr<UInstancedStaticMeshComponent> FallenLeavesHISM;
 
 	UPROPERTY(VisibleAnywhere, Category="Field|Stage")
 	TObjectPtr<UInstancedStaticMeshComponent> CharredDebrisHISM;

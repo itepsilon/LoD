@@ -26,10 +26,10 @@ namespace
 	constexpr int32 InitialBurnSitePoolSize = 3;
 	constexpr int32 InitialGatePostPoolSize = 4;
 	constexpr int32 InitialLanternLightPoolSize = 3;
-	constexpr float SelesFireAttenuationRadius = 1250.0f;
-	constexpr float SelesLanternIntensity = 1200.0f;
-	constexpr float SelesLanternAttenuationRadius = 520.0f;
-	constexpr float SelesSavePointAttenuationRadius = 600.0f;
+	constexpr float SelesFireAttenuationRadius = 1400.0f;
+	constexpr float SelesLanternIntensity = 1800.0f;
+	constexpr float SelesLanternAttenuationRadius = 560.0f;
+	constexpr float SelesSavePointAttenuationRadius = 680.0f;
 
 	const FLinearColor SelesFireLightColor(1.0f, 0.42f, 0.10f);
 	const FLinearColor SelesLanternLightColor(1.0f, 0.68f, 0.32f);
@@ -137,14 +137,14 @@ namespace
 	float EvaluateFireFlickerIntensity(double TimeSeconds, float PhaseOffset)
 	{
 		const double Phase = static_cast<double>(PhaseOffset);
-		return 4600.0f
-			+ 1200.0f * static_cast<float>(FMath::Sin(TimeSeconds * 7.3 + Phase))
-			+ 650.0f * static_cast<float>(FMath::Sin(TimeSeconds * 17.1 + Phase * 1.9));
+		return 6800.0f
+			+ 1400.0f * static_cast<float>(FMath::Sin(TimeSeconds * 7.3 + Phase))
+			+ 700.0f * static_cast<float>(FMath::Sin(TimeSeconds * 17.1 + Phase * 1.9));
 	}
 
 	float EvaluateSavePointLightIntensity(double TimeSeconds)
 	{
-		return 1600.0f + 500.0f * static_cast<float>(FMath::Sin(TimeSeconds * 2.4));
+		return 2600.0f + 700.0f * static_cast<float>(FMath::Sin(TimeSeconds * 2.4));
 	}
 
 	// Never overwrites authored PBR material slots when the real SM_Seles_* asset is loaded.
@@ -360,7 +360,11 @@ ASelesVillageStage::ASelesVillageStage()
 	};
 
 	TerrainComp = InitMeshComp(TEXT("TerrainComp"), true);
+	VistaRingComp = InitMeshComp(TEXT("VistaRingComp"), false);
+	VistaRingComp->SetCastShadow(false);
 	WaterComp = InitMeshComp(TEXT("WaterComp"), false);
+	WaterfallComp = InitMeshComp(TEXT("WaterfallComp"), false);
+	WaterfallComp->SetCastShadow(false);
 	ManorComp = InitMeshComp(TEXT("ManorComp"), true);
 	WellComp = InitMeshComp(TEXT("WellComp"), true);
 	AncientTreeComp = InitMeshComp(TEXT("AncientTreeComp"), true);
@@ -381,6 +385,7 @@ ASelesVillageStage::ASelesVillageStage()
 	BurnedCottagesHISM = InitHISM(TEXT("BurnedCottagesHISM"), true);
 	TimberGatesHISM = InitHISM(TEXT("TimberGatesHISM"), false);
 	PineTreesHISM = InitHISM(TEXT("PineTreesHISM"), false);
+	SpruceTreesHISM = InitHISM(TEXT("SpruceTreesHISM"), false);
 	AutumnTreesHISM = InitHISM(TEXT("AutumnTreesHISM"), false);
 	CliffBouldersHISM = InitHISM(TEXT("CliffBouldersHISM"), true);
 	GrassTuftsHISM = InitHISM(TEXT("GrassTuftsHISM"), false);
@@ -389,6 +394,16 @@ ASelesVillageStage::ASelesVillageStage()
 	FernBushesHISM = InitHISM(TEXT("FernBushesHISM"), false);
 	FernBushesHISM->SetCullDistances(5000, 6800);
 	FernBushesHISM->bAffectDistanceFieldLighting = false;
+	WildflowerBushesHISM = InitHISM(TEXT("WildflowerBushesHISM"), false);
+	WildflowerBushesHISM->SetCullDistances(5500, 7500);
+	WildflowerBushesHISM->bAffectDistanceFieldLighting = false;
+	CreekReedsHISM = InitHISM(TEXT("CreekReedsHISM"), false);
+	CreekReedsHISM->SetCullDistances(5500, 7500);
+	CreekReedsHISM->bAffectDistanceFieldLighting = false;
+	SteppingStonesHISM = InitHISM(TEXT("SteppingStonesHISM"), false);
+	FallenLeavesHISM = InitHISM(TEXT("FallenLeavesHISM"), false);
+	FallenLeavesHISM->SetCullDistances(4500, 6200);
+	FallenLeavesHISM->bAffectDistanceFieldLighting = false;
 	CharredDebrisHISM = InitHISM(TEXT("CharredDebrisHISM"), true);
 	SplitRailFencesHISM = InitHISM(TEXT("SplitRailFencesHISM"), true);
 	PalisadeFencesHISM = InitHISM(TEXT("PalisadeFencesHISM"), true);
@@ -467,28 +482,31 @@ ASelesVillageStage::ASelesVillageStage()
 	SunLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("SunLight"));
 	SunLight->SetupAttachment(SceneRoot);
 	SunLight->SetMobility(EComponentMobility::Movable);
-	SunLight->SetRelativeRotation(FRotator(-14.5, -52.0, 0.0));
-	SunLight->SetIntensity(8.2f);
-	SunLight->SetLightColor(FLinearColor(1.0f, 0.56f, 0.24f));
+	SunLight->SetRelativeRotation(FRotator(-35.0, -44.0, 0.0));
+	SunLight->SetIntensity(13.5f);
+	SunLight->SetLightColor(FLinearColor(1.0f, 0.90f, 0.76f));
+	SunLight->SetIndirectLightingIntensity(1.6f);
 	SunLight->SetAtmosphereSunLight(true);
 	SunLight->SetEnableLightShaftOcclusion(true);
 	SunLight->SetEnableLightShaftBloom(true);
-	SunLight->SetBloomScale(0.35f);
-	SunLight->SetBloomThreshold(0.8f);
+	SunLight->SetBloomScale(0.14f);
+	SunLight->SetBloomThreshold(1.25f);
 
 	SkyLight = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyLight"));
 	SkyLight->SetupAttachment(SceneRoot);
 	SkyLight->SetMobility(EComponentMobility::Movable);
 	SkyLight->SetRealTimeCapture(true);
-	SkyLight->SetIntensity(1.15f);
+	SkyLight->SetIntensity(2.0f);
+	SkyLight->bLowerHemisphereIsBlack = true;
+	SkyLight->SetLowerHemisphereColor(FLinearColor(0.28f, 0.27f, 0.22f));
 
 	SkyAtmosphere = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("SkyAtmosphere"));
 	SkyAtmosphere->SetupAttachment(SceneRoot);
 
 	VolumetricCloud = CreateDefaultSubobject<UVolumetricCloudComponent>(TEXT("VolumetricCloud"));
 	VolumetricCloud->SetupAttachment(SceneRoot);
-	VolumetricCloud->SetLayerBottomAltitude(4.5f);
-	VolumetricCloud->SetLayerHeight(5.5f);
+	VolumetricCloud->SetLayerBottomAltitude(7.0f);
+	VolumetricCloud->SetLayerHeight(4.0f);
 	if (CloudMatFinder.Succeeded() && CloudMatFinder.Object)
 	{
 		VolumetricCloud->SetMaterial(CloudMatFinder.Object);
@@ -496,13 +514,13 @@ ASelesVillageStage::ASelesVillageStage()
 
 	HeightFog = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("HeightFog"));
 	HeightFog->SetupAttachment(SceneRoot);
-	HeightFog->SetFogDensity(0.015f);
-	HeightFog->SetFogHeightFalloff(0.18f);
-	HeightFog->SetFogInscatteringColor(FLinearColor(0.58f, 0.34f, 0.18f));
-	HeightFog->SetStartDistance(650.0f);
+	HeightFog->SetFogDensity(0.0028f);
+	HeightFog->SetFogHeightFalloff(0.16f);
+	HeightFog->SetFogInscatteringColor(FLinearColor(0.58f, 0.72f, 0.90f));
+	HeightFog->SetStartDistance(2400.0f);
 	HeightFog->SetVolumetricFog(true);
-	HeightFog->SetVolumetricFogScatteringDistribution(0.65f);
-	HeightFog->SetVolumetricFogExtinctionScale(0.95f);
+	HeightFog->SetVolumetricFogScatteringDistribution(0.55f);
+	HeightFog->SetVolumetricFogExtinctionScale(0.22f);
 
 	PostProcess = CreateDefaultSubobject<UPostProcessComponent>(TEXT("PostProcess"));
 	PostProcess->SetupAttachment(SceneRoot);
@@ -510,25 +528,25 @@ ASelesVillageStage::ASelesVillageStage()
 	PostProcess->Settings.bOverride_AutoExposureMethod = true;
 	PostProcess->Settings.AutoExposureMethod = EAutoExposureMethod::AEM_Histogram;
 	PostProcess->Settings.bOverride_AutoExposureMinBrightness = true;
-	PostProcess->Settings.AutoExposureMinBrightness = 0.5f;
+	PostProcess->Settings.AutoExposureMinBrightness = -1.5f;
 	PostProcess->Settings.bOverride_AutoExposureMaxBrightness = true;
-	PostProcess->Settings.AutoExposureMaxBrightness = 1.5f;
+	PostProcess->Settings.AutoExposureMaxBrightness = 2.5f;
 	PostProcess->Settings.bOverride_AutoExposureBias = true;
-	PostProcess->Settings.AutoExposureBias = 0.45f;
+	PostProcess->Settings.AutoExposureBias = 0.90f;
 	PostProcess->Settings.bOverride_FilmSlope = true;
-	PostProcess->Settings.FilmSlope = 0.90f;
+	PostProcess->Settings.FilmSlope = 0.84f;
 	PostProcess->Settings.bOverride_FilmToe = true;
-	PostProcess->Settings.FilmToe = 0.58f;
+	PostProcess->Settings.FilmToe = 0.34f;
 	PostProcess->Settings.bOverride_ColorGain = true;
-	PostProcess->Settings.ColorGain = FVector4(1.04, 0.98, 0.93, 1.0);
+	PostProcess->Settings.ColorGain = FVector4(1.04, 1.02, 0.98, 1.0);
 	PostProcess->Settings.bOverride_ColorGamma = true;
-	PostProcess->Settings.ColorGamma = FVector4(0.98, 0.97, 1.02, 1.0);
+	PostProcess->Settings.ColorGamma = FVector4(1.06, 1.06, 1.05, 1.0);
 	PostProcess->Settings.bOverride_VignetteIntensity = true;
-	PostProcess->Settings.VignetteIntensity = 0.28f;
+	PostProcess->Settings.VignetteIntensity = 0.08f;
 	PostProcess->Settings.bOverride_BloomIntensity = true;
-	PostProcess->Settings.BloomIntensity = 0.85f;
+	PostProcess->Settings.BloomIntensity = 0.45f;
 	PostProcess->Settings.bOverride_BloomThreshold = true;
-	PostProcess->Settings.BloomThreshold = 1.2f;
+	PostProcess->Settings.BloomThreshold = 1.4f;
 	PostProcess->Settings.bOverride_Bloom1Tint = true;
 	PostProcess->Settings.Bloom1Tint = FLinearColor(1.0f, 0.68f, 0.42f, 1.0f);
 }
@@ -547,7 +565,9 @@ void ASelesVillageStage::ClearStage()
 {
 	UStaticMeshComponent* StaticComps[] = {
 		TerrainComp,
+		VistaRingComp,
 		WaterComp,
+		WaterfallComp,
 		ManorComp,
 		WellComp,
 		AncientTreeComp,
@@ -572,10 +592,15 @@ void ASelesVillageStage::ClearStage()
 		BurnedCottagesHISM,
 		TimberGatesHISM,
 		PineTreesHISM,
+		SpruceTreesHISM,
 		AutumnTreesHISM,
 		CliffBouldersHISM,
 		GrassTuftsHISM,
 		FernBushesHISM,
+		WildflowerBushesHISM,
+		CreekReedsHISM,
+		SteppingStonesHISM,
+		FallenLeavesHISM,
 		CharredDebrisHISM,
 		SplitRailFencesHISM,
 		PalisadeFencesHISM,
@@ -682,7 +707,9 @@ void ASelesVillageStage::BuildFromLayout(const FSelesVillagePlacement& InPlaceme
 	}
 
 	UStaticMesh* TerrainMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_Terrain.SM_Seles_Terrain"));
+	UStaticMesh* VistaRingMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_VistaRing.SM_Seles_VistaRing"));
 	UStaticMesh* CreekWaterMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_CreekWater.SM_Seles_CreekWater"));
+	UStaticMesh* WaterfallMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_Waterfall.SM_Seles_Waterfall"));
 	UStaticMesh* ManorMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_ManorHouse.SM_Seles_ManorHouse"));
 	UStaticMesh* WellMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_Well.SM_Seles_Well"));
 	UStaticMesh* AncientTreeMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_AncientTree.SM_Seles_AncientTree"));
@@ -698,10 +725,15 @@ void ASelesVillageStage::BuildFromLayout(const FSelesVillagePlacement& InPlaceme
 	UStaticMesh* BurnedCottageMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_CottageBurned.SM_Seles_CottageBurned"));
 	UStaticMesh* TimberGateMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_TimberGate.SM_Seles_TimberGate"));
 	UStaticMesh* PineTreeMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_PineTree.SM_Seles_PineTree"));
+	UStaticMesh* SpruceTreeMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_SpruceTree.SM_Seles_SpruceTree"));
 	UStaticMesh* AutumnTreeMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_AutumnTree.SM_Seles_AutumnTree"));
 	UStaticMesh* CliffBoulderMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_CliffBoulder.SM_Seles_CliffBoulder"));
 	UStaticMesh* GrassTuftMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_GrassTuft.SM_Seles_GrassTuft"));
 	UStaticMesh* FernBushMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_FernBush.SM_Seles_FernBush"));
+	UStaticMesh* WildflowerBushMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_WildflowerBush.SM_Seles_WildflowerBush"));
+	UStaticMesh* CreekReedsMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_CreekReeds.SM_Seles_CreekReeds"));
+	UStaticMesh* SteppingStoneMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_SteppingStone.SM_Seles_SteppingStone"));
+	UStaticMesh* FallenLeavesMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_FallenLeaves.SM_Seles_FallenLeaves"));
 	UStaticMesh* CharredDebrisMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_CharredDebris.SM_Seles_CharredDebris"));
 	UStaticMesh* SplitRailMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_FenceSplitRail.SM_Seles_FenceSplitRail"));
 	UStaticMesh* PalisadeMesh = LoadAndRootMesh(TEXT("/Game/Environment/Seles/Meshes/SM_Seles_FencePalisade.SM_Seles_FencePalisade"));
@@ -722,7 +754,9 @@ void ASelesVillageStage::BuildFromLayout(const FSelesVillagePlacement& InPlaceme
 
 	// Fallback transforms adapt 100x100x100 engine basic shapes when running prior to seeding.
 	const FTransform FallbackTerrainLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, -10.0), FVector(100.0, 100.0, 0.2));
+	const FTransform FallbackVistaRingLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, -50.0), FVector(120.0, 120.0, 0.2));
 	const FTransform FallbackWaterLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, -45.0), FVector(40.0, 40.0, 0.1));
+	const FTransform FallbackWaterfallLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 375.0), FVector(3.8, 5.0, 7.5));
 	const FTransform FallbackManorLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 350.0), FVector(10.0, 8.0, 7.0));
 	const FTransform FallbackWellLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 110.0), FVector(1.8, 1.8, 2.2));
 	const FTransform FallbackAncientTreeLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 500.0), FVector(2.5, 2.5, 10.0));
@@ -734,7 +768,9 @@ void ASelesVillageStage::BuildFromLayout(const FSelesVillagePlacement& InPlaceme
 	const FTransform FallbackLogPileLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 55.0), FVector(2.5, 1.25, 1.1));
 
 	PopulateStageMesh(TerrainComp, TerrainMesh, FallbackCubeMesh, InPlacement.TerrainTransform, FallbackTerrainLocal, GreyboxMat);
+	PopulateStageMesh(VistaRingComp, VistaRingMesh, FallbackCubeMesh, InPlacement.VistaRingTransform, FallbackVistaRingLocal, GreyboxMat);
 	PopulateStageMesh(WaterComp, CreekWaterMesh, FallbackCubeMesh, InPlacement.CreekWaterTransform, FallbackWaterLocal, GreyboxMat);
+	PopulateStageMesh(WaterfallComp, WaterfallMesh, FallbackCubeMesh, InPlacement.WaterfallTransform, FallbackWaterfallLocal, GreyboxMat);
 	PopulateStageMesh(ManorComp, ManorMesh, FallbackCubeMesh, InPlacement.ManorHouseTransform, FallbackManorLocal, GreyboxMat);
 	PopulateStageMesh(WellComp, WellMesh, FallbackCylinderMesh, InPlacement.WellTransform, FallbackWellLocal, GreyboxMat);
 	PopulateStageMesh(AncientTreeComp, AncientTreeMesh, FallbackCylinderMesh, InPlacement.AncientTreeTransform, FallbackAncientTreeLocal, GreyboxMat);
@@ -752,6 +788,7 @@ void ASelesVillageStage::BuildFromLayout(const FSelesVillagePlacement& InPlaceme
 	{
 		SavePointLight->SetRelativeLocation(InPlacement.SavePointTransform.GetLocation() + FVector(0.0, 0.0, 165.0));
 		SavePointLight->SetLightColor(SelesSavePointLightColor);
+		SavePointLight->SetAttenuationRadius(SelesSavePointAttenuationRadius);
 		SavePointLight->SetIntensity(EvaluateSavePointLightIntensity(StageClockSeconds));
 		SavePointLight->SetVisibility(true);
 	}
@@ -760,10 +797,15 @@ void ASelesVillageStage::BuildFromLayout(const FSelesVillagePlacement& InPlaceme
 	const FTransform FallbackBurnedCottageLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 140.0), FVector(6.0, 5.0, 2.8));
 	const FTransform FallbackGateLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 210.0), FVector(5.6, 0.8, 4.2));
 	const FTransform FallbackPineLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 400.0), FVector(1.5, 1.5, 8.0));
+	const FTransform FallbackSpruceLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 480.0), FVector(1.8, 1.8, 9.6));
 	const FTransform FallbackAutumnLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 325.0), FVector(2.2, 2.2, 6.5));
 	const FTransform FallbackBoulderLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 110.0), FVector(2.6, 2.2, 2.2));
 	const FTransform FallbackGrassLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 25.0), FVector(0.9, 0.9, 0.5));
 	const FTransform FallbackFernLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 40.0), FVector(1.2, 1.2, 0.8));
+	const FTransform FallbackWildflowerLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 45.0), FVector(1.2, 1.2, 0.9));
+	const FTransform FallbackCreekReedsLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 75.0), FVector(0.8, 0.8, 1.5));
+	const FTransform FallbackSteppingStoneLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 2.0), FVector(1.0, 0.8, 0.08));
+	const FTransform FallbackFallenLeavesLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 2.0), FVector(2.2, 2.2, 0.04));
 	const FTransform FallbackDebrisLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 25.0), FVector(2.4, 1.8, 0.5));
 	const FTransform FallbackSplitRailLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 50.0), FVector(3.1, 0.25, 1.0));
 	const FTransform FallbackPalisadeLocal(FRotator::ZeroRotator, FVector(0.0, 0.0, 105.0), FVector(3.1, 0.4, 2.1));
@@ -779,10 +821,15 @@ void ASelesVillageStage::BuildFromLayout(const FSelesVillagePlacement& InPlaceme
 	PopulateStageHISM(BurnedCottagesHISM, BurnedCottageMesh, FallbackCubeMesh, FallbackBurnedCottageLocal, InPlacement.BurnedCottages, GreyboxMat);
 	PopulateStageHISM(TimberGatesHISM, TimberGateMesh, FallbackCubeMesh, FallbackGateLocal, InPlacement.TimberGates, GreyboxMat);
 	PopulateStageHISM(PineTreesHISM, PineTreeMesh, FallbackCylinderMesh, FallbackPineLocal, InPlacement.PineTrees, GreyboxMat);
+	PopulateStageHISM(SpruceTreesHISM, SpruceTreeMesh, FallbackCylinderMesh, FallbackSpruceLocal, InPlacement.SpruceTrees, GreyboxMat);
 	PopulateStageHISM(AutumnTreesHISM, AutumnTreeMesh, FallbackCylinderMesh, FallbackAutumnLocal, InPlacement.AutumnTrees, GreyboxMat);
 	PopulateStageHISM(CliffBouldersHISM, CliffBoulderMesh, FallbackCubeMesh, FallbackBoulderLocal, InPlacement.CliffBoulders, GreyboxMat);
 	PopulateStageHISM(GrassTuftsHISM, GrassTuftMesh, FallbackCylinderMesh, FallbackGrassLocal, InPlacement.GrassTufts, GreyboxMat);
 	PopulateStageHISM(FernBushesHISM, FernBushMesh, FallbackCylinderMesh, FallbackFernLocal, InPlacement.FernBushes, GreyboxMat);
+	PopulateStageHISM(WildflowerBushesHISM, WildflowerBushMesh, FallbackCylinderMesh, FallbackWildflowerLocal, InPlacement.WildflowerBushes, GreyboxMat);
+	PopulateStageHISM(CreekReedsHISM, CreekReedsMesh, FallbackCylinderMesh, FallbackCreekReedsLocal, InPlacement.CreekReeds, GreyboxMat);
+	PopulateStageHISM(SteppingStonesHISM, SteppingStoneMesh, FallbackCubeMesh, FallbackSteppingStoneLocal, InPlacement.SteppingStones, GreyboxMat);
+	PopulateStageHISM(FallenLeavesHISM, FallenLeavesMesh, FallbackCylinderMesh, FallbackFallenLeavesLocal, InPlacement.FallenLeaves, GreyboxMat);
 	PopulateStageHISM(CharredDebrisHISM, CharredDebrisMesh, FallbackCubeMesh, FallbackDebrisLocal, InPlacement.CharredDebris, GreyboxMat);
 	PopulateStageHISM(SplitRailFencesHISM, SplitRailMesh, FallbackCubeMesh, FallbackSplitRailLocal, InPlacement.SplitRailFences, GreyboxMat);
 	PopulateStageHISM(PalisadeFencesHISM, PalisadeMesh, FallbackCubeMesh, FallbackPalisadeLocal, InPlacement.PalisadeFences, GreyboxMat);
@@ -958,6 +1005,7 @@ void ASelesVillageStage::PopulateBurnSites(
 			Light->SetRelativeLocation(Site.FireLightLocation);
 			Light->SetCastShadows(true);
 			Light->SetLightColor(SelesFireLightColor);
+			Light->SetAttenuationRadius(SelesFireAttenuationRadius);
 			Light->SetIntensity(EvaluateFireFlickerIntensity(StageClockSeconds, Site.FlickerPhaseOffset));
 			Light->SetVisibility(true);
 		}
