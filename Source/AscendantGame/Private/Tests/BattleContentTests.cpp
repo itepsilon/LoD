@@ -59,8 +59,8 @@ void FBattleContentSpec::Define()
 			}
 			TestFalse(FString::Printf(TEXT("Hero %d DisplayName non-empty"), HeroIndex), Hero->DisplayName.IsEmpty());
 			TestTrue(
-				FString::Printf(TEXT("Hero %d has two or three chain strikes"), HeroIndex),
-				Hero->ChainStrikes.Num() >= 2 && Hero->ChainStrikes.Num() <= 3);
+				FString::Printf(TEXT("Hero %d has between 2 and 7 chain strikes"), HeroIndex),
+				Hero->ChainStrikes.Num() >= 2 && Hero->ChainStrikes.Num() <= 7);
 			TestNotNull(FString::Printf(TEXT("Hero %d equipped chain valid"), HeroIndex), Hero->GetEquippedChainStrike());
 
 			for (int32 ChainIndex = 0; ChainIndex < Hero->ChainStrikes.Num(); ++ChainIndex)
@@ -97,6 +97,113 @@ void FBattleContentSpec::Define()
 			}
 		}
 		TestEqual(TEXT("exactly one enemy has quarter CounterChance"), CounterEnemyCount, 1);
+
+		const UCombatantDefinition* DartHero = Encounter->Party[0];
+		if (TestNotNull(TEXT("Prologue Party[0] Dart valid"), DartHero))
+		{
+			struct FExpectedAdditionRow
+			{
+				const TCHAR* AssetPath;
+				const TCHAR* ChainId;
+				const TCHAR* DisplayName;
+				int32 HitCount;
+				int32 TotalSP;
+				float SumMultiplier;
+				TArray<EBattleAnimCue> Cues;
+			};
+			const FExpectedAdditionRow ExpectedAdditions[] = {
+				{
+					TEXT("/Game/Battle/ChainStrikes/DA_Chain_DoubleSlash.DA_Chain_DoubleSlash"),
+					TEXT("DoubleSlash"), TEXT("Double Slash"), 2, 35, 2.02f,
+					{ EBattleAnimCue::SlashA, EBattleAnimCue::StrikeFinisher }
+				},
+				{
+					TEXT("/Game/Battle/ChainStrikes/DA_Chain_Volcano.DA_Chain_Volcano"),
+					TEXT("Volcano"), TEXT("Volcano"), 4, 36, 2.50f,
+					{ EBattleAnimCue::SlashA, EBattleAnimCue::SlashUppercut, EBattleAnimCue::SlashSpin, EBattleAnimCue::SlashLeapSlam }
+				},
+				{
+					TEXT("/Game/Battle/ChainStrikes/DA_Chain_BurningRush.DA_Chain_BurningRush"),
+					TEXT("BurningRush"), TEXT("Burning Rush"), 3, 48, 2.40f,
+					{ EBattleAnimCue::SlashThrust, EBattleAnimCue::SlashB, EBattleAnimCue::SlashThrust }
+				},
+				{
+					TEXT("/Game/Battle/ChainStrikes/DA_Chain_CrushDance.DA_Chain_CrushDance"),
+					TEXT("CrushDance"), TEXT("Crush Dance"), 5, 85, 2.65f,
+					{ EBattleAnimCue::SlashA, EBattleAnimCue::SlashKick, EBattleAnimCue::SlashSpin, EBattleAnimCue::SlashB, EBattleAnimCue::SlashLeapSlam }
+				},
+				{
+					TEXT("/Game/Battle/ChainStrikes/DA_Chain_MadnessHero.DA_Chain_MadnessHero"),
+					TEXT("MadnessHero"), TEXT("Madness Hero"), 6, 140, 1.90f,
+					{ EBattleAnimCue::SlashThrust, EBattleAnimCue::SlashA, EBattleAnimCue::SlashB, EBattleAnimCue::SlashThrust, EBattleAnimCue::SlashUppercut, EBattleAnimCue::StrikeFinisher }
+				},
+				{
+					TEXT("/Game/Battle/ChainStrikes/DA_Chain_MoonStrike.DA_Chain_MoonStrike"),
+					TEXT("MoonStrike"), TEXT("Moon Strike"), 7, 35, 3.50f,
+					{ EBattleAnimCue::SlashA, EBattleAnimCue::SlashB, EBattleAnimCue::SlashUppercut, EBattleAnimCue::SlashSpin, EBattleAnimCue::SlashLeapSlam, EBattleAnimCue::SlashKick, EBattleAnimCue::StrikeFinisher }
+				},
+				{
+					TEXT("/Game/Battle/ChainStrikes/DA_Chain_BlazingDynamo.DA_Chain_BlazingDynamo"),
+					TEXT("BlazingDynamo"), TEXT("Blazing Dynamo"), 8, 120, 4.50f,
+					{ EBattleAnimCue::SlashA, EBattleAnimCue::SlashThrust, EBattleAnimCue::SlashB, EBattleAnimCue::SlashUppercut, EBattleAnimCue::SlashSpin, EBattleAnimCue::SlashKick, EBattleAnimCue::SlashSpin, EBattleAnimCue::SlashLeapSlam }
+				}
+			};
+			if (TestEqual(TEXT("Dart has all 7 canonical Legend of Dragoon Additions"), DartHero->ChainStrikes.Num(), 7))
+			{
+				TestEqual(TEXT("Dart starts equipped with DoubleSlash"), DartHero->EquippedChainStrike, 0);
+				for (int32 AddIdx = 0; AddIdx < 7; ++AddIdx)
+				{
+					const FExpectedAdditionRow& Row = ExpectedAdditions[AddIdx];
+					const UChainStrikeDefinition* AssetChain = LoadObject<UChainStrikeDefinition>(nullptr, Row.AssetPath);
+					const UChainStrikeDefinition* HeroChain = DartHero->ChainStrikes[AddIdx];
+					if (!TestNotNull(FString::Printf(TEXT("Loaded Addition %s"), Row.ChainId), AssetChain)
+						|| !TestNotNull(FString::Printf(TEXT("Dart ChainStrikes[%d] valid"), AddIdx), HeroChain))
+					{
+						continue;
+					}
+					TestEqual(FString::Printf(TEXT("Dart ChainStrikes[%d] matches %s"), AddIdx, Row.ChainId), HeroChain, AssetChain);
+					TestEqual(FString::Printf(TEXT("Addition %s ChainId"), Row.ChainId), HeroChain->ChainId, FName(Row.ChainId));
+					TestEqual(FString::Printf(TEXT("Addition %s DisplayName"), Row.ChainId), HeroChain->DisplayName.ToString(), FString(Row.DisplayName));
+					if (TestEqual(FString::Printf(TEXT("Addition %s HitCount"), Row.ChainId), HeroChain->Beats.Num(), Row.HitCount))
+					{
+						int32 TotalSP = 0;
+						float SumMult = 0.0f;
+						const FChainStrikeDefinition CoreChain = HeroChain->ToCore();
+						for (int32 BeatIdx = 0; BeatIdx < Row.HitCount; ++BeatIdx)
+						{
+							const FBeatSpec& Beat = HeroChain->Beats[BeatIdx];
+							TotalSP += Beat.SpiritGain;
+							SumMult += Beat.DamageMultiplier;
+							TestTrue(
+								FString::Printf(TEXT("Addition %s Beat %d has non-default AnimCue"), Row.ChainId, BeatIdx),
+								Beat.AnimCue != EBattleAnimCue::Idle);
+							TestEqual(
+								FString::Printf(TEXT("Addition %s Beat %d AnimCue"), Row.ChainId, BeatIdx),
+								Beat.AnimCue,
+								Row.Cues[BeatIdx]);
+							TestEqual(
+								FString::Printf(TEXT("Addition %s Beat %d Core AnimCueTag"), Row.ChainId, BeatIdx),
+								CoreChain.Beats[BeatIdx].AnimCueTag,
+								BattleAnimCueToTag(Row.Cues[BeatIdx]));
+						}
+						TestEqual(FString::Printf(TEXT("Addition %s TotalSP"), Row.ChainId), TotalSP, Row.TotalSP);
+						TestNearlyEqual(FString::Printf(TEXT("Addition %s SumMultiplier"), Row.ChainId), SumMult, Row.SumMultiplier, 1e-3f);
+					}
+				}
+			}
+
+			const TCHAR* RetiredChainPackages[] = {
+				TEXT("/Game/Battle/ChainStrikes/DA_Chain_EmberRush"),
+				TEXT("/Game/Battle/ChainStrikes/DA_Chain_TwinFang"),
+				TEXT("/Game/Battle/ChainStrikes/DA_Chain_SkyfallEdge")
+			};
+			for (const TCHAR* RetiredPkg : RetiredChainPackages)
+			{
+				TestFalse(
+					FString::Printf(TEXT("Retired Chain Strike package removed: %s"), RetiredPkg),
+					FPackageName::DoesPackageExist(RetiredPkg));
+			}
+		}
 	});
 
 	It(TEXT("builds valid setups under default settings and Timing Assist"), [this]()
@@ -275,6 +382,14 @@ void FBattleContentSpec::Define()
 				TEXT("M_Dart_DarkCloth"),
 				TEXT("M_Dart_BrownLeather")
 			};
+			const EMaterialShadingModel ExpectedDartShadingModels[6] = {
+				EMaterialShadingModel::MSM_ClearCoat,
+				EMaterialShadingModel::MSM_Subsurface,
+				EMaterialShadingModel::MSM_DefaultLit,
+				EMaterialShadingModel::MSM_Subsurface,
+				EMaterialShadingModel::MSM_DefaultLit,
+				EMaterialShadingModel::MSM_DefaultLit
+			};
 			if (TestEqual(TEXT("SKM_Dart has 6 authored PBR material slots"), DartMaterials.Num(), 6))
 			{
 				TSet<FName> DistinctMaterialNames;
@@ -289,7 +404,24 @@ void FBattleContentSpec::Define()
 							FString(ExpectedDartMaterialNames[SlotIdx]));
 						DistinctMaterialNames.Add(SlotMat->GetFName());
 
-						// Shared 2048px PBR atlas (albedo, normal, occlusion-roughness-metallic) is bound per slot
+						TestTrue(
+							FString::Printf(TEXT("%s uses expected shading model"), ExpectedDartMaterialNames[SlotIdx]),
+							SlotMat->GetShadingModels().HasShadingModel(ExpectedDartShadingModels[SlotIdx]));
+
+						FLinearColor TintColor = FLinearColor::Black;
+						TestTrue(
+							FString::Printf(TEXT("%s exposes BaseColorTint"), ExpectedDartMaterialNames[SlotIdx]),
+							SlotMat->GetVectorParameterValue(FMaterialParameterInfo(TEXT("BaseColorTint")), TintColor));
+						FLinearColor EmissiveColor = FLinearColor::Black;
+						TestTrue(
+							FString::Printf(TEXT("%s exposes EmissiveColor"), ExpectedDartMaterialNames[SlotIdx]),
+							SlotMat->GetVectorParameterValue(FMaterialParameterInfo(TEXT("EmissiveColor")), EmissiveColor));
+						float EmissiveStrength = -1.0f;
+						TestTrue(
+							FString::Printf(TEXT("%s exposes EmissiveStrength"), ExpectedDartMaterialNames[SlotIdx]),
+							SlotMat->GetScalarParameterValue(FMaterialParameterInfo(TEXT("EmissiveStrength")), EmissiveStrength));
+
+						// Shared 4K PBR atlas (albedo, normal, occlusion-roughness-metallic) is bound per slot
 						const TCHAR* TextureParams[3] = { TEXT("BaseColorTex"), TEXT("NormalTex"), TEXT("ORMTex") };
 						const TCHAR* TextureKinds[3] = { TEXT("BC"), TEXT("N"), TEXT("ORM") };
 						for (int32 TexIdx = 0; TexIdx < 3; ++TexIdx)
@@ -334,6 +466,8 @@ void FBattleContentSpec::Define()
 			EBattleAnimCue::VictoryLoop,
 			EBattleAnimCue::DefeatCollapse
 		};
+		TestEqual(TEXT("DA_AnimSet_Humanoid keeps 19 authored clips"), HumanoidSet->Clips.Num(), static_cast<int32>(UE_ARRAY_COUNT(AllHumanoidCues)));
+		TestNull(TEXT("DA_AnimSet_Humanoid FieldIdleFidgetClip remains unset"), HumanoidSet->ResolveFieldIdleFidgetClip());
 		for (EBattleAnimCue Cue : AllHumanoidCues)
 		{
 			UAnimSequence* Clip = HumanoidSet->ResolveClip(Cue);
@@ -349,8 +483,34 @@ void FBattleContentSpec::Define()
 			}
 		}
 
-		TestEqual(TEXT("DA_AnimSet_Dart has all 19 authored clips"), DartSet->Clips.Num(), static_cast<int32>(UE_ARRAY_COUNT(AllHumanoidCues)));
-		for (EBattleAnimCue Cue : AllHumanoidCues)
+		const EBattleAnimCue AllDartBattleCues[] = {
+			EBattleAnimCue::Idle,
+			EBattleAnimCue::AscendedIdle,
+			EBattleAnimCue::RunForward,
+			EBattleAnimCue::ReturnHome,
+			EBattleAnimCue::SlashA,
+			EBattleAnimCue::SlashB,
+			EBattleAnimCue::StrikeFinisher,
+			EBattleAnimCue::DialSlash,
+			EBattleAnimCue::WhiffRecoil,
+			EBattleAnimCue::EnemyAttack,
+			EBattleAnimCue::EnemyHeavyAttack,
+			EBattleAnimCue::CounterAttack,
+			EBattleAnimCue::EnemyBuff,
+			EBattleAnimCue::HitLight,
+			EBattleAnimCue::HitHeavy,
+			EBattleAnimCue::DefendLoop,
+			EBattleAnimCue::AscendTransform,
+			EBattleAnimCue::VictoryLoop,
+			EBattleAnimCue::DefeatCollapse,
+			EBattleAnimCue::SlashSpin,
+			EBattleAnimCue::SlashThrust,
+			EBattleAnimCue::SlashUppercut,
+			EBattleAnimCue::SlashLeapSlam,
+			EBattleAnimCue::SlashKick
+		};
+		TestEqual(TEXT("DA_AnimSet_Dart has all 24 authored battle clips"), DartSet->Clips.Num(), static_cast<int32>(UE_ARRAY_COUNT(AllDartBattleCues)));
+		for (EBattleAnimCue Cue : AllDartBattleCues)
 		{
 			TestTrue(FString::Printf(TEXT("Dart Clips contains cue %d"), static_cast<int32>(Cue)), DartSet->Clips.Contains(Cue));
 			UAnimSequence* Clip = DartSet->ResolveClip(Cue);
@@ -362,6 +522,37 @@ void FBattleContentSpec::Define()
 					TestTrue(
 						FString::Printf(TEXT("Dart cue %d compatible with SKM_Dart"), static_cast<int32>(Cue)),
 						Clip->GetSkeleton()->IsCompatibleMesh(DartMesh));
+				}
+			}
+		}
+
+		struct FExpectedDartFieldClip
+		{
+			const TCHAR* Label;
+			const TCHAR* ExpectedSuffix;
+			UAnimSequence* Clip;
+		};
+		const FExpectedDartFieldClip DartFieldClips[] = {
+			{ TEXT("FieldIdle"), TEXT("Anim_FieldIdle"), DartSet->ResolveFieldIdleClip() },
+			{ TEXT("FieldIdleFidget"), TEXT("Anim_FieldIdleFidget"), DartSet->ResolveFieldIdleFidgetClip() },
+			{ TEXT("FieldWalk"), TEXT("Anim_FieldWalk"), DartSet->ResolveFieldWalkClip() },
+			{ TEXT("FieldRun"), TEXT("Anim_FieldRun"), DartSet->ResolveFieldRunClip() }
+		};
+		for (const FExpectedDartFieldClip& FieldRow : DartFieldClips)
+		{
+			if (TestNotNull(FString::Printf(TEXT("DA_AnimSet_Dart resolves %s"), FieldRow.Label), FieldRow.Clip))
+			{
+				TestTrue(
+					FString::Printf(TEXT("DA_AnimSet_Dart %s clip name ends with %s"), FieldRow.Label, FieldRow.ExpectedSuffix),
+					FieldRow.Clip->GetName().EndsWith(FieldRow.ExpectedSuffix));
+				TestTrue(
+					FString::Printf(TEXT("DA_AnimSet_Dart %s duration positive"), FieldRow.Label),
+					FieldRow.Clip->GetPlayLength() > 0.1f);
+				if (DartMesh && FieldRow.Clip->GetSkeleton())
+				{
+					TestTrue(
+						FString::Printf(TEXT("DA_AnimSet_Dart %s compatible with SKM_Dart"), FieldRow.Label),
+						FieldRow.Clip->GetSkeleton()->IsCompatibleMesh(DartMesh));
 				}
 			}
 		}
@@ -583,7 +774,7 @@ void FBattleContentSpec::Define()
 		}
 	});
 
-	It(TEXT("loads DA_Campaign_Sanctum six consumables six spells nine Chain Strikes elemental affinities and four escalating encounters valid through Lv 10"), [this]()
+	It(TEXT("loads DA_Campaign_Sanctum six consumables six spells thirteen Chain Strikes elemental affinities and four escalating encounters valid through Lv 10"), [this]()
 	{
 		const UCampaignDefinition* Campaign = LoadObject<UCampaignDefinition>(
 			nullptr,
@@ -664,6 +855,7 @@ void FBattleContentSpec::Define()
 			{ TEXT("Brannoc"), 55, EBattleElementType::Stone, 4, 5 }
 		};
 
+		int32 TotalCampaignChains = 0;
 		for (int32 HeroIdx = 0; HeroIdx < Campaign->Heroes.Num(); ++HeroIdx)
 		{
 			const FHeroCampaignEntry& Entry = Campaign->Heroes[HeroIdx];
@@ -680,12 +872,47 @@ void FBattleContentSpec::Define()
 					TestEqual(FString::Printf(TEXT("Hero %s Spell 1"), Exp.HeroId), Entry.Hero->Spells[1].Get(), const_cast<UBattleSpellDefinition*>(LoadedSpells[Exp.Lv3SpellIdx]));
 				}
 			}
-			TestEqual(FString::Printf(TEXT("Campaign hero %d has 3 Chain Strike unlocks"), HeroIdx), Entry.ChainUnlocks.Num(), 3);
-			if (Entry.ChainUnlocks.Num() == 3)
+			TotalCampaignChains += Entry.ChainUnlocks.Num();
+			if (HeroIdx == 0)
 			{
-				TestEqual(TEXT("Chain 0 unlocks at Lv 1"), Entry.ChainUnlocks[0].UnlockLevel, 1);
-				TestEqual(TEXT("Chain 1 unlocks at Lv 2"), Entry.ChainUnlocks[1].UnlockLevel, 2);
-				TestEqual(TEXT("Chain 2 unlocks at Lv 4"), Entry.ChainUnlocks[2].UnlockLevel, 4);
+				TestEqual(TEXT("Campaign hero 0 (Dart) has 7 Chain Strike unlocks"), Entry.ChainUnlocks.Num(), 7);
+				if (Entry.ChainUnlocks.Num() == 7)
+				{
+					const int32 ExpectedDartUnlockLevels[7] = { 1, 2, 4, 6, 8, 9, 10 };
+					const TCHAR* ExpectedDartChainIds[7] = {
+						TEXT("DoubleSlash"),
+						TEXT("Volcano"),
+						TEXT("BurningRush"),
+						TEXT("CrushDance"),
+						TEXT("MadnessHero"),
+						TEXT("MoonStrike"),
+						TEXT("BlazingDynamo")
+					};
+					for (int32 UnlockIdx = 0; UnlockIdx < 7; ++UnlockIdx)
+					{
+						TestEqual(
+							FString::Printf(TEXT("Dart Chain %d unlocks at Lv %d"), UnlockIdx, ExpectedDartUnlockLevels[UnlockIdx]),
+							Entry.ChainUnlocks[UnlockIdx].UnlockLevel,
+							ExpectedDartUnlockLevels[UnlockIdx]);
+						if (TestNotNull(FString::Printf(TEXT("Dart Chain %d asset valid"), UnlockIdx), Entry.ChainUnlocks[UnlockIdx].ChainStrike.Get()))
+						{
+							TestEqual(
+								FString::Printf(TEXT("Dart Chain %d ChainId"), UnlockIdx),
+								Entry.ChainUnlocks[UnlockIdx].ChainStrike->ChainId,
+								FName(ExpectedDartChainIds[UnlockIdx]));
+						}
+					}
+				}
+			}
+			else
+			{
+				TestEqual(FString::Printf(TEXT("Campaign hero %d has 3 Chain Strike unlocks"), HeroIdx), Entry.ChainUnlocks.Num(), 3);
+				if (Entry.ChainUnlocks.Num() == 3)
+				{
+					TestEqual(TEXT("Chain 0 unlocks at Lv 1"), Entry.ChainUnlocks[0].UnlockLevel, 1);
+					TestEqual(TEXT("Chain 1 unlocks at Lv 2"), Entry.ChainUnlocks[1].UnlockLevel, 2);
+					TestEqual(TEXT("Chain 2 unlocks at Lv 4"), Entry.ChainUnlocks[2].UnlockLevel, 4);
+				}
 			}
 			TestEqual(FString::Printf(TEXT("Campaign hero %d has 2 Spell unlocks"), HeroIdx), Entry.SpellUnlocks.Num(), 2);
 			if (Entry.SpellUnlocks.Num() == 2 && HeroIdx < 3)
@@ -697,6 +924,7 @@ void FBattleContentSpec::Define()
 				TestEqual(FString::Printf(TEXT("Hero %s SpellUnlock 1 asset"), Exp.HeroId), Entry.SpellUnlocks[1].Spell.Get(), const_cast<UBattleSpellDefinition*>(LoadedSpells[Exp.Lv3SpellIdx]));
 			}
 		}
+		TestEqual(TEXT("Campaign defines 13 total Chain Strikes across 3 heroes"), TotalCampaignChains, 13);
 
 		struct FExpectedEnemyAffinityRow
 		{
@@ -739,8 +967,8 @@ void FBattleContentSpec::Define()
 			TestTrue(TEXT("ColonnadeWardens drops 1x MoondewPhial"), bWardensDropMoondew);
 		}
 
-		// Validate all 3 encounters at Lv 1, Lv 2, Lv 3, Lv 4, and Lv 10 with Timing Assist on and off
-		const int32 TestLevels[] = { 1, 2, 3, 4, 10 };
+		// Validate all encounters across Dart's unlock levels through Lv 10 with Timing Assist on and off
+		const int32 TestLevels[] = { 1, 2, 3, 4, 6, 8, 9, 10 };
 		for (int32 EncIdx = 0; EncIdx < Campaign->Encounters.Num(); ++EncIdx)
 		{
 			const UBattleEncounterDefinition* Enc = Campaign->Encounters[EncIdx].Encounter;

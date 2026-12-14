@@ -39,6 +39,11 @@ CUE_NAME_TO_ENUM: dict[str, unreal.BattleAnimCue] = {
     "AscendTransform": unreal.BattleAnimCue.ASCEND_TRANSFORM,
     "VictoryLoop": unreal.BattleAnimCue.VICTORY_LOOP,
     "DefeatCollapse": unreal.BattleAnimCue.DEFEAT_COLLAPSE,
+    "SlashSpin": unreal.BattleAnimCue.SLASH_SPIN,
+    "SlashThrust": unreal.BattleAnimCue.SLASH_THRUST,
+    "SlashUppercut": unreal.BattleAnimCue.SLASH_UPPERCUT,
+    "SlashLeapSlam": unreal.BattleAnimCue.SLASH_LEAP_SLAM,
+    "SlashKick": unreal.BattleAnimCue.SLASH_KICK,
 }
 
 
@@ -65,13 +70,26 @@ def save_asset_checked(asset: unreal.Object, label: str) -> None:
         raise RuntimeError(f"Failed to save asset {label}")
 
 
-def make_beat(target_time: float, perfect_window: float, good_window: float, damage_mult: float, spirit_gain: int) -> unreal.BeatSpec:
+def make_beat(
+    target_time: float,
+    perfect_window: float,
+    good_window: float,
+    damage_mult: float,
+    spirit_gain: int,
+    anim_cue_name: str | None = None,
+) -> unreal.BeatSpec:
     beat = unreal.BeatSpec()
     beat.set_editor_property("target_time", target_time)
     beat.set_editor_property("perfect_window", perfect_window)
     beat.set_editor_property("good_window", good_window)
     beat.set_editor_property("damage_multiplier", damage_mult)
     beat.set_editor_property("spirit_gain", spirit_gain)
+    if anim_cue_name is not None:
+        if anim_cue_name not in CUE_NAME_TO_ENUM:
+            raise ValueError(f"Unknown BeatSpec AnimCue name: {anim_cue_name}")
+        beat.set_editor_property("anim_cue", CUE_NAME_TO_ENUM[anim_cue_name])
+    else:
+        beat.set_editor_property("anim_cue", unreal.BattleAnimCue.IDLE)
     return beat
 
 
@@ -169,7 +187,12 @@ def seed_greybox_material() -> unreal.Material:
     return mat
 
 
-def seed_chain_strike(asset_name: str, chain_id: str, display_name: str, beat_tuples: list[tuple[float, float, float, float, int]]) -> unreal.ChainStrikeDefinition:
+def seed_chain_strike(
+    asset_name: str,
+    chain_id: str,
+    display_name: str,
+    beat_tuples: list[tuple[float, float, float, float, int] | tuple[float, float, float, float, int, str | None]],
+) -> unreal.ChainStrikeDefinition:
     package_path = "/Game/Battle/ChainStrikes"
     asset = load_or_create_data_asset(package_path, asset_name, unreal.ChainStrikeDefinition)
     asset.set_editor_property("chain_id", unreal.Name(chain_id))
@@ -790,13 +813,306 @@ def seed_character_pbr_material(
     return mat
 
 
+DART_MAT_RECIPE_VERSION = "dart_mat_v2"
+
+DART_MATERIAL_RECIPES: dict[str, dict[str, object]] = {
+    "CrimsonArmor": {
+        "shading_model": unreal.MaterialShadingModel.MSM_CLEAR_COAT,
+        "roughness_scale": 0.82,
+        "roughness_range": (0.18, 0.44),
+        "metallic_min": 0.52,
+        "specular": 0.72,
+        "clear_coat": 0.58,
+        "clear_coat_roughness": 0.16,
+    },
+    "HairBlonde": {
+        "shading_model": unreal.MaterialShadingModel.MSM_SUBSURFACE,
+        "roughness_range": (0.32, 0.58),
+        "specular": 0.62,
+        "subsurface_tint": (0.78, 0.62, 0.26),
+        "subsurface_opacity": 0.65,
+    },
+    "HeadbandRed": {
+        "shading_model": unreal.MaterialShadingModel.MSM_DEFAULT_LIT,
+        "roughness_range": (0.68, 0.88),
+        "metallic_const": 0.0,
+        "specular": 0.35,
+    },
+    "Skin": {
+        "shading_model": unreal.MaterialShadingModel.MSM_SUBSURFACE,
+        "roughness_range": None,  # Preserve eye glossiness from ORM.G
+        "specular": 0.48,
+        "subsurface_tint": (0.85, 0.34, 0.24),
+        "subsurface_opacity": 0.72,
+    },
+    "DarkCloth": {
+        "shading_model": unreal.MaterialShadingModel.MSM_DEFAULT_LIT,
+        "roughness_range": (0.76, 0.94),
+        "metallic_const": 0.0,
+        "specular": 0.30,
+    },
+    "BrownLeather": {
+        "shading_model": unreal.MaterialShadingModel.MSM_DEFAULT_LIT,
+        "roughness_range": (0.42, 0.68),
+        "specular": 0.50,
+    },
+}
+
+
+def _mat_connect(
+    mel: type[unreal.MaterialEditingLibrary],
+    from_expr: unreal.MaterialExpression,
+    from_pin: str,
+    to_expr: unreal.MaterialExpression,
+    to_pin: str,
+) -> None:
+    if not mel.connect_material_expressions(from_expr, from_pin, to_expr, to_pin):
+        raise RuntimeError(
+            f"Failed connecting {from_expr.get_class().get_name()}.{from_pin} -> "
+            f"{to_expr.get_class().get_name()}.{to_pin}"
+        )
+
+
+def _mat_connect_prop(
+    mel: type[unreal.MaterialEditingLibrary],
+    from_expr: unreal.MaterialExpression,
+    from_pin: str,
+    prop: unreal.MaterialProperty,
+) -> None:
+    if not mel.connect_material_property(from_expr, from_pin, prop):
+        raise RuntimeError(f"Failed connecting {from_expr.get_class().get_name()}.{from_pin} -> {prop}")
+
+
+def _mat_const(mel: type[unreal.MaterialEditingLibrary], mat: unreal.Material, val: float, x: int, y: int) -> unreal.MaterialExpressionConstant:
+    n = mel.create_material_expression(mat, unreal.MaterialExpressionConstant.static_class(), x, y)
+    n.set_editor_property("r", float(val))
+    return n
+
+
+def _mat_const3(
+    mel: type[unreal.MaterialEditingLibrary],
+    mat: unreal.Material,
+    rgb: tuple[float, float, float],
+    x: int,
+    y: int,
+) -> unreal.MaterialExpressionConstant3Vector:
+    n = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector.static_class(), x, y)
+    n.set_editor_property("constant", unreal.LinearColor(r=rgb[0], g=rgb[1], b=rgb[2], a=1.0))
+    return n
+
+
+def _mat_clamp(
+    mel: type[unreal.MaterialEditingLibrary],
+    mat: unreal.Material,
+    expr: unreal.MaterialExpression,
+    pin: str,
+    lo: float,
+    hi: float,
+    x: int,
+    y: int,
+) -> unreal.MaterialExpressionClamp:
+    n = mel.create_material_expression(mat, unreal.MaterialExpressionClamp.static_class(), x, y)
+    n.set_editor_property("min_default", float(lo))
+    n.set_editor_property("max_default", float(hi))
+    _mat_connect(mel, expr, pin, n, "")
+    return n
+
+
+def _mat_bin_op(
+    mel: type[unreal.MaterialEditingLibrary],
+    mat: unreal.Material,
+    cls: type,
+    a: unreal.MaterialExpression,
+    a_pin: str,
+    b: unreal.MaterialExpression | float,
+    b_pin: str,
+    x: int,
+    y: int,
+) -> unreal.MaterialExpression:
+    n = mel.create_material_expression(mat, cls.static_class(), x, y)
+    _mat_connect(mel, a, a_pin, n, "A")
+    if isinstance(b, (int, float)):
+        n.set_editor_property("const_b", float(b))
+    else:
+        _mat_connect(mel, b, b_pin, n, "B")
+    return n
+
+
+def seed_dart_slot_material(
+    package_path: str,
+    slot: str,
+    textures: dict[str, unreal.Texture2D],
+    recipe: dict[str, object],
+) -> unreal.Material:
+    """Builds a bespoke UE5 shader for one M_Dart_* slot while preserving runtime PBR/flash/emissive parameters."""
+    asset_name = f"M_Dart_{slot}"
+    full_path = f"{package_path}/{asset_name}"
+    shading_model: unreal.MaterialShadingModel = recipe["shading_model"]  # type: ignore[assignment]
+
+    stamp_dir = os.path.join(unreal.Paths.project_intermediate_dir(), "DartMaterialStamps")
+    os.makedirs(stamp_dir, exist_ok=True)
+    stamp_path = os.path.join(stamp_dir, f"{asset_name}.stamp")
+    tex_key = "|".join(f"{k}:{textures[k].get_path_name()}" for k in ("BC", "N", "ORM"))
+    stamp_value = f"{DART_MAT_RECIPE_VERSION}|{slot}|{shading_model.name}|{tex_key}"
+
+    if os.path.isfile(stamp_path) and ASSET_SUBSYSTEM.does_asset_exist(full_path):
+        with open(stamp_path, "r", encoding="utf-8") as f:
+            if f.read().strip() == stamp_value:
+                existing = ASSET_SUBSYSTEM.load_asset(full_path)
+                if (
+                    isinstance(existing, unreal.Material)
+                    and existing.get_editor_property("shading_model") == shading_model
+                ):
+                    return existing
+
+    mat = load_or_create_material(package_path, asset_name)
+    mel = unreal.MaterialEditingLibrary
+    mel.delete_all_material_expressions(mat)
+    mel.set_base_material_usage(mat, unreal.MaterialUsage.MATUSAGE_SKELETAL_MESH, True)
+    mel.set_base_material_usage(mat, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES, True)
+    mat.set_editor_property("shading_model", shading_model)
+    mat.set_editor_property("use_material_attributes", True)
+
+    attrs = mel.create_material_expression(
+        mat, unreal.MaterialExpressionMakeMaterialAttributes.static_class(), 120, 80
+    )
+
+    def tex_param(param: str, tex: unreal.Texture2D, sampler: unreal.MaterialSamplerType, x: int, y: int):
+        node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D.static_class(), x, y)
+        node.set_editor_property("parameter_name", unreal.Name(param))
+        node.set_editor_property("texture", tex)
+        node.set_editor_property("sampler_type", sampler)
+        return node
+
+    def vec_param(param: str, rgb: tuple[float, float, float], x: int, y: int):
+        node = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter.static_class(), x, y)
+        node.set_editor_property("parameter_name", unreal.Name(param))
+        node.set_editor_property("default_value", unreal.LinearColor(r=rgb[0], g=rgb[1], b=rgb[2], a=1.0))
+        return node
+
+    def scalar_param(param: str, val: float, x: int, y: int):
+        node = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter.static_class(), x, y)
+        node.set_editor_property("parameter_name", unreal.Name(param))
+        node.set_editor_property("default_value", float(val))
+        return node
+
+    bc = tex_param("BaseColorTex", textures["BC"], unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -1120, -340)
+    orm = tex_param("ORMTex", textures["ORM"], unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, -1120, 140)
+    nrm = tex_param("NormalTex", textures["N"], unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, -1120, 520)
+
+    base_col = vec_param("BaseColor", (1.0, 1.0, 1.0), -880, -340)
+    base_tint = vec_param("BaseColorTint", (1.0, 1.0, 1.0), -880, -180)
+    tint_mul = _mat_bin_op(mel, mat, unreal.MaterialExpressionMultiply, base_col, "RGB", base_tint, "RGB", -640, -280)
+    bc_tinted = _mat_bin_op(mel, mat, unreal.MaterialExpressionMultiply, bc, "RGB", tint_mul, "", -440, -300)
+
+    white_col = _mat_const3(mel, mat, (1.0, 1.0, 1.0), -640, -100)
+    flash_alpha = scalar_param("HitFlashAlpha", 0.0, -640, 20)
+    base_lerp = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate.static_class(), -220, -220)
+    _mat_connect(mel, bc_tinted, "", base_lerp, "A")
+    _mat_connect(mel, white_col, "", base_lerp, "B")
+    _mat_connect(mel, flash_alpha, "", base_lerp, "Alpha")
+    _mat_connect(mel, base_lerp, "", attrs, "BaseColor")
+
+    # Ambient Occlusion & Normal
+    _mat_connect(mel, orm, "R", attrs, "AmbientOcclusion")
+    _mat_connect(mel, nrm, "RGB", attrs, "Normal")
+
+    # Roughness
+    rough_expr: unreal.MaterialExpression = orm
+    rough_pin = "G"
+    rough_scale = recipe.get("roughness_scale")
+    if isinstance(rough_scale, (int, float)):
+        rough_expr = _mat_bin_op(
+            mel, mat, unreal.MaterialExpressionMultiply, rough_expr, rough_pin, float(rough_scale), "", -720, 180
+        )
+        rough_pin = ""
+    rough_range = recipe.get("roughness_range")
+    if rough_range is not None:
+        lo, hi = rough_range  # type: ignore[misc]
+        rough_expr = _mat_clamp(mel, mat, rough_expr, rough_pin, float(lo), float(hi), -460, 180)
+        rough_pin = ""
+    _mat_connect(mel, rough_expr, rough_pin, attrs, "Roughness")
+
+    # Metallic
+    if "metallic_const" in recipe:
+        metal_expr = _mat_const(mel, mat, float(recipe["metallic_const"]), -460, 320)  # type: ignore[arg-type]
+        metal_pin = ""
+    elif "metallic_min" in recipe:
+        metal_expr = _mat_bin_op(
+            mel, mat, unreal.MaterialExpressionMax, orm, "B", float(recipe["metallic_min"]), "", -460, 320  # type: ignore[arg-type]
+        )
+        metal_pin = ""
+    else:
+        metal_expr = orm
+        metal_pin = "B"
+    _mat_connect(mel, metal_expr, metal_pin, attrs, "Metallic")
+
+    # Specular
+    specular_val = float(recipe["specular"])  # type: ignore[arg-type]
+    _mat_connect(mel, _mat_const(mel, mat, specular_val, -460, 420), "", attrs, "Specular")
+
+    # Shading-model specific channels
+    if shading_model == unreal.MaterialShadingModel.MSM_CLEAR_COAT:
+        _mat_connect(
+            mel,
+            _mat_const(mel, mat, float(recipe["clear_coat"]), -460, 520),  # type: ignore[arg-type]
+            "",
+            attrs,
+            "ClearCoat",
+        )
+        _mat_connect(
+            mel,
+            _mat_const(mel, mat, float(recipe["clear_coat_roughness"]), -460, 620),  # type: ignore[arg-type]
+            "",
+            attrs,
+            "ClearCoatRoughness",
+        )
+    elif shading_model == unreal.MaterialShadingModel.MSM_SUBSURFACE:
+        sss_rgb = recipe["subsurface_tint"]  # type: ignore[assignment]
+        sss_col = _mat_bin_op(
+            mel,
+            mat,
+            unreal.MaterialExpressionMultiply,
+            bc_tinted,
+            "",
+            _mat_const3(mel, mat, sss_rgb, -460, -480),  # type: ignore[arg-type]
+            "",
+            -220,
+            -460,
+        )
+        _mat_connect(mel, sss_col, "", attrs, "SubsurfaceColor")
+        _mat_connect(
+            mel,
+            _mat_const(mel, mat, float(recipe["subsurface_opacity"]), -220, -340),  # type: ignore[arg-type]
+            "",
+            attrs,
+            "Opacity",
+        )
+
+    # Emissive
+    em_col = vec_param("EmissiveColor", (0.0, 0.0, 0.0), -640, 720)
+    em_str = scalar_param("EmissiveStrength", 0.0, -640, 880)
+    em_mul = _mat_bin_op(mel, mat, unreal.MaterialExpressionMultiply, em_col, "RGB", em_str, "", -280, 780)
+    _mat_connect(mel, em_mul, "", attrs, "EmissiveColor")
+
+    _mat_connect_prop(mel, attrs, "", unreal.MaterialProperty.MP_MATERIAL_ATTRIBUTES)
+
+    errs = list(mel.recompile_material(mat))
+    if errs:
+        raise RuntimeError(f"{asset_name} compile errors: {errs}")
+    save_asset_checked(mat, full_path)
+    with open(stamp_path, "w", encoding="utf-8") as f:
+        f.write(stamp_value)
+    return mat
+
+
 def seed_dart_materials() -> list[unreal.Material]:
     pkg = "/Game/Characters/Dart/Materials"
     atlas = import_dart_textures()
-    materials = []
-    for slot in DART_TEXTURE_SLOTS:
-        # BaseColor is a neutral tint over the baked 2048² PBR atlas (metal/roughness/AO come from ORM).
-        materials.append(seed_character_pbr_material(pkg, f"M_Dart_{slot}", (1.0, 1.0, 1.0), 0.0, 0.5, atlas))
+    materials = [
+        seed_dart_slot_material(pkg, slot, atlas, DART_MATERIAL_RECIPES[slot])
+        for slot in DART_TEXTURE_SLOTS
+    ]
     # Retire legacy per-slot textures now that all 6 M_Dart_* materials reference T_Dart_Atlas_*.
     for slot in DART_TEXTURE_SLOTS:
         for kind in ("BC", "N", "ORM"):
@@ -935,14 +1251,23 @@ def import_character_pack(
     slot_materials: list[unreal.Material],
     expected_slot_names: tuple[str, ...] = (),
     optional_cues: tuple[str, ...] = (),
+    recipe_version: str = "",
 ) -> tuple[unreal.SkeletalMesh, dict[str, unreal.AnimSequence]]:
     dest_dir = f"/Game/Characters/{archetype}"
     expected_mesh_name = f"SKM_{archetype}"
-    stamp_path = f"{glb_path}.sha256"
+    stamp_dir = os.path.join(unreal.Paths.project_intermediate_dir(), "SkeletalSeed")
+    os.makedirs(stamp_dir, exist_ok=True)
+    stamp_path = os.path.join(stamp_dir, f"{archetype}.pack.sha256")
+    legacy_content_stamp = f"{glb_path}.sha256"
+    if glb_path.startswith(os.path.normpath(os.path.join(SCRIPT_DIR, ".."))) and os.path.isfile(legacy_content_stamp):
+        os.remove(legacy_content_stamp)
     digest = sha256_file(glb_path)
     slot_names = ",".join(m.get_name() for m in slot_materials)
+    cue_tag = ",".join(expected_cues)
     opt_tag = ",".join(optional_cues)
-    stamp_value = f"{digest}:{slot_names}:{opt_tag}" if opt_tag else f"{digest}:{slot_names}"
+    stamp_value = "|".join(
+        part for part in (digest, slot_names, cue_tag, opt_tag, recipe_version) if part
+    )
     all_scan_cues = list(expected_cues) + list(optional_cues)
 
     cached_ok = False
@@ -1062,16 +1387,24 @@ def seed_anim_sets_and_weapons(
         unreal.log(f"Using native Rodin 90-bone UE5 Manny pack for Dart: {dart_ue5_glb}")
         glb_paths["Dart"] = dart_ue5_glb
 
-    field_extra_cues = ("FieldIdle", "FieldWalk", "FieldRun")
-    archetype_specs: list[tuple[str, list[str], list[unreal.Material], tuple[str, ...], tuple[str, ...]]] = [
-        ("Humanoid", synth_battle_skeletal.HUMANOID_CUES, [greybox_mat], (), ()),
-        ("Dart", synth_battle_skeletal.HUMANOID_CUES, dart_materials, synth_battle_skeletal.DART_MATERIAL_SLOTS, field_extra_cues),
-        ("Brute", synth_battle_skeletal.BRUTE_CUES, [greybox_mat], (), ()),
-        ("Wisp", synth_battle_skeletal.WISP_CUES, [greybox_mat], (), ()),
+    dart_field_cues = tuple(synth_battle_skeletal.DART_FIELD_CUES)
+    archetype_specs: list[tuple[str, list[str], list[unreal.Material], tuple[str, ...], tuple[str, ...], str]] = [
+        ("Humanoid", synth_battle_skeletal.HUMANOID_CUES, [greybox_mat], (), (), ""),
+        ("Dart", synth_battle_skeletal.DART_BATTLE_CUES, dart_materials, synth_battle_skeletal.DART_MATERIAL_SLOTS, dart_field_cues, DART_MAT_RECIPE_VERSION),
+        ("Brute", synth_battle_skeletal.BRUTE_CUES, [greybox_mat], (), (), ""),
+        ("Wisp", synth_battle_skeletal.WISP_CUES, [greybox_mat], (), (), ""),
     ]
     anim_sets: dict[str, unreal.CombatantAnimSet] = {}
-    for archetype, cues, slot_mats, slot_names, opt_cues in archetype_specs:
-        skel_mesh, clips = import_character_pack(archetype, glb_paths[archetype], cues, slot_mats, slot_names, opt_cues)
+    for archetype, cues, slot_mats, slot_names, opt_cues, recipe_ver in archetype_specs:
+        skel_mesh, clips = import_character_pack(
+            archetype,
+            glb_paths[archetype],
+            cues,
+            slot_mats,
+            slot_names,
+            opt_cues,
+            recipe_ver,
+        )
         anim_set = load_or_create_data_asset(
             "/Game/Battle/AnimSets",
             f"DA_AnimSet_{archetype}",
@@ -1083,15 +1416,17 @@ def seed_anim_sets_and_weapons(
                 continue
             impact = synth_battle_skeletal.IMPACT_NORMALIZED_TIMES.get(cue_name, 0.45)
             anim_set.set_clip(CUE_NAME_TO_ENUM[cue_name], clip, impact)
-        if any(c in clips for c in field_extra_cues):
+        if opt_cues and any(c in clips for c in opt_cues):
             anim_set.set_field_clips(
                 clips.get("FieldIdle"),
                 clips.get("FieldWalk"),
                 clips.get("FieldRun"),
+                clips.get("FieldIdleFidget"),
             )
             unreal.log(
                 f"{archetype} wired Field exploration clips: "
                 f"idle={clips.get('FieldIdle') is not None}, "
+                f"fidget={clips.get('FieldIdleFidget') is not None}, "
                 f"walk={clips.get('FieldWalk') is not None}, "
                 f"run={clips.get('FieldRun') is not None}"
             )
@@ -1294,40 +1629,100 @@ def main() -> None:
     broadblade_mat = seed_broadblade_material()
     anim_sets, weapons = seed_anim_sets_and_weapons(greybox_mat, dart_materials, broadblade_mat)
 
-    # Dart Chain Strikes (3, 4, 5 beats)
-    ember_rush = seed_chain_strike(
-        "DA_Chain_EmberRush",
-        "EmberRush",
-        "Ember Rush",
+    # Dart's 7 Canonical Legend of Dragoon Additions (Lv 1, 2, 4, 6, 8, 9, 10)
+    double_slash = seed_chain_strike(
+        "DA_Chain_DoubleSlash",
+        "DoubleSlash",
+        "Double Slash",
         [
-            (0.85, 0.05, 0.12, 0.85, 8),
-            (1.40, 0.05, 0.12, 0.95, 8),
-            (1.95, 0.05, 0.11, 1.15, 10),
+            (0.85, 0.055, 0.130, 0.90, 15, "SlashA"),
+            (1.45, 0.055, 0.130, 1.12, 20, "StrikeFinisher"),
         ],
     )
-    twin_fang = seed_chain_strike(
-        "DA_Chain_TwinFang",
-        "TwinFang",
-        "Twin Fang",
+    volcano = seed_chain_strike(
+        "DA_Chain_Volcano",
+        "Volcano",
+        "Volcano",
         [
-            (0.85, 0.05, 0.11, 0.75, 7),
-            (1.35, 0.05, 0.11, 0.80, 7),
-            (1.85, 0.045, 0.10, 0.90, 8),
-            (2.40, 0.045, 0.10, 1.05, 9),
+            (0.82, 0.050, 0.115, 0.55, 8, "SlashA"),
+            (1.32, 0.050, 0.115, 0.60, 8, "SlashUppercut"),
+            (1.84, 0.045, 0.110, 0.65, 9, "SlashSpin"),
+            (2.40, 0.045, 0.110, 0.70, 11, "SlashLeapSlam"),
         ],
     )
-    skyfall_edge = seed_chain_strike(
-        "DA_Chain_SkyfallEdge",
-        "SkyfallEdge",
-        "Skyfall Edge",
+    burning_rush = seed_chain_strike(
+        "DA_Chain_BurningRush",
+        "BurningRush",
+        "Burning Rush",
         [
-            (0.80, 0.045, 0.11, 0.70, 6),
-            (1.25, 0.045, 0.10, 0.75, 7),
-            (1.70, 0.045, 0.10, 0.80, 7),
-            (2.15, 0.04, 0.10, 0.90, 8),
-            (2.65, 0.04, 0.10, 1.05, 9),
+            (0.80, 0.045, 0.105, 0.75, 14, "SlashThrust"),
+            (1.26, 0.045, 0.105, 0.80, 16, "SlashB"),
+            (1.76, 0.045, 0.105, 0.85, 18, "SlashThrust"),
         ],
     )
+    crush_dance = seed_chain_strike(
+        "DA_Chain_CrushDance",
+        "CrushDance",
+        "Crush Dance",
+        [
+            (0.80, 0.045, 0.105, 0.45, 15, "SlashA"),
+            (1.26, 0.045, 0.100, 0.50, 16, "SlashKick"),
+            (1.72, 0.042, 0.100, 0.52, 16, "SlashSpin"),
+            (2.20, 0.042, 0.100, 0.54, 18, "SlashB"),
+            (2.72, 0.040, 0.100, 0.64, 20, "SlashLeapSlam"),
+        ],
+    )
+    madness_hero = seed_chain_strike(
+        "DA_Chain_MadnessHero",
+        "MadnessHero",
+        "Madness Hero",
+        [
+            (0.78, 0.042, 0.095, 0.28, 20, "SlashThrust"),
+            (1.18, 0.042, 0.095, 0.30, 22, "SlashA"),
+            (1.58, 0.040, 0.095, 0.30, 22, "SlashB"),
+            (1.98, 0.040, 0.095, 0.32, 24, "SlashThrust"),
+            (2.40, 0.040, 0.095, 0.34, 25, "SlashUppercut"),
+            (2.86, 0.038, 0.095, 0.36, 27, "StrikeFinisher"),
+        ],
+    )
+    moon_strike = seed_chain_strike(
+        "DA_Chain_MoonStrike",
+        "MoonStrike",
+        "Moon Strike",
+        [
+            (0.76, 0.040, 0.092, 0.44, 4, "SlashA"),
+            (1.15, 0.040, 0.092, 0.46, 4, "SlashB"),
+            (1.54, 0.040, 0.092, 0.48, 5, "SlashUppercut"),
+            (1.94, 0.038, 0.090, 0.50, 5, "SlashSpin"),
+            (2.36, 0.038, 0.090, 0.52, 5, "SlashLeapSlam"),
+            (2.78, 0.038, 0.090, 0.54, 6, "SlashKick"),
+            (3.24, 0.036, 0.090, 0.56, 6, "StrikeFinisher"),
+        ],
+    )
+    blazing_dynamo = seed_chain_strike(
+        "DA_Chain_BlazingDynamo",
+        "BlazingDynamo",
+        "Blazing Dynamo",
+        [
+            (0.75, 0.038, 0.088, 0.48, 12, "SlashA"),
+            (1.12, 0.038, 0.088, 0.50, 12, "SlashThrust"),
+            (1.49, 0.038, 0.088, 0.52, 13, "SlashB"),
+            (1.86, 0.036, 0.086, 0.54, 14, "SlashUppercut"),
+            (2.24, 0.036, 0.086, 0.56, 15, "SlashSpin"),
+            (2.62, 0.036, 0.086, 0.58, 16, "SlashKick"),
+            (3.02, 0.035, 0.086, 0.62, 18, "SlashSpin"),
+            (3.46, 0.035, 0.086, 0.70, 20, "SlashLeapSlam"),
+        ],
+    )
+    dart_additions = [
+        double_slash,
+        volcano,
+        burning_rush,
+        crush_dance,
+        madness_hero,
+        moon_strike,
+        blazing_dynamo,
+    ]
 
     # Iselle Chain Strikes (4, 5, 6 quick beats)
     needle_dance = seed_chain_strike(
@@ -1485,7 +1880,7 @@ def main() -> None:
         "Dart",
         "Dart",
         (420, 46, 18, 11),
-        [ember_rush, twin_fang, skyfall_edge],
+        dart_additions,
         make_dial(1.2, [(0.20, 0.30), (0.65, 0.75)], 5, 0.85),
         make_visual(unreal.GreyboxShape.HUMANOID, (0.82, 0.25, 0.20), 1.0),
         60,
@@ -1882,7 +2277,7 @@ def main() -> None:
 
     campaign.add_starting_gear(vanguard_crest, 1)
 
-    campaign.add_hero_entry(dart, [ember_rush, twin_fang, skyfall_edge], [1, 2, 4])
+    campaign.add_hero_entry(dart, dart_additions, [1, 2, 4, 6, 8, 9, 10])
     campaign.add_hero_entry(iselle, [needle_dance, gale_thread, aether_spiral], [1, 2, 4])
     campaign.add_hero_entry(brannoc, [anvil_drop, quarry_breaker, titan_sunder], [1, 2, 4])
 
@@ -1932,10 +2327,13 @@ def main() -> None:
     campaign.set_encounter_first_clear_gear(3, [astral_crown])
     save_asset_checked(campaign, "/Game/Battle/Campaign/DA_Campaign_Sanctum")
 
-    # Retire legacy Rhen assets now that DA_Hero_Dart, LS_Ascend_Dart, encounters, and campaign are saved.
+    # Retire legacy Rhen and placeholder Dart Chain Strike assets now that all 7 canonical Additions are saved.
     for retired_path in (
         "/Game/Battle/Heroes/DA_Hero_Rhen",
         "/Game/Cinematics/LS_Ascend_Rhen",
+        "/Game/Battle/ChainStrikes/DA_Chain_EmberRush",
+        "/Game/Battle/ChainStrikes/DA_Chain_TwinFang",
+        "/Game/Battle/ChainStrikes/DA_Chain_SkyfallEdge",
     ):
         if ASSET_SUBSYSTEM.does_asset_exist(retired_path):
             if not ASSET_SUBSYSTEM.delete_asset(retired_path):
