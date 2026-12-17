@@ -200,6 +200,71 @@ DART_SHOT_SPECS: tuple[DartShotSpec, ...] = (
     ),
 )
 
+# Optional real UE5 Metal RHI Seles Village walk & run stride verification shots (enabled via CAPTURE_DART_LOCOMOTION=1)
+DART_LOCOMOTION_SHOT_SPECS: tuple[DartShotSpec, ...] = (
+    DartShotSpec(
+        shot_name="09_Seles_Walk_StrideA",
+        phase="seles",
+        map_path=SELES_MAP_PATH,
+        anim_name="Anim_FieldWalk",
+        norm_time=0.25,
+        weapon_socket="weapon_back",
+        fov_deg=48.0,
+        actor_origin=SELES_PLAZA_ORIGIN,
+        facing_yaw_deg=SELES_DART_FACING_YAW,
+        eye=_orbit_eye(SELES_PLAZA_ORIGIN, SELES_DART_FACING_YAW - 48.0, 415.0, 108.0),
+        look=_offset_z(SELES_PLAZA_ORIGIN, 96.0),
+    ),
+    DartShotSpec(
+        shot_name="10_Seles_Walk_StrideB",
+        phase="seles",
+        map_path=SELES_MAP_PATH,
+        anim_name="Anim_FieldWalk",
+        norm_time=0.75,
+        weapon_socket="weapon_back",
+        fov_deg=48.0,
+        actor_origin=SELES_PLAZA_ORIGIN,
+        facing_yaw_deg=SELES_DART_FACING_YAW,
+        eye=_orbit_eye(SELES_PLAZA_ORIGIN, SELES_DART_FACING_YAW - 48.0, 415.0, 108.0),
+        look=_offset_z(SELES_PLAZA_ORIGIN, 96.0),
+    ),
+    DartShotSpec(
+        shot_name="11_Seles_Run_StrideA",
+        phase="seles",
+        map_path=SELES_MAP_PATH,
+        anim_name="Anim_FieldRun",
+        norm_time=0.20,
+        weapon_socket="weapon_back",
+        fov_deg=48.0,
+        actor_origin=SELES_PLAZA_ORIGIN,
+        facing_yaw_deg=SELES_DART_FACING_YAW,
+        eye=_orbit_eye(SELES_PLAZA_ORIGIN, SELES_DART_FACING_YAW - 52.0, 415.0, 108.0),
+        look=_offset_z(SELES_PLAZA_ORIGIN, 96.0),
+    ),
+    DartShotSpec(
+        shot_name="12_Seles_Run_StrideB",
+        phase="seles",
+        map_path=SELES_MAP_PATH,
+        anim_name="Anim_FieldRun",
+        norm_time=0.70,
+        weapon_socket="weapon_back",
+        fov_deg=48.0,
+        actor_origin=SELES_PLAZA_ORIGIN,
+        facing_yaw_deg=SELES_DART_FACING_YAW,
+        eye=_orbit_eye(SELES_PLAZA_ORIGIN, SELES_DART_FACING_YAW - 52.0, 415.0, 108.0),
+        look=_offset_z(SELES_PLAZA_ORIGIN, 96.0),
+    ),
+)
+
+
+def _active_capture_specs() -> tuple[DartShotSpec, ...]:
+    if os.environ.get("CAPTURE_DART_LOCOMOTION") == "1":
+        # Put all Seles shots together (01..04 + 09..12) before switching maps to BattleArena (05..08)!
+        seles_all = tuple(s for s in DART_SHOT_SPECS if s.phase == "seles") + DART_LOCOMOTION_SHOT_SPECS
+        arena_all = tuple(s for s in DART_SHOT_SPECS if s.phase == "arena")
+        return seles_all + arena_all
+    return DART_SHOT_SPECS
+
 
 def validate_all_dart_shots(
     output_dir: str = DEFAULT_OUTPUT_DIR,
@@ -768,8 +833,9 @@ def _on_slate_post_tick(delta_seconds: float) -> None:
             state["phase"] = "pose_shot"
             return
 
+        specs = state["specs"]
         shot_idx = int(state["shot_idx"])
-        shot = DART_SHOT_SPECS[shot_idx]
+        shot = specs[shot_idx]
 
         if shot.phase != state["active_phase"]:
             _cleanup_phase_actors(state)
@@ -823,7 +889,7 @@ def _on_slate_post_tick(delta_seconds: float) -> None:
                 f"max={stats['max_srgb_luma']:.3f}, clipped={stats['clipped_white_frac']:.4f}"
             )
             shot_idx += 1
-            if shot_idx >= len(DART_SHOT_SPECS):
+            if shot_idx >= len(specs):
                 validate_all_dart_shots(out_dir)
                 state["done"] = True
                 _cleanup_capture_state(state)
@@ -854,6 +920,7 @@ def run_ue5_capture(output_dir: str = DEFAULT_OUTPUT_DIR) -> None:
     level_subsys = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actor_subsys = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 
+    specs = _active_capture_specs()
     _ACTIVE_CAPTURE_STATE.clear()
     _ACTIVE_CAPTURE_STATE.update(
         {
@@ -862,14 +929,15 @@ def run_ue5_capture(output_dir: str = DEFAULT_OUTPUT_DIR) -> None:
             "actor_subsys": actor_subsys,
             "output_dir": output_dir,
             "anim_cache": {},
+            "specs": specs,
             "shot_idx": 0,
             "done": False,
         }
     )
-    _setup_phase(_ACTIVE_CAPTURE_STATE, DART_SHOT_SPECS[0].phase)
+    _setup_phase(_ACTIVE_CAPTURE_STATE, specs[0].phase)
     handle = unreal.register_slate_post_tick_callback(_on_slate_post_tick)
     _ACTIVE_CAPTURE_STATE["tick_handle"] = handle
-    _log(f"Registered Dart capture state machine ({len(DART_SHOT_SPECS)} shots across Seles + BattleArena)")
+    _log(f"Registered Dart capture state machine ({len(specs)} shots across Seles + BattleArena)")
 
 
 def _main() -> None:

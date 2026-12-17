@@ -737,11 +737,26 @@ class TestSynthBattleSkeletal(unittest.TestCase):
                 low_neck_in_face_tile.append(round(cz, 2))
         self.assertEqual(low_neck_in_face_tile, [], f"Lower-neck tris < 159 cm mapped onto face tile: {low_neck_in_face_tile[:5]}")
 
-        # 4. 4K ORM AO floor lifted from 0.38 to 0.48 (min uint8 R >= 121)
+        # 4. 4K ORM AO floor lifted from 0.48 (min uint8 R >= 121) + authentic forged-steel metallic/roughness on CrimsonArmor
         import capture_seles_shots
-        _w, _h, rgba = capture_seles_shots.read_png_rgba(orm_png)
+        orm_w, orm_h, rgba = capture_seles_shots.read_png_rgba(orm_png)
         min_ao_u8 = min(rgba[0::4])
         self.assertGreaterEqual(min_ao_u8, 121, f"Expected AO floor >= 0.48 (122/255), got {min_ao_u8}/255")
+
+        armor_prim = prim_for("CrimsonArmor")
+        armor_uvs = read_accessor(gltf, blob, armor_prim["attributes"]["TEXCOORD_0"])
+        met_samples = []
+        rgh_samples = []
+        for u_val, v_val in armor_uvs[::4]:
+            px = min(orm_w - 1, max(0, int(u_val * orm_w)))
+            py = min(orm_h - 1, max(0, int(v_val * orm_h)))
+            off = (py * orm_w + px) * 4
+            rgh_samples.append(rgba[off + 1] / 255.0)
+            met_samples.append(rgba[off + 2] / 255.0)
+        mean_armor_met = sum(met_samples) / len(met_samples)
+        mean_armor_rgh = sum(rgh_samples) / len(rgh_samples)
+        self.assertGreaterEqual(mean_armor_met, 0.80, f"CrimsonArmor ORM Metallic too low (reads plastic!): {mean_armor_met:.2f}")
+        self.assertLessEqual(mean_armor_rgh, 0.36, f"CrimsonArmor ORM Roughness too matte: {mean_armor_rgh:.2f}")
 
     def test_dart_ue5_energetic_stances_fidget_and_additions(self) -> None:
         dart_ue5_glb = os.path.normpath(
@@ -822,30 +837,68 @@ class TestSynthBattleSkeletal(unittest.TestCase):
                 for bname in ("ball_l", "ball_r", "foot_l", "foot_r"):
                     self.assertGreaterEqual(p[bname][0][2], -0.5, f"{aname}@{idx} {bname} clipped floor: {p[bname][0]}")
 
-        # 1. Energetic Anim_FieldIdle kinematics
+        def lower_grip_ue(pose: dict, offset_cm: float = -12.5) -> tuple[float, float, float]:
+            wr_pos, wr_rot = pose["weapon_r"]
+            off = ue_quat_rotate_vec(wr_rot, (0.0, 0.0, offset_cm))
+            return (wr_pos[0] + off[0], wr_pos[1] + off[1], wr_pos[2] + off[2])
+
+        def left_palm_ue(pose: dict) -> tuple[float, float, float]:
+            ha_l = pose["hand_l"][0]
+            m1_l = pose.get("middle_01_l", pose["hand_l"])[0]
+            return (
+                ha_l[0] + 0.78 * (m1_l[0] - ha_l[0]),
+                ha_l[1] + 0.78 * (m1_l[1] - ha_l[1]),
+                ha_l[2] + 0.78 * (m1_l[2] - ha_l[2]),
+            )
+
+        def finger_radial_to_handle_ue(pose: dict, bone_name: str) -> float:
+            wr_pos, wr_rot = pose["weapon_r"]
+            axis = ue_quat_rotate_vec(wr_rot, (0.0, 0.0, 1.0))
+            p = pose[bone_name][0]
+            v = (p[0] - wr_pos[0], p[1] - wr_pos[1], p[2] - wr_pos[2])
+            proj = v[0] * axis[0] + v[1] * axis[1] + v[2] * axis[2]
+            perp = (v[0] - proj * axis[0], v[1] - proj * axis[1], v[2] - proj * axis[2])
+            return math.sqrt(perp[0] ** 2 + perp[1] ** 2 + perp[2] ** 2)
+
+        # 1. Authentic calm grounded Anim_FieldIdle kinematics (zero whole-body swaying, natural relaxed arms)
         fid_poses = [evaluate_glb_pose_ue(gltf, blob, "Anim_FieldIdle", k / 24.0) for k in range(25)]
         fid_gaps = [
             math.hypot(p["foot_l"][0][0] - p["foot_r"][0][0], p["foot_l"][0][1] - p["foot_r"][0][1])
             for p in fid_poses
         ]
+        fid_pelx = [p["pelvis"][0][0] for p in fid_poses]
+        fid_pely = [p["pelvis"][0][1] for p in fid_poses]
         fid_pelz = [p["pelvis"][0][2] for p in fid_poses]
         self.assertGreaterEqual(sum(fid_gaps) / len(fid_gaps), 30.0, f"FieldIdle foot separation too narrow: {fid_gaps[:5]}")
-        self.assertGreaterEqual(max(fid_pelz) - min(fid_pelz), 1.0, f"FieldIdle lacks energetic bounce: {min(fid_pelz):.2f}..{max(fid_pelz):.2f}")
+        self.assertLessEqual(max(fid_pelx) - min(fid_pelx), 1.5, f"FieldIdle pelvis sways laterally: {min(fid_pelx):.2f}..{max(fid_pelx):.2f}")
+        self.assertLessEqual(max(fid_pely) - min(fid_pely), 1.5, f"FieldIdle pelvis sways fore/aft: {min(fid_pely):.2f}..{max(fid_pely):.2f}")
+        self.assertLessEqual(max(fid_pelz) - min(fid_pelz), 1.5, f"FieldIdle pelvis bounces excessively: {min(fid_pelz):.2f}..{max(fid_pelz):.2f}")
         for idx, p in enumerate(fid_poses):
             sh_diff = abs(p["upperarm_l"][0][2] - p["upperarm_r"][0][2])
             self.assertLessEqual(sh_diff, 4.0, f"FieldIdle@{idx} shoulder tilt {sh_diff:.2f} cm > 4.0")
+            self.assertLessEqual(abs(p["hand_l"][0][0]), 32.0, f"FieldIdle@{idx} left arm stuck out in A-pose: x={p['hand_l'][0][0]:.1f}")
+            self.assertLessEqual(abs(p["hand_r"][0][0]), 32.0, f"FieldIdle@{idx} right arm stuck out in A-pose: x={p['hand_r'][0][0]:.1f}")
 
-        # 2. Energetic Anim_Idle (Battle Ready) kinematics & blade clearance from left forearm/hand
+        # 2. Authentic LoD two-handed Anim_Idle (Battle Ready) kinematics & blade clearance from left forearm/hand
         idl_poses = [evaluate_glb_pose_ue(gltf, blob, "Anim_Idle", k / 24.0) for k in range(25)]
         idl_gaps = [
             math.hypot(p["foot_l"][0][0] - p["foot_r"][0][0], p["foot_l"][0][1] - p["foot_r"][0][1])
             for p in idl_poses
         ]
+        idl_pelx = [p["pelvis"][0][0] for p in idl_poses]
+        idl_pely = [p["pelvis"][0][1] for p in idl_poses]
         idl_pelz = [p["pelvis"][0][2] for p in idl_poses]
         idl_tipz = [blade_tip_ue(p)[2] for p in idl_poses]
         self.assertGreaterEqual(sum(idl_gaps) / len(idl_gaps), 36.0, f"Battle Idle foot separation too narrow: {idl_gaps[:5]}")
-        self.assertGreaterEqual(max(idl_pelz) - min(idl_pelz), 1.8, f"Battle Idle lacks rhythmic bounce: {min(idl_pelz):.2f}..{max(idl_pelz):.2f}")
-        self.assertGreaterEqual(min(idl_tipz), 18.0, f"Battle Idle broadblade tip too low: minZ={min(idl_tipz):.1f}")
+        self.assertLessEqual(max(idl_pelx) - min(idl_pelx), 1.5, f"Battle Idle pelvis sways laterally: {min(idl_pelx):.2f}..{max(idl_pelx):.2f}")
+        self.assertLessEqual(max(idl_pely) - min(idl_pely), 1.5, f"Battle Idle pelvis sways fore/aft: {min(idl_pely):.2f}..{max(idl_pely):.2f}")
+        self.assertGreaterEqual(max(idl_pelz) - min(idl_pelz), 0.3, f"Battle Idle lacks subtle combat breath: {min(idl_pelz):.2f}..{max(idl_pelz):.2f}")
+        self.assertLessEqual(max(idl_pelz) - min(idl_pelz), 2.0, f"Battle Idle bounces excessively: {min(idl_pelz):.2f}..{max(idl_pelz):.2f}")
+        self.assertGreaterEqual(min(idl_tipz), 180.0, f"Battle Idle broadblade not held upright vertical: minZ={min(idl_tipz):.1f}")
+        idl_grip_err = max(dist3(left_palm_ue(p), lower_grip_ue(p)) for p in idl_poses)
+        self.assertLessEqual(idl_grip_err, 8.0, f"Battle Idle left palm off broadblade lower grip: {idl_grip_err:.1f} cm")
+        self.assertLessEqual(max(finger_radial_to_handle_ue(p, "middle_03_r") for p in idl_poses), 4.5, "Battle Idle right fingers not wrapped tightly around handle")
+        self.assertLessEqual(max(finger_radial_to_handle_ue(p, "middle_03_l") for p in idl_poses), 4.5, "Battle Idle left fingers not wrapped tightly around handle")
         min_guard_clear = min(
             min(
                 point_to_segment_dist(p["lowerarm_l"][0], p["weapon_r"][0], blade_tip_ue(p)),
@@ -855,7 +908,7 @@ class TestSynthBattleSkeletal(unittest.TestCase):
         )
         self.assertGreaterEqual(
             min_guard_clear,
-            12.0,
+            10.0,
             f"Battle Idle broadblade too close to lowerarm_l/hand_l: {min_guard_clear:.1f} cm",
         )
 
@@ -910,6 +963,27 @@ class TestSynthBattleSkeletal(unittest.TestCase):
         self.assertLessEqual(def_avg_pelz, fid_avg_pelz - 6.0, f"DefendLoop stance not braced below FieldIdle: avg pelZ={def_avg_pelz:.1f} vs {fid_avg_pelz:.1f}")
         self.assertGreaterEqual(def_avg_gap, 40.0, f"DefendLoop foot gap too narrow: {def_avg_gap:.1f}")
         self.assertGreaterEqual(min(p["hand_l"][0][1] for p in def_poses), 15.0, "DefendLoop left guard hand not forward")
+        def_grip_err = max(dist3(left_palm_ue(p), lower_grip_ue(p)) for p in def_poses)
+        self.assertLessEqual(def_grip_err, 8.0, f"DefendLoop left palm off broadblade lower grip: {def_grip_err:.1f} cm")
+        self.assertLessEqual(max(finger_radial_to_handle_ue(p, "middle_03_r") for p in def_poses), 4.5, "DefendLoop right fingers not wrapped tightly around handle")
+        self.assertLessEqual(max(finger_radial_to_handle_ue(p, "middle_03_l") for p in def_poses), 4.5, "DefendLoop left fingers not wrapped tightly around handle")
+        # Authentic PS1 LoD horizontal cross-chest guard: hands raised on left-front (+X), broadblade sweeps horizontally across torso centerline to far right (-X)!
+        self.assertGreaterEqual(
+            min(p["weapon_r"][0][0] for p in def_poses),
+            2.0,
+            f"DefendLoop crossguard not positioned across centerline (+X): min wrX={min(p['weapon_r'][0][0] for p in def_poses):.1f}",
+        )
+        self.assertLessEqual(
+            max(blade_tip_ue(p)[0] for p in def_poses),
+            -40.0,
+            f"DefendLoop broadblade tip does not sweep across chest to -X: max tipX={max(blade_tip_ue(p)[0] for p in def_poses):.1f}",
+        )
+        self.assertGreaterEqual(
+            min(abs(blade_tip_ue(p)[0] - p["weapon_r"][0][0]) for p in def_poses),
+            75.0,
+            "DefendLoop broadblade not braced horizontally across chest",
+        )
+        self.assertLessEqual(max(blade_tip_ue(p)[2] for p in def_poses), 185.0, "DefendLoop broadblade held vertical instead of horizontal")
 
         asc_poses = [evaluate_glb_pose_ue(gltf, blob, "Anim_AscendedIdle", k / 16.0) for k in range(17)]
         asc_avg_gap = sum(math.hypot(p["foot_l"][0][0] - p["foot_r"][0][0], p["foot_l"][0][1] - p["foot_r"][0][1]) for p in asc_poses) / len(asc_poses)

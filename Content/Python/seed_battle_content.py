@@ -814,49 +814,54 @@ def seed_character_pbr_material(
     return mat
 
 
-DART_MAT_RECIPE_VERSION = "dart_mat_v3"
+DART_MAT_RECIPE_VERSION = "dart_mat_v6"
 
 DART_MATERIAL_RECIPES: dict[str, dict[str, object]] = {
     "CrimsonArmor": {
         "shading_model": unreal.MaterialShadingModel.MSM_CLEAR_COAT,
-        "roughness_scale": 0.82,
-        "roughness_range": (0.18, 0.44),
-        "metallic_min": 0.52,
-        "specular": 0.72,
-        "clear_coat": 0.58,
-        "clear_coat_roughness": 0.16,
+        "base_color": (0.98, 0.94, 0.94),  # calibrated forged crimson-steel F0 in T_Dart_Atlas_BC (sRGB forged red steel + bright bevel wear)
+        "roughness_scale": 1.0,
+        "roughness_range": (0.12, 0.46),   # razor metallic bevel glints (0.12) to brushed steel crevices (0.46)
+        "metallic_min": 0.84,              # TRUE forged metal plate armor (0.84..0.96 driven by baked ORM.B!)
+        "specular": 0.92,
+        "clear_coat": 0.68,                # forged lacquered steel sheen catches crisp highlights in BOTH Seles sun & Battle Arena!
+        "clear_coat_roughness": 0.09,
     },
     "HairBlonde": {
         "shading_model": unreal.MaterialShadingModel.MSM_SUBSURFACE,
-        "roughness_range": (0.32, 0.58),
-        "specular": 0.50,
-        "subsurface_tint": (0.62, 0.48, 0.18),
-        "subsurface_opacity": 0.80,
+        "base_color": (0.76, 0.62, 0.46),  # consistent rich honey-gold blonde in both Seles sun & Battle Arena
+        "roughness_range": (0.38, 0.62),
+        "specular": 0.44,
+        "subsurface_tint": (0.48, 0.30, 0.14),
+        "subsurface_opacity": 0.88,
     },
     "HeadbandRed": {
         "shading_model": unreal.MaterialShadingModel.MSM_DEFAULT_LIT,
-        "roughness_range": (0.68, 0.88),
+        "base_color": (0.62, 0.30, 0.32),  # deep woven dark-crimson cloth
+        "roughness_range": (0.72, 0.90),
         "metallic_const": 0.0,
-        "specular": 0.35,
+        "specular": 0.32,
     },
     "Skin": {
         "shading_model": unreal.MaterialShadingModel.MSM_SUBSURFACE,
-        "base_color": (0.88, 0.84, 0.81),
+        "base_color": (0.92, 0.88, 0.85),
         "roughness_range": None,  # Preserve eye glossiness from ORM.G
-        "specular": 0.34,
-        "subsurface_tint": (0.56, 0.20, 0.14),
+        "specular": 0.32,
+        "subsurface_tint": (0.52, 0.22, 0.15),
         "subsurface_opacity": 0.88,
     },
     "DarkCloth": {
         "shading_model": unreal.MaterialShadingModel.MSM_DEFAULT_LIT,
-        "roughness_range": (0.76, 0.94),
+        "base_color": (0.48, 0.48, 0.52),  # deep jet-charcoal turtleneck & cargo trousers
+        "roughness_range": (0.78, 0.95),
         "metallic_const": 0.0,
-        "specular": 0.30,
+        "specular": 0.28,
     },
     "BrownLeather": {
         "shading_model": unreal.MaterialShadingModel.MSM_DEFAULT_LIT,
-        "roughness_range": (0.42, 0.68),
-        "specular": 0.50,
+        "base_color": (0.80, 0.72, 0.66),  # rich weathered dark-brown leather straps & boots
+        "roughness_range": (0.44, 0.68),
+        "specular": 0.48,
     },
 }
 
